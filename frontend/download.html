@@ -19,6 +19,7 @@
 .os-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-bottom:20px}
 .os-card{border:1px solid var(--line);border-radius:12px;background:var(--panel);padding:22px;box-shadow:var(--shadow);display:flex;flex-direction:column}
 .os-card h3{margin:6px 0 8px}
+.download-actions{display:grid;gap:8px;margin-top:12px}
 .os-card p{margin:0 0 16px;flex:1}
 .two-col{display:grid;grid-template-columns:1fr 1fr;gap:16px}
 @media(max-width:760px){.os-grid,.two-col{grid-template-columns:1fr}}
@@ -33,33 +34,33 @@
   <div class="dl-hero">
     <span class="eyebrow">DESKTOP VA APPLICATION · FREE · WORKS OFFLINE</span>
     <h1>Download Cybersoft Shield Desktop Security Apps</h1>
-    <p class="lead">Two free desktop applications for Windows, macOS and Linux: vulnerability assessment for web/LAN/source assets, plus local webroot malware-indicator and file-integrity monitoring. Native builds are published through the project release pipeline. No account, license key or payment.</p>
+    <p class="lead">Install the desktop vulnerability assessment app and Webroot Guard on Windows, macOS or Linux. Windows includes a guided setup wizard; native downloads are published with checksums. No account or payment is required.</p>
     <p class="muted small" id="verLine"></p>
   </div>
 
   <div class="box" style="margin:0 0 20px;display:flex;gap:14px;align-items:center;justify-content:space-between;flex-wrap:wrap">
-    <div><b>Complete desktop source package</b><p class="muted small" style="margin:4px 0 0">Download both apps, Webroot Agent, branded logo assets, Windows/macOS/Linux launchers and setup guide in one ZIP.</p></div>
-    <a class="btn primary" href="/api/desktop/download/all">Download both desktop apps · ZIP</a>
+    <div><b>Complete source package</b><p class="muted small" style="margin:4px 0 0">For developers who want the source, build scripts and setup guide.</p></div>
+    <a class="btn secondary" href="/api/desktop/download/all">Download source package · ZIP</a>
   </div>
 
   <div class="os-grid">
     <article class="os-card">
       <span class="eyebrow">WINDOWS 10 / 11</span>
       <h3>Windows</h3>
-      <p class="muted small">Standalone <code>.exe</code> when a prebuilt binary is published on this server. Otherwise you get a small zip with the Python source and a launcher (<code>CybersoftShieldVA.bat</code>) that needs Python 3.12+ with Tk (included in the python.org installer).</p>
-      <a class="btn primary" href="/api/desktop/download/windows">Download for Windows</a>
+      <p class="muted small">Recommended: guided installer for both desktop apps, with Start Menu shortcuts and an optional desktop shortcut. A standalone assessment <code>.exe</code> is also available.</p>
+      <div class="download-actions"><a class="btn primary" href="https://github.com/stevechr/CyberShield-4.4.4-Next-Level/releases/latest/download/CybersoftShield-Setup.exe">Download Windows Setup</a><a class="btn secondary" href="https://github.com/stevechr/CyberShield-4.4.4-Next-Level/releases/latest/download/CybersoftShieldVA-windows.exe">Download standalone .exe</a></div>
     </article>
     <article class="os-card">
       <span class="eyebrow">MACOS</span>
       <h3>macOS</h3>
-      <p class="muted small">Single <code>CybersoftShieldVA.command</code> file. Needs <code>python3</code> with Tk. Run <code>chmod +x</code> on it, then double-click.</p>
-      <a class="btn primary" href="/api/desktop/download/macos">Download for macOS</a>
+      <p class="muted small">A native application bundle archive containing both desktop apps. Extract it, then open the app you want. macOS may ask you to confirm the first launch.</p>
+      <a class="btn primary" href="https://github.com/stevechr/CyberShield-4.4.4-Next-Level/releases/latest/download/CybersoftShield-macOS.zip">Download macOS apps</a>
     </article>
     <article class="os-card">
       <span class="eyebrow">LINUX</span>
       <h3>Linux</h3>
-      <p class="muted small">Single <code>CybersoftShieldVA.sh</code> file. Needs <code>python3</code> (and <code>python3-tk</code> for the GUI). Run <code>chmod +x</code>, then launch it; add <code>--cli &lt;target&gt;</code> for headless scans.</p>
-      <a class="btn primary" href="/api/desktop/download/linux">Download for Linux</a>
+      <p class="muted small">Standalone Linux builds for both desktop apps in one archive. Extract it and run the app for your system.</p>
+      <a class="btn primary" href="https://github.com/stevechr/CyberShield-4.4.4-Next-Level/releases/latest/download/CybersoftShield-Linux.tar.gz">Download Linux apps</a>
     </article>
   </div>
 
@@ -68,11 +69,11 @@
     <h2 style="font-size:20px;margin:8px 0 10px">Cybersoft Shield Webroot Guard</h2>
     <p class="muted small">A graphical local file-security and integrity-monitoring application. Scan a website document root, inspect webshell and suspicious-code indicators, establish a reviewed SHA-256 baseline, compare file changes, and monitor continuously. Reports and event logs stay on the workstation. The app does not execute scanned files or modify the webroot.</p>
     <div class="os-grid" style="margin-top:14px">
-      <article class="os-card"><span class="eyebrow">WINDOWS 10 / 11</span><h3>Webroot Guard · Windows</h3><p class="muted small">Standalone native Windows executable.</p><a class="btn primary" href="/api/desktop/guard/windows">Download Guard for Windows</a></article>
-      <article class="os-card"><span class="eyebrow">MACOS</span><h3>Webroot Guard · macOS</h3><p class="muted small">Native macOS application bundle in a ZIP archive.</p><a class="btn primary" href="/api/desktop/guard/macos">Download Guard for macOS</a></article>
-      <article class="os-card"><span class="eyebrow">LINUX</span><h3>Webroot Guard · Linux</h3><p class="muted small">Standalone Linux executable.</p><a class="btn primary" href="/api/desktop/guard/linux">Download Guard for Linux</a></article>
+      <article class="os-card"><span class="eyebrow">WINDOWS 10 / 11</span><h3>Webroot Guard · Windows</h3><p class="muted small">Included in the guided setup and installed as its own app with a Start Menu shortcut.</p><a class="btn secondary" href="https://github.com/stevechr/CyberShield-4.4.4-Next-Level/releases/latest/download/CybersoftShieldGuard-windows.exe">Download standalone Guard .exe</a></article>
+      <article class="os-card"><span class="eyebrow">MACOS</span><h3>Webroot Guard · macOS</h3><p class="muted small">Included in the macOS app archive above.</p><a class="btn secondary" href="https://github.com/stevechr/CyberShield-4.4.4-Next-Level/releases/latest/download/CybersoftShieldGuard-macos.zip">Download Guard app</a></article>
+      <article class="os-card"><span class="eyebrow">LINUX</span><h3>Webroot Guard · Linux</h3><p class="muted small">Included in the Linux app archive above.</p><a class="btn secondary" href="https://github.com/stevechr/CyberShield-4.4.4-Next-Level/releases/latest/download/CybersoftShieldGuard-linux">Download Guard executable</a></article>
     </div>
-    <p class="muted small">If native release binaries have not yet been published to the server, the download endpoints provide a portable source edition that requires Python 3.12+ and Tk support. The full source archive includes scripts to build native Windows and Linux apps locally and a GitHub Actions workflow for all three desktop platforms.</p>
+    <p class="muted small">Windows setup steps: open the installer, select <b>I accept the agreement</b> on the terms page, choose <b>Next</b> through the setup pages, then select <b>Install</b>. You can remove the apps later from Windows Settings → Apps. Review the <a href="https://github.com/stevechr/CyberShield-4.4.4-Next-Level/blob/main/desktop/EULA.txt">installer terms</a> before installing.</p>
   </section>
 
   <section class="box" style="margin-bottom:20px">
@@ -92,7 +93,7 @@ python cybersoft_shield_agent.py monitor --root /var/www/html --baseline ~/.cybe
   <section class="box" style="margin-bottom:20px">
     <span class="eyebrow">NATIVE RELEASE BUILDS</span>
     <h2 style="font-size:20px;margin:8px 0 10px">Built for Windows, macOS and Linux</h2>
-    <p class="muted small">The desktop build workflow creates standalone executables for Windows and Linux and native macOS application bundles. Each platform build includes a SHA-256 checksum manifest. Tag a release as <code>v4.4.3</code> (or a later version) to publish downloadable release assets. macOS builds are not notarized or code-signed in this free build pipeline; Gatekeeper may display an unidentified-developer warning.</p>
+    <p class="muted small">Each release includes Windows executables and a guided setup installer, a macOS archive, Linux executables, and SHA-256 checksums. The free builds are not publisher-signed or notarized, so Windows or macOS may show an unknown-publisher warning. <a href="https://github.com/stevechr/CyberShield-4.4.4-Next-Level/releases/latest">Open latest release and checksums</a> to verify a download.</p>
   </section>
 
   <section class="box" style="margin-bottom:20px">

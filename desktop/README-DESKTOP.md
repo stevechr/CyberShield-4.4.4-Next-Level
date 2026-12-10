@@ -18,13 +18,25 @@ This release contains two desktop security tools with branded application icons 
 - SHA-256 trusted baselines, file-change comparison and continuous local monitoring.
 - Reports, baselines and event logs are stored outside the selected webroot under `~/.cybersoft-shield/`.
 
-## Download / run from source
+## Install
 
 Python 3.12+ and Tk support are recommended. The desktop apps have no third-party runtime dependencies.
 
-**Windows:** install Python from python.org with Tcl/Tk enabled, then run `launch-va-windows.bat` or `launch-guard-windows.bat`.
+**Windows:** run `CybersoftShield-Setup.exe`, read and accept the terms, continue through the setup pages, then select **Install**. The wizard installs both apps, adds Start Menu shortcuts, and can add optional desktop shortcuts. The standalone `CybersoftShieldVA-windows.exe` and `CybersoftShieldGuard-windows.exe` are also available for portable use.
 
-**macOS / Linux:** ensure Python 3 and Tk are installed, then run:
+**macOS:** extract `CybersoftShield-macOS.zip`, then open either app bundle. The free build is not notarized, so macOS may ask you to confirm the first launch.
+
+**Linux:** extract `CybersoftShield-Linux.tar.gz`, then launch `CybersoftShieldVA` or `CybersoftShieldGuard` from a terminal. If needed, make the file executable with `chmod +x`.
+
+The installer terms are in [`EULA.txt`](EULA.txt). Check the release's platform-specific SHA-256 manifest before running a downloaded file.
+
+## Run from source
+
+Python 3.12+ and Tk support are required. The desktop apps have no third-party runtime dependencies. Use the launch scripts:
+
+**Windows:** `launch-va-windows.bat` or `launch-guard-windows.bat`.
+
+**macOS / Linux:**
 
 ```bash
 chmod +x launch-va-unix.sh launch-guard-unix.sh
@@ -34,17 +46,17 @@ chmod +x launch-va-unix.sh launch-guard-unix.sh
 
 ## Build native downloadable apps
 
-The full project includes native build scripts:
+The project includes native build scripts:
 
 - Windows: `desktop/build-desktop.ps1` (run in PowerShell; creates two `.exe` files).
 - Linux: `desktop/build-desktop.sh` (creates two standalone Linux executables).
 - Windows, Linux and macOS release builds: `.github/workflows/build-desktop.yml` (GitHub Actions).
 
-The native build process needs internet access once to install PyInstaller. Build each OS on that OS; do not copy an executable from another OS. Windows and macOS binaries are not bundled into this source ZIP because this package was assembled on Linux and cross-OS executables cannot be safely produced here. The GitHub Actions workflow builds the three native platforms and uploads checksum manifests. Tag a release `v4.4.4` or later to publish release assets.
+The native build process needs internet access once to install PyInstaller. Windows setup additionally uses Inno Setup. Build each OS on that OS; do not copy an executable from another OS. The GitHub Actions workflow builds all three native platforms and publishes release downloads with checksum manifests when a version tag is pushed.
 
 ## Safety
 
-Only scan systems and directories you own or have explicit permission to assess. The Webroot Guard engine is local-only: it does not execute scanned files, make network requests, quarantine files or modify the selected webroot. Findings are indicators for human review, not proof of compromise or proof of cleanliness.
+Only scan systems and directories you own or have explicit permission to assess. The Webroot Guard engine is local-only: it does not execute scanned files, make network requests, quarantine files or modify the selected webroot. Findings are indicators for human review, not proof of compromise or proof of cleanliness. Review the installer terms before installing.
 
 ## Integrity
 
