@@ -23,7 +23,7 @@ jobs:
             platform: windows
           - os: ubuntu-22.04
             platform: linux
-          - os: macos-14
+          - os: macos-latest
             platform: macos
     runs-on: ${{ matrix.os }}
     steps:
