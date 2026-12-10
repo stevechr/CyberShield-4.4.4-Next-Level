@@ -48,10 +48,8 @@ def _desktop_version() -> str:
 DESKTOP_VERSION = _desktop_version()
 DESKTOP_WIN_EXE_PATH = DESKTOP_DIST_DIR / "CybersoftShieldVA-windows.exe"
 DESKTOP_LINUX_BIN_PATH = DESKTOP_DIR / "dist" / "CybersoftShieldVA-linux"
-DESKTOP_MAC_ZIP_PATH = DESKTOP_DIST_DIR / "CybersoftShieldVA-macos.zip"
 GUARD_WIN_EXE_PATH = DESKTOP_DIST_DIR / "CybersoftShieldGuard-windows.exe"
 GUARD_LINUX_BIN_PATH = DESKTOP_DIST_DIR / "CybersoftShieldGuard-linux"
-GUARD_MAC_ZIP_PATH = DESKTOP_DIST_DIR / "CybersoftShieldGuard-macos.zip"
 DESKTOP_SETUP_PATH = DESKTOP_DIST_DIR / "CybersoftShield-Setup.exe"
 
 
@@ -81,16 +79,15 @@ def desktop_version():
         "download_urls": {
             "windows": "/api/desktop/download/windows",
             "windows_setup": "/api/desktop/setup",
-            "macos": "/api/desktop/download/macos",
             "linux": "/api/desktop/download/linux",
             "script": "/api/desktop/download/script",
             "all_desktop_apps": "/api/desktop/download/all",
         },
         "notes": f"v{DESKTOP_VERSION}: free for everyone, all scan modes unlocked, no license or account needed.",
         "free": True,
-        "platforms": ["windows", "macos", "linux"],
+        "platforms": ["windows", "linux"],
         "agent": {"version": _agent_version(), "download_url": "/api/desktop/agent", "sha256": agent_sha},
-        "guard": {"version": _guard_version(), "script_sha256": guard_sha, "download_urls": {"windows": "/api/desktop/guard/windows", "macos": "/api/desktop/guard/macos", "linux": "/api/desktop/guard/linux"}},
+        "guard": {"version": _guard_version(), "script_sha256": guard_sha, "download_urls": {"windows": "/api/desktop/guard/windows", "linux": "/api/desktop/guard/linux"}},
     }
 
 
@@ -118,14 +115,12 @@ def download_windows_setup():
 def download_guard_desktop(platform_name: str):
     """Download the native Webroot Guard GUI or a portable source bundle."""
     plat = platform_name.lower().strip()
-    if plat not in ("windows", "macos", "linux", "source"):
-        raise HTTPException(404, "Supported platforms: windows, macos, linux, source.")
+    if plat not in ("windows", "linux", "source"):
+        raise HTTPException(404, "Supported platforms: windows, linux, source.")
     if plat == "windows" and GUARD_WIN_EXE_PATH.is_file():
         return FileResponse(GUARD_WIN_EXE_PATH, media_type="application/vnd.microsoft.portable-executable", filename=f"CybersoftShieldGuard-{_guard_version()}-windows.exe")
     if plat == "linux" and GUARD_LINUX_BIN_PATH.is_file():
         return FileResponse(GUARD_LINUX_BIN_PATH, media_type="application/octet-stream", filename=f"CybersoftShieldGuard-{_guard_version()}-linux")
-    if plat == "macos" and GUARD_MAC_ZIP_PATH.is_file():
-        return FileResponse(GUARD_MAC_ZIP_PATH, media_type="application/zip", filename=f"CybersoftShieldGuard-{_guard_version()}-macos.zip")
     if not GUARD_SCRIPT_PATH.is_file() or not AGENT_SCRIPT_PATH.is_file():
         raise HTTPException(500, "Webroot Guard source package not found.")
     buf = io.BytesIO()
@@ -188,10 +183,10 @@ def download_all_desktop_apps():
 
 @router.get("/download/{platform_name}")
 def download_desktop_tool(platform_name: str):
-    """Stream standalone Windows .exe, raw Python script, or macOS/Linux package for the Desktop VA tool."""
+    """Stream standalone Windows/Linux packages or source for the Desktop VA tool."""
     plat = platform_name.lower().strip()
-    if plat not in ("windows", "macos", "linux", "script"):
-        raise HTTPException(404, "Supported platforms: windows, macos, linux, script.")
+    if plat not in ("windows", "linux", "script"):
+        raise HTTPException(404, "Supported platforms: windows, linux, script.")
     if plat == "script":
         if not DESKTOP_SCRIPT_PATH.exists():
             raise HTTPException(500, "Desktop package source not found.")
@@ -208,12 +203,6 @@ def download_desktop_tool(platform_name: str):
             media_type="application/octet-stream",
             filename=f"CybersoftShieldVA-{DESKTOP_VERSION}-linux",
         )
-    if plat == "macos" and DESKTOP_MAC_ZIP_PATH.exists():
-        return FileResponse(
-            DESKTOP_MAC_ZIP_PATH,
-            media_type="application/zip",
-            filename=f"CybersoftShieldVA-{DESKTOP_VERSION}-macos.zip",
-        )
     if not DESKTOP_SCRIPT_PATH.exists():
         raise HTTPException(500, "Desktop package source not found.")
 
@@ -225,13 +214,6 @@ def download_desktop_tool(platform_name: str):
         + script_bytes
         + b"\n__CYBERSOFT_SHIELD_PY__\n"
     )
-    if plat == "macos":
-        filename = f"CybersoftShieldVA-{DESKTOP_VERSION}.command"
-        return StreamingResponse(
-            io.BytesIO(embedded),
-            media_type="application/octet-stream",
-            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
-        )
     if plat == "linux":
         filename = f"CybersoftShieldVA-{DESKTOP_VERSION}.sh"
         return StreamingResponse(

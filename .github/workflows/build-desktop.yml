@@ -23,8 +23,6 @@ jobs:
             platform: windows
           - os: ubuntu-22.04
             platform: linux
-          - os: macos-latest
-            platform: macos
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -57,18 +55,6 @@ jobs:
           cp dist/CybersoftShieldGuard release/CybersoftShieldGuard-linux
           tar -czf release/CybersoftShield-Linux.tar.gz -C dist CybersoftShieldVA CybersoftShieldGuard
           chmod 755 release/*
-      - name: Build macOS application bundles
-        if: matrix.platform == 'macos'
-        run: |
-          pyinstaller --noconfirm --clean --windowed --name CybersoftShieldVA --paths backend --add-data "desktop/assets/cyber-soft-shield-logo.png:assets" desktop/shield_va_desktop.py
-          pyinstaller --noconfirm --clean --windowed --name CybersoftShieldGuard --paths desktop --collect-submodules agent --add-data "desktop/assets/cyber-soft-shield-logo.png:assets" desktop/shield_guard_desktop.py
-          mkdir -p release
-          ditto -c -k --sequesterRsrc --keepParent dist/CybersoftShieldVA.app release/CybersoftShieldVA-macos.zip
-          ditto -c -k --sequesterRsrc --keepParent dist/CybersoftShieldGuard.app release/CybersoftShieldGuard-macos.zip
-          mkdir -p macos-bundle
-          ditto dist/CybersoftShieldVA.app macos-bundle/CybersoftShieldVA.app
-          ditto dist/CybersoftShieldGuard.app macos-bundle/CybersoftShieldGuard.app
-          ditto -c -k --sequesterRsrc macos-bundle release/CybersoftShield-macOS.zip
       - name: Copy Windows builds to desktop dist staging
         if: matrix.platform == 'windows'
         shell: pwsh
@@ -82,12 +68,6 @@ jobs:
           mkdir -p desktop/dist
           cp release/CybersoftShieldVA-linux desktop/dist/CybersoftShieldVA-linux
           cp release/CybersoftShieldGuard-linux desktop/dist/CybersoftShieldGuard-linux
-      - name: Copy macOS builds to desktop dist staging
-        if: matrix.platform == 'macos'
-        run: |
-          mkdir -p desktop/dist
-          cp release/CybersoftShieldVA-macos.zip desktop/dist/CybersoftShieldVA-macos.zip
-          cp release/CybersoftShieldGuard-macos.zip desktop/dist/CybersoftShieldGuard-macos.zip
       - name: Generate SHA-256 manifest
         shell: bash
         run: |

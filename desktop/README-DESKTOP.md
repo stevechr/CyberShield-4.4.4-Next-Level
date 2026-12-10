@@ -24,7 +24,7 @@ Python 3.12+ and Tk support are recommended. The desktop apps have no third-part
 
 **Windows:** run `CybersoftShield-Setup.exe`, read and accept the terms, continue through the setup pages, then select **Install**. The wizard installs both apps, adds Start Menu shortcuts, and can add optional desktop shortcuts. The standalone `CybersoftShieldVA-windows.exe` and `CybersoftShieldGuard-windows.exe` are also available for portable use.
 
-**macOS:** extract `CybersoftShield-macOS.zip`, then open either app bundle. The free build is not notarized, so macOS may ask you to confirm the first launch.
+**macOS:** a native macOS application bundle is not currently provided. The published desktop downloads are for Windows and Linux.
 
 **Linux:** extract `CybersoftShield-Linux.tar.gz`, then launch `CybersoftShieldVA` or `CybersoftShieldGuard` from a terminal. If needed, make the file executable with `chmod +x`.
 
@@ -36,7 +36,7 @@ Python 3.12+ and Tk support are required. The desktop apps have no third-party r
 
 **Windows:** `launch-va-windows.bat` or `launch-guard-windows.bat`.
 
-**macOS / Linux:**
+**Linux (or macOS from source):**
 
 ```bash
 chmod +x launch-va-unix.sh launch-guard-unix.sh
@@ -50,9 +50,9 @@ The project includes native build scripts:
 
 - Windows: `desktop/build-desktop.ps1` (run in PowerShell; creates two `.exe` files).
 - Linux: `desktop/build-desktop.sh` (creates two standalone Linux executables).
-- Windows, Linux and macOS release builds: `.github/workflows/build-desktop.yml` (GitHub Actions).
+- Windows and Linux release builds: `.github/workflows/build-desktop.yml` (GitHub Actions).
 
-The native build process needs internet access once to install PyInstaller. Windows setup additionally uses Inno Setup. Build each OS on that OS; do not copy an executable from another OS. The GitHub Actions workflow builds all three native platforms and publishes release downloads with checksum manifests when a version tag is pushed.
+The native build process needs internet access once to install PyInstaller. Windows setup additionally uses Inno Setup. Build each OS on that OS; do not copy an executable from another OS. The GitHub Actions workflow builds Windows and Linux packages and publishes release downloads with checksum manifests when a version tag is pushed.
 
 ## Safety
 
@@ -60,4 +60,4 @@ Only scan systems and directories you own or have explicit permission to assess.
 
 ## Integrity
 
-Verify the adjacent `SHA256SUMS.txt` manifest before running downloaded binaries. Current free builds are not code-signed/notarized; Windows SmartScreen or macOS Gatekeeper may show an unidentified-publisher warning.
+Verify the adjacent `SHA256SUMS.txt` manifest before running downloaded binaries. Current free Windows builds are not code-signed; Windows SmartScreen may show an unknown-publisher warning.

@@ -170,10 +170,13 @@ def test_desktop_downloads_and_version():
         assert v["guard"]["version"] == "1.1.0"
         script = c.get("/api/desktop/download/script")
         assert script.status_code == 200 and f'APP_VERSION = "{v["version"]}"'.encode() in script.content
-        for plat, ext in (("macos", ".command"), ("linux", ".sh")):
+        for plat, ext in (("linux", ".sh"),):
             d = c.get(f"/api/desktop/download/{plat}")
             assert d.status_code == 200 and ext in d.headers["content-disposition"]
             assert d.content.startswith(b"#!/usr/bin/env bash")
+        assert "macos" not in v["platforms"]
+        assert c.get("/api/desktop/download/macos").status_code == 404
+        assert c.get("/api/desktop/guard/macos").status_code == 404
         windows = c.get("/api/desktop/download/windows")
         assert windows.status_code == 200 and windows.content[:2] == b"MZ"
         assert windows.headers["content-disposition"] == f'attachment; filename="CybersoftShieldVA-{v["version"]}.exe"'
