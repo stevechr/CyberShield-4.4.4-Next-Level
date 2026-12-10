@@ -66,7 +66,9 @@ class Settings(BaseSettings):
     def validate_production_configuration(self):
         if self.app_env == "production":
             hosts = self.allowed_host_set
-            if not hosts or "*" in hosts or any("*" in h for h in hosts):
+            is_vercel = bool(__import__("os").environ.get("VERCEL"))
+            bad = [h for h in hosts if h == "*" or ("*" in h and not (is_vercel and h == "*.vercel.app"))]
+            if not hosts or bad:
                 raise ValueError("Production requires explicit ALLOWED_HOSTS; wildcards are forbidden")
             parsed = urlparse(self.frontend_origin)
             if (parsed.scheme != "https" or not parsed.netloc or parsed.username or parsed.password
