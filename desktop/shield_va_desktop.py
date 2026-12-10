@@ -1044,7 +1044,10 @@ def launch_gui() -> None:
     filem.add_command(label="Exit", command=root.destroy)
     menubar.add_cascade(label="File", menu=filem)
     viewm = tk.Menu(menubar, tearoff=0)
-    viewm.add_command(label="Toggle light/dark theme", command=lambda: theme_btn.invoke() if 'theme_btn' in locals() else None)
+    def _toggle_from_menu():
+        try: theme_btn.invoke()
+        except Exception: pass
+    viewm.add_command(label="Toggle light/dark theme", command=_toggle_from_menu)
     menubar.add_cascade(label="View", menu=viewm)
     helpm = tk.Menu(menubar, tearoff=0)
     helpm.add_command(label="About", command=_about_va)
