@@ -1,0 +1,41 @@
+services:
+  api:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    env_file: [.env]
+    expose: ["8000"]
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    volumes: [shield_automation:/data]
+    depends_on:
+      clamav:
+        condition: service_started
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+  web:
+    image: nginx:1.27-alpine
+    volumes:
+      - ./frontend:/usr/share/nginx/html:ro
+      - ./frontend/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    ports: ["3000:80"]
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+  # Real antivirus signatures are enabled by default for online file scanning.
+  # The first start may take time while ClamAV downloads its signature database.
+  clamav:
+    image: clamav/clamav:1.4
+    volumes: [shield_clamav:/var/lib/clamav]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "clamdscan --ping 3"]
+      interval: 30s
+      timeout: 10s
+      retries: 10
+      start_period: 180s
+volumes:
+  shield_clamav:
+  shield_automation:

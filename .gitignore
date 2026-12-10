@@ -1,0 +1,17 @@
+.env
+*.db
+*.sqlite3
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+node_modules/
+.DS_Store
+desktop/build/
+desktop/*.spec
+.vercel
+# PyInstaller desktop builds
+build/
+*.spec
+desktop/dist/*
+!desktop/dist/.gitkeep

@@ -1,0 +1,5 @@
+QID,Severity,CVSS,Category,Title
+QID-71001,HIGH,7.5,Source SAST,Hardcoded Secret / Password Assignment (backend/tests/test_desktop.py:23)
+QID-71001,HIGH,7.5,Source SAST,Hardcoded Secret / Password Assignment (backend/tests/test_desktop.py:65)
+QID-71001,HIGH,7.5,Source SAST,Hardcoded Secret / Password Assignment (backend/tests/test_desktop.py:99)
+QID-71001,HIGH,7.5,Source SAST,Hardcoded Secret / Password Assignment (backend/tests/test_desktop.py:192)

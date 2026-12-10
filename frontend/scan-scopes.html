@@ -1,0 +1,164 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Free Scan Scopes | Cybersoft Shield</title>
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Cybersoft Shield">
+<meta property="og:title" content="Free Scan Scopes | Cybersoft Shield">
+<meta property="og:description" content="Choose a Baseline, Deep or Full free scan. no login, no account, no payment required.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Free Scan Scopes | Cybersoft Shield">
+<meta name="twitter:description" content="Choose a Baseline, Deep or Full free scan. no login, no account, no payment required.">
+<meta name="description" content="Choose a Baseline, Deep or Full free scan. no login, no account, no payment required.">
+<meta name="theme-color" content="#f6f8fb">
+<link rel="stylesheet" href="/site.css?v=4">
+<script>try{document.documentElement.setAttribute("data-theme",localStorage.getItem("cs_theme")==="dark"?"dark":"light");}catch(_){}</script>
+<script defer src="/site.js?v=3"></script>
+<style>
+.ps-wrap{max-width:900px;margin:0 auto;padding:24px 24px 80px}
+.ps-hero{text-align:left;padding:32px 0 24px}
+.ps-hero h1{font-size:clamp(28px,4.2vw,42px);margin:10px 0 10px}
+.tier-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:20px}
+.tier-card{border:1px solid var(--line);border-radius:10px;background:var(--panel);padding:20px;cursor:pointer;transition:border-color .15s,background .15s;display:flex;flex-direction:column;box-shadow:var(--shadow)}
+.tier-card:hover{border-color:var(--line-hover)}
+.tier-card.active{border-color:var(--accent);background:var(--panel2)}
+.tier-card .tprice{font-size:26px;font-weight:700;margin:8px 0 6px;color:var(--heading);letter-spacing:-.025em}
+.tier-card .tprice small{font-size:12px;color:var(--muted);font-weight:500}
+.tier-feats{margin:12px 0 0;padding:12px 0 0;border-top:1px solid var(--line);list-style:none;font-size:12.5px;color:var(--muted)}
+.tier-feats li{padding:3px 0}
+.tier-feats li:before{content:"— ";color:var(--heading);font-weight:600}
+.scan-card{border:1px solid var(--line);border-radius:12px;background:var(--panel);padding:28px;margin-bottom:18px;box-shadow:var(--shadow)}
+.ps-form-row{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.results-card{border:1px solid var(--line);border-radius:12px;background:var(--panel);padding:28px;margin-bottom:18px;display:none;box-shadow:var(--shadow)}
+.checks-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-bottom:18px}
+.check-cell{border:1px solid var(--line);border-radius:8px;padding:13px 14px;display:flex;gap:10px;align-items:flex-start;background:var(--bg)}
+.finding-row{border:1px solid var(--line);border-left:3px solid var(--line);padding:14px 16px;border-radius:8px;margin-bottom:10px;background:var(--bg)}
+.finding-row.critical{border-left-color:#ef4444}.finding-row.high{border-left-color:#f97316}.finding-row.medium{border-left-color:#eab308}.finding-row.low{border-left-color:#3b82f6}.finding-row.info{border-left-color:#64748b}
+@media(max-width:720px){.tier-grid,.checks-grid,.ps-form-row{grid-template-columns:1fr}}
+</style>
+</head><body>
+<header class="site-header"><div class="container nav">
+<a class="brand" href="/"><span class="brand-mark"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3z"/></svg></span><span>CYBERSOFT SHIELD<small style="display:block;color:var(--muted);font-size:9px;letter-spacing:.2em;font-weight:600">SECURITY COMMAND</small></span></a>
+<nav class="nav-links"><a href="/free-scan.html">Free Scan</a><a href="/scan-scopes.html" class="active-nav">Scan Scopes</a><a href="/tools.html">Free Tools</a><a href="/download.html">Download</a></nav>
+</div></header>
+
+<div class="ps-wrap">
+  <div class="ps-hero">
+    <span class="eyebrow">FREE SCAN SCOPES · no login or account required.</span>
+    <h1>Choose a scan scope.</h1>
+    <p class="lead muted" style="margin:0 auto">Pick the scope that fits your target. Every scan is production-grade, evidence-led, and free.</p>
+  </div>
+
+  <div class="tier-grid" id="tierGrid">Loading scan scopes…</div>
+
+  <div class="scan-card">
+    <div class="ps-form-row">
+      <div><label>Target hostname or URL</label><input id="psHost" placeholder="https://example.com" style="font-family:ui-monospace,monospace"></div>
+    </div>
+    <label style="display:flex;align-items:center;gap:8px;margin:14px 0;font-size:13px;color:var(--muted)">
+      <input type="checkbox" id="psConsent" style="width:16px;height:16px"> I confirm I am authorised to scan this target.
+    </label>
+    <button class="btn primary" id="psBtn" style="width:100%;padding:14px;font-size:15px">Run Scan</button>
+    <div id="psMsg" style="margin-top:12px"></div>
+  </div>
+
+  <div class="results-card" id="psResults">
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:18px">
+      <div>
+        <span class="eyebrow" id="psOrderBadge">FREE · SCAN COMPLETE</span>
+        <h2 id="psResHost" style="margin:8px 0 4px"></h2>
+        <div class="muted small" id="psResMeta"></div>
+      </div>
+      <button class="btn secondary" id="psDownloadJson" type="button">Download Evidence JSON</button>
+    </div>
+    <div class="checks-grid" id="psMetaGrid"></div>
+    <div class="checks-grid" id="psChecksGrid"></div>
+    <div id="psExtra"></div>
+    <h3 style="margin:18px 0 12px">Findings</h3>
+    <div id="psFindings"></div>
+  </div>
+
+  <div class="box">
+    <span class="eyebrow">WHY AUTOMATED VA · BUILT FOR TRUST</span>
+    <h2 style="font-size:20px;margin:8px 0 10px">Deep visibility without the risk of destructive testing.</h2>
+    <p class="muted small" style="margin:0 0 14px">One missed config — an exposed database port, missing DMARC policy, or leaked environment file — can undermine an entire application. Each free scan tier runs safe, bounded checks and exports raw JSON proof you can verify and fix immediately.</p>
+    <div class="checks-grid" style="margin-bottom:0">
+      <div class="check-cell"><div style="width:8px;height:8px;border-radius:50%;background:#10b981;margin-top:6px"></div><div><b>Production-Safe Execution</b><div class="muted small">Strict timeouts, bounded payloads, and read-only inspection only.</div></div></div>
+      <div class="check-cell"><div style="width:8px;height:8px;border-radius:50%;background:#10b981;margin-top:6px"></div><div><b>Full Evidence Included</b><div class="muted small">Every finding includes the exact header, DNS record, path status, or port banner observed.</div></div></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const API="/api";
+const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let plans=[], selectedSlug=new URLSearchParams(location.search).get("tier")||"standard-scan";
+
+function selectTier(slug){
+  selectedSlug=slug;
+  document.querySelectorAll(".tier-card").forEach(el=>el.classList.toggle("active",el.dataset.slug===slug));
+  const p=plans.find(x=>x.slug===slug);
+  if(p) document.getElementById("psBtn").textContent=`Run ${p.name} Scan`;
+}
+
+async function loadTiers(){
+  // All scopes are free - no payment, no pricing
+  plans=[
+    {slug:"baseline-scan",name:"Baseline",label:"WEB & TLS BASELINE",description:"Automated Web & TLS VA baseline: IP/CMS detection, SSL/TLS expiry, HTTPS redirect and security headers.",features:{"IP and CMS detection":true,"TLS certificate audit":true,"HTTP security headers":true,"HTTPS redirect check":true,"Evidence summary":true}},
+    {slug:"deep-scan",name:"Deep",label:"WEB & DNS DEEP SCAN",description:"Deep automated Web & DNS VA: everything in Baseline plus cookie/CORS audit, SPF/DMARC DNS check and sensitive path exposure.",features:{"IP and CMS detection":true,"TLS certificate audit":true,"HTTP security headers":true,"Cookie and CORS audit":true,"DNS SPF/DMARC audit":true,"Sensitive path exposure":true}},
+    {slug:"full-scan",name:"Full",label:"INFRASTRUCTURE & WEB FULL SCAN",description:"Full automated Infrastructure & Web VA: everything in Deep plus TCP port/banner scan, TLS cipher audit and full JSON evidence.",features:{"IP and CMS detection":true,"TLS certificate audit":true,"Cookie and CORS audit":true,"DNS SPF/DMARC audit":true,"Sensitive path exposure":true,"TCP port/banner scan":true,"TLS cipher audit":true,"Full JSON evidence":true}}
+  ];
+  const alias={"basic-scan":"baseline-scan","standard-scan":"deep-scan","advanced-scan":"full-scan"};
+  if(alias[selectedSlug]) selectedSlug=alias[selectedSlug];
+  if(!plans.some(p=>p.slug===selectedSlug) && plans.length) selectedSlug=plans[0].slug;
+  document.getElementById("tierGrid").innerHTML=plans.map(p=>{
+    const feats=Object.entries(p.features||{}).filter(([,v])=>v).map(([k])=>`<li>${esc(k)}</li>`).join("");
+    return `<div class="tier-card ${p.slug===selectedSlug?"active":""}" data-slug="${esc(p.slug)}">
+      <span class="eyebrow">${esc(p.label||p.name)}</span>
+      <h3 style="margin:10px 0 6px;font-size:22px;color:var(--heading)">${esc(p.name)}</h3>
+      <p class="muted small" style="margin:0">${esc(p.description)}</p>
+      <ul class="tier-feats">${feats}</ul>
+      <div style="margin-top:16px"><button class="btn primary" type="button" data-scan="${esc(p.slug)}" style="width:100%">Run ${esc(p.name)} Scan</button></div>
+    </div>`;
+  }).join("");
+  document.querySelectorAll(".tier-card").forEach(el=>el.addEventListener('click',(e)=>{ if(e.target.closest('button[data-scan]')) return; selectTier(el.dataset.slug); }));
+  document.querySelectorAll('button[data-scan]').forEach(btn=>btn.addEventListener('click',(e)=>{ e.stopPropagation(); selectTier(btn.dataset.scan); const host=document.getElementById('psHost').value.trim(); const consent=document.getElementById('psConsent').checked; if(host && consent){ document.getElementById('psBtn').click(); } else { const h=document.getElementById('psHost'); h.scrollIntoView({behavior:'smooth',block:'center'}); h.focus(); } }));
+  selectTier(selectedSlug);
+}
+
+document.getElementById("psBtn").onclick=async()=>{
+  const host=document.getElementById("psHost").value.trim();
+  const consent=document.getElementById("psConsent").checked;
+  const msg=document.getElementById("psMsg");
+  if(!host){msg.innerHTML='<div class="err">Enter a hostname or URL.</div>';return;}
+  if(!consent){msg.innerHTML='<div class="err">Please confirm you are authorised to scan this target.</div>';return;}
+  const btn=document.getElementById("psBtn"); btn.disabled=true; btn.textContent="Scanning...";
+  msg.innerHTML='<div class="notice">Running free scan. This may take a moment?</div>';
+  try{
+    const scope={"baseline-scan":"baseline","deep-scan":"deep","full-scan":"full"}[selectedSlug]||"baseline";
+    const r=await fetch(API+"/free-scan",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({hostname:host,scope,confirmed_authorised:true})});
+    const body=await r.json().catch(()=>({}));
+    if(!r.ok) throw new Error(body.detail||"Scan failed ("+r.status+").");
+    const data=Object.assign({},body.result||{},{hostname:body.hostname,tier:selectedSlug});
+    renderResults(data, host);
+    msg.innerHTML='<div class="notice">Scan complete. Free scope: '+esc(selectedSlug)+'.</div>';
+  }catch(e){ msg.innerHTML='<div class="err">'+esc(e.message)+'</div>'; }
+  finally{ btn.disabled=false; const p=plans.find(x=>x.slug===selectedSlug); btn.textContent=p?('Run '+p.name+' Scan'):'Run Scan'; }
+};
+
+function sevClass(s){ s=(s||'info').toLowerCase(); return ['critical','high','medium','low','info'].includes(s)?s:'info'; }
+function renderResults(data, host){
+  const card=document.getElementById("psResults"); card.style.display="block";
+  document.getElementById("psResHost").textContent=data.hostname||host;
+  document.getElementById("psResMeta").textContent="Scope: "+(data.tier||selectedSlug)+" · Free scan · "+new Date().toLocaleString();
+  const checks=data.checks||data.results||[];
+  const meta=data.meta||{};
+  document.getElementById("psMetaGrid").innerHTML=Object.entries(meta).slice(0,6).map(([k,v])=>`<div class="check-cell"><div><b>${esc(k.replaceAll('_',' '))}</b><div class="muted small">${esc(typeof v==='object'?JSON.stringify(v):String(v))}</div></div></div>`).join('') || '<div class="check-cell"><div><b>Scope</b><div class="muted small">'+esc(data.tier||selectedSlug)+'</div></div></div><div class="check-cell"><div><b>Status</b><div class="muted small">Complete</div></div></div>';
+  document.getElementById("psChecksGrid").innerHTML=checks.length?checks.slice(0,12).map(c=>`<div class="check-cell"><div style="width:8px;height:8px;border-radius:50%;background:${['pass','passed'].includes((c.status||'').toLowerCase())||c.ok?'#10b981':'#f59e0b'};margin-top:6px;flex-shrink:0"></div><div><b>${esc(c.name||c.check||(c.type?String(c.type).replace(/_/g,' '):'Check'))}</b><div class="muted small">${esc(c.detail||c.value||c.message||JSON.stringify(c.evidence||c).slice(0,140))}</div></div></div>`).join(''):'<div class="check-cell"><div><b>Scan completed</b><div class="muted small">No structured checks returned by this endpoint. Try the Free Scan page for the baseline check.</div></div></div>';
+  const findings=data.findings||data.issues||[];
+  document.getElementById("psFindings").innerHTML=findings.length?findings.map(f=>`<div class="finding-row ${sevClass(f.severity)}"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><b>${esc(f.title||f.name||'Finding')}</b><span class="muted small" style="text-transform:uppercase;font-weight:700">${esc(f.severity||'info')}</span></div><div class="muted small" style="margin-top:6px">${esc(f.description||f.detail||'')}</div>${f.recommendation?'<div class="small" style="margin-top:6px"><b>Fix:</b> '+esc(f.recommendation)+'</div>':''}</div>`).join(''):'<div class="notice">No findings returned for this scope. For the baseline web check, use <a href="/free-scan.html">Free Scan</a>.</div>';
+  document.getElementById("psExtra").innerHTML='';
+  document.getElementById("psDownloadJson").onclick=()=>{ const blob=new Blob([JSON.stringify(data,null,2)],{type:"application/json"}); const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='cybersoft-shield-scan-'+(data.hostname||'target')+'.json'; a.click(); };
+  card.scrollIntoView({behavior:'smooth',block:'start'});
+}
+loadTiers();
+</script>
+</body></html>

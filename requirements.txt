@@ -1,0 +1,7 @@
+# Vercel / root runtime dependencies (keep aligned with backend/requirements.txt)
+fastapi==0.166.0
+starlette==1.10.0
+pydantic==2.14.4
+pydantic-settings==2.16.4
+dnspython==2.9.2
+python-multipart==0.0.34

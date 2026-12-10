@@ -1,0 +1,107 @@
+name: Build Cybersoft Shield Desktop Apps
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+    paths:
+      - 'desktop/**'
+      - '.github/workflows/build-desktop.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build ${{ matrix.os }} applications
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: windows
+          - os: ubuntu-22.04
+            platform: linux
+          - os: macos-14
+            platform: macos
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install build tools
+        run: python -m pip install --upgrade pip pyinstaller
+      - name: Build Windows applications
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          pyinstaller --noconfirm --clean --onefile --windowed --name CybersoftShieldVA --icon desktop/assets/cybersoft-shield.ico --add-data "desktop/assets/cyber-soft-shield-logo.png;assets" desktop/shield_va_desktop.py
+          pyinstaller --noconfirm --clean --onefile --windowed --name CybersoftShieldGuard --icon desktop/assets/cybersoft-shield.ico --paths desktop --collect-submodules agent --add-data "desktop/assets/cyber-soft-shield-logo.png;assets" desktop/shield_guard_desktop.py
+          New-Item -ItemType Directory -Force release | Out-Null
+          Copy-Item dist/CybersoftShieldVA.exe release/CybersoftShieldVA-windows.exe
+          Copy-Item dist/CybersoftShieldGuard.exe release/CybersoftShieldGuard-windows.exe
+      - name: Build Linux applications
+        if: matrix.platform == 'linux'
+        run: |
+          pyinstaller --noconfirm --clean --onefile --windowed --name CybersoftShieldVA --add-data "desktop/assets/cyber-soft-shield-logo.png:assets" desktop/shield_va_desktop.py
+          pyinstaller --noconfirm --clean --onefile --windowed --name CybersoftShieldGuard --paths desktop --collect-submodules agent --add-data "desktop/assets/cyber-soft-shield-logo.png:assets" desktop/shield_guard_desktop.py
+          mkdir -p release
+          cp dist/CybersoftShieldVA release/CybersoftShieldVA-linux
+          cp dist/CybersoftShieldGuard release/CybersoftShieldGuard-linux
+          chmod 755 release/*
+      - name: Build macOS application bundles
+        if: matrix.platform == 'macos'
+        run: |
+          pyinstaller --noconfirm --clean --windowed --name CybersoftShieldVA --add-data "desktop/assets/cyber-soft-shield-logo.png:assets" desktop/shield_va_desktop.py
+          pyinstaller --noconfirm --clean --windowed --name CybersoftShieldGuard --paths desktop --collect-submodules agent --add-data "desktop/assets/cyber-soft-shield-logo.png:assets" desktop/shield_guard_desktop.py
+          mkdir -p release
+          ditto -c -k --sequesterRsrc --keepParent dist/CybersoftShieldVA.app release/CybersoftShieldVA-macos.zip
+          ditto -c -k --sequesterRsrc --keepParent dist/CybersoftShieldGuard.app release/CybersoftShieldGuard-macos.zip
+      - name: Copy Windows builds to desktop dist staging
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force desktop/dist | Out-Null
+          Copy-Item release/CybersoftShieldVA-windows.exe desktop/dist/CybersoftShieldVA-windows.exe
+          Copy-Item release/CybersoftShieldGuard-windows.exe desktop/dist/CybersoftShieldGuard-windows.exe
+      - name: Copy Linux builds to desktop dist staging
+        if: matrix.platform == 'linux'
+        run: |
+          mkdir -p desktop/dist
+          cp release/CybersoftShieldVA-linux desktop/dist/CybersoftShieldVA-linux
+          cp release/CybersoftShieldGuard-linux desktop/dist/CybersoftShieldGuard-linux
+      - name: Copy macOS builds to desktop dist staging
+        if: matrix.platform == 'macos'
+        run: |
+          mkdir -p desktop/dist
+          cp release/CybersoftShieldVA-macos.zip desktop/dist/CybersoftShieldVA-macos.zip
+          cp release/CybersoftShieldGuard-macos.zip desktop/dist/CybersoftShieldGuard-macos.zip
+      - name: Generate SHA-256 manifest
+        shell: bash
+        run: |
+          cd release
+          if [ "${{ matrix.platform }}" = "windows" ]; then sha256sum * > SHA256SUMS.txt; else shasum -a 256 * > SHA256SUMS.txt; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cybersoft-shield-desktop-${{ matrix.platform }}
+          path: release/*
+          if-no-files-found: error
+          retention-days: 30
+
+  publish-release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          pattern: cybersoft-shield-desktop-*
+          merge-multiple: true
+      - name: Publish signed-checksum release assets
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release-assets/*
+          generate_release_notes: true

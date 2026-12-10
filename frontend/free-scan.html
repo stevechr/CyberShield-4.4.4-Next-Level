@@ -1,0 +1,694 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Free Website Security Scan | Cybersoft Shield</title>
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Cybersoft Shield">
+<meta property="og:title" content="Free Website Security Scan | Cybersoft Shield">
+<meta property="og:description" content="Run a free web security baseline scan on any public hostname. Checks TLS certificate, HSTS, CSP, security headers and HTTP redirect — no login or account required.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Free Website Security Scan | Cybersoft Shield">
+<meta name="twitter:description" content="Run a free web security baseline scan on any public hostname. Checks TLS certificate, HSTS, CSP, security headers and HTTP redirect — no login or account required.">
+  <meta name="description"
+    content="Run a free web security baseline scan on any public hostname. Checks TLS certificate, HSTS, CSP, security headers and HTTP redirect — no login or account required.">
+  <meta name="theme-color" content="#f6f8fb">
+  <meta name="robots" content="index,follow,max-image-preview:large">
+  <link rel="canonical" href="/free-scan.html">
+  <meta property="og:url" content="/free-scan.html">
+  <link rel="stylesheet" href="/site.css?v=4">
+  <script>try{document.documentElement.setAttribute("data-theme",localStorage.getItem("cs_theme")==="dark"?"dark":"light");}catch(_){}</script>
+  <script defer src="/site.js?v=3"></script>
+  <style>
+    .scan-wrap {
+      max-width: 880px;
+      margin: 0 auto;
+      padding: 24px 24px 80px
+    }
+
+    .scan-hero {
+      text-align: left;
+      padding: 36px 0 24px
+    }
+
+    .scan-hero h1 {
+      font-size: clamp(28px, 4.2vw, 42px);
+      margin: 10px 0 10px
+    }
+
+    .scan-hero .lead {
+      max-width: 620px;
+      margin: 0
+    }
+
+    .scan-card {
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: var(--panel);
+      padding: 28px;
+      box-shadow: var(--shadow);
+      margin-bottom: 18px
+    }
+
+    .host-row {
+      display: flex;
+      gap: 10px;
+      align-items: flex-end
+    }
+
+    .host-row input {
+      flex: 1;
+      font-size: 14.5px;
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      border-radius: 8px
+    }
+
+    .host-row .btn {
+      white-space: nowrap;
+      padding: 11px 20px;
+      font-size: 13.5px;
+      border-radius: 8px
+    }
+
+    .consent-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      margin: 14px 0 0;
+      cursor: pointer;
+      font-size: 13px;
+      color: var(--muted)
+    }
+
+    .consent-row input[type=checkbox] {
+      width: 15px;
+      height: 15px;
+      margin-top: 3px;
+      accent-color: var(--accent);
+      flex-shrink: 0
+    }
+
+    .scope-tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin: 18px 0 0
+    }
+
+    .scope-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      padding: 4px 10px;
+      font-size: 11.5px;
+      color: var(--muted);
+      background: var(--bg)
+    }
+
+    .scope-tag.ok {
+      border-color: var(--line);
+      color: #cbd5e1;
+    }
+
+    .progress-wrap {
+      text-align: center;
+      padding: 28px 0;
+      display: none
+    }
+
+    .spinner {
+      width: 34px;
+      height: 34px;
+      border: 2px solid var(--line);
+      border-top-color: var(--heading);
+      border-radius: 50%;
+      animation: spin .8s linear infinite;
+      margin: 0 auto 12px
+    }
+
+    @keyframes spin {
+      to {
+        transform: rotate(360deg)
+      }
+    }
+
+    .results-card {
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: var(--panel);
+      padding: 28px;
+      box-shadow: var(--shadow);
+      margin-bottom: 18px;
+      display: none
+    }
+
+    .results-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 20px
+    }
+
+    .score-ring {
+      width: 58px;
+      height: 58px;
+      border-radius: 10px;
+      border: 2px solid var(--line);
+      display: grid;
+      place-items: center;
+      font-size: 20px;
+      font-weight: 700;
+      background: var(--bg)
+    }
+
+    .checks-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+      margin-bottom: 20px
+    }
+
+    .check-cell {
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 13px 14px;
+      display: flex;
+      gap: 12px;
+      align-items: flex-start;
+      background: var(--bg)
+    }
+
+    .check-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      margin-top: 6px;
+      flex-shrink: 0;
+      background: var(--muted)
+    }
+
+    .check-info b {
+      font-size: 13px;
+      display: block;
+      color: var(--heading)
+    }
+
+    .check-info span {
+      font-size: 12.5px;
+      color: var(--muted)
+    }
+
+    .finding-row {
+      border: 1px solid var(--line);
+      border-left: 3px solid var(--line);
+      padding: 14px 16px;
+      border-radius: 8px;
+      margin-bottom: 10px;
+      background: var(--bg)
+    }
+
+    .finding-row.critical { border-left-color: #ef4444 }
+    .finding-row.high { border-left-color: #f97316 }
+    .finding-row.medium { border-left-color: #eab308 }
+    .finding-row.low { border-left-color: #60a5fa }
+    .finding-row.info { border-left-color: #64748b }
+
+    
+
+    .clean-banner {
+      text-align: center;
+      padding: 28px;
+      color: var(--emerald)
+    }
+
+    .upgrade-cta {
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: var(--panel);
+      padding: 28px;
+      box-shadow: var(--shadow);
+      margin-top: 18px
+    }
+
+    .feature-cols {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 14px;
+      margin: 20px 0
+    }
+
+    .feature-col {
+      text-align: left;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 16px;
+      background: var(--bg);
+      display: flex;
+      flex-direction: column
+    }
+
+    .feature-col h4 {
+      font-size: 13.5px;
+      color: var(--heading);
+      margin: 0 0 8px
+    }
+
+    .feature-col ul {
+      margin: 0;
+      padding: 0 0 0 16px;
+      color: var(--muted);
+      font-size: 12.5px;
+      flex: 1
+    }
+
+    .feature-col ul li {
+      margin: 4px 0
+    }
+
+    @media(max-width:680px) {
+      .host-row { flex-direction: column }
+      .checks-grid { grid-template-columns: 1fr }
+      .feature-cols { grid-template-columns: 1fr }
+    }
+    .risk-count-grid { grid-template-columns: repeat(5, 1fr) !important; }
+    @media(max-width:720px) {
+      .risk-count-grid { grid-template-columns: repeat(2, 1fr) !important; }
+      .results-card { padding: 18px; }
+      .results-header { align-items:flex-start; }
+      .score-ring { width:52px; height:52px; }
+      .report-actions { text-align:left !important; display:grid; gap:8px; }
+      .report-actions .btn { margin:0 !important; width:100%; }
+    }
+    @media print {
+      .site-header, .scan-hero, .scan-card, .progress-wrap, .upgrade-cta, .box, .footer, .report-actions { display:none !important; }
+      body { background:#fff !important; }
+      .scan-wrap { max-width:none; padding:0; }
+      .results-card { display:block !important; border:0; box-shadow:none; padding:0; }
+      .finding-row, .check-cell { break-inside:avoid; }
+    }
+  </style>
+</head>
+
+<body>
+  <header class="site-header">
+    <div class="container nav">
+      <a class="brand" href="/"><span class="brand-mark"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3z"/></svg></span><span>CYBERSOFT SHIELD<small
+            style="display:block;color:var(--muted);font-size:9px;letter-spacing:.2em;font-weight:600">SECURITY
+            COMMAND</small></span></a>
+      <nav class="nav-links"><a href="/free-scan.html" class="active-nav">Free Scan</a><a href="/scan-scopes.html">Scan Scopes</a><a href="/tools.html">Free Tools</a><a href="/download.html">Download</a></nav>
+    </div>
+  </header>
+
+  <div class="scan-wrap">
+    <div class="scan-hero">
+      <span class="eyebrow">FREE · NO ACCOUNT · NO PAYMENT</span>
+      <h1>Instant Website Security Check</h1>
+      <p class="lead muted">Enter any public domain and get an immediate baseline security report — TLS certificate
+        health, HTTPS redirect, and critical security headers. <strong style="color:var(--text)">Limited to web-baseline
+          scope.</strong></p>
+    </div>
+
+    <!-- Scan card -->
+    <div class="scan-card">
+      <div id="quotaBlock" style="margin-bottom:20px">
+        <div style="display:flex;justify-content:space-between;font-size:13px"><span class="muted">Free web-baseline VA
+            scan</span><span id="quotaLabel" style="font-weight:700;color:var(--blue)">Available</span></div>
+        <div class="muted small" id="quotaNote">Web-only baseline scope (HTTP/HTTPS, TLS &amp; security headers). No
+          login, account, or payment required.</div>
+      </div>
+
+      <label style="font-size:13px;color:var(--muted);display:block;margin-bottom:6px">Hostname or URL to scan — e.g. <code>https://example.com</code></label>
+      <div class="host-row">
+        <input id="hostInput" type="text" placeholder="https://example.com" autocomplete="off" spellcheck="false">
+        <button class="btn primary" id="scanBtn">Run Scan</button>
+      </div>
+      <label class="consent-row">
+        <input type="checkbox" id="consentCb">
+        <span>I confirm I am authorised to run a security assessment against this hostname. This tool performs passive
+          HTTP/TLS checks only — no exploitation, no intrusive probing.</span>
+      </label>
+      <div id="scanMsg" style="margin-top:12px"></div>
+
+      <div class="scope-tags">
+        <span class="scope-tag ok">IP &amp; CMS detection</span>
+        <span class="scope-tag ok">TLS certificate</span>
+        <span class="scope-tag ok">HTTPS redirect</span>
+        <span class="scope-tag ok">HSTS header</span>
+        <span class="scope-tag ok">Content-Security-Policy</span>
+        <span class="scope-tag ok">X-Content-Type-Options</span>
+        <span class="scope-tag ok">Referrer-Policy</span>
+      </div>
+    </div>
+
+    <!-- Progress -->
+    <div class="progress-wrap" id="progressWrap">
+      <div class="spinner"></div>
+      <p class="muted" id="progressText">Connecting to <span id="progressHost"></span>…</p>
+      <p class="muted small">Passive checks only. Typically completes in 10–25 s.</p>
+    </div>
+
+    <!-- Results -->
+    <div class="results-card" id="resultsCard">
+      <div class="results-header">
+        <div>
+          <div class="eyebrow" style="margin-bottom:8px">SCAN COMPLETE</div>
+          <h2 id="resultsHost" style="margin:0;font-size:24px"></h2>
+          <p class="muted small" id="resultsTime" style="margin:4px 0 0"></p>
+        </div>
+        <div id="scoreRing" class="score-ring"></div>
+      </div>
+
+      <div class="checks-grid" id="metaGrid" style="margin-bottom:12px"></div>
+      <div class="checks-grid" id="checksGrid"></div>
+
+      <div id="findingsSection">
+        <h3 style="margin:0 0 14px">Findings</h3>
+        <div class="finding-controls" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
+          <button type="button" class="btn secondary finding-filter active" data-filter="all">All</button>
+          <button type="button" class="btn secondary finding-filter" data-filter="critical">Critical</button>
+          <button type="button" class="btn secondary finding-filter" data-filter="high">High</button>
+          <button type="button" class="btn secondary finding-filter" data-filter="medium">Medium</button>
+          <button type="button" class="btn secondary finding-filter" data-filter="low">Low</button>
+        </div>
+        <div id="findingTrend" class="muted small" style="margin-bottom:10px"></div>
+        <div id="findingsList"></div>
+      </div>
+
+      <div class="report-actions" style="margin-top:18px;text-align:right">
+        <button class="btn" id="downloadCsvBtn" type="button">Download CSV findings</button>
+        <button class="btn" id="downloadJsonBtn" type="button">Download JSON evidence</button>
+        <button class="btn" id="printReportBtn" type="button">Print report</button>
+        <button class="btn" id="scanAgainBtn">Scan another domain</button>
+        <a class="btn primary" href="/scan-scopes.html" style="margin-left:8px">free scan options →</a>
+      </div>
+    </div>
+
+    <!-- DEEPER SCANS CTA -->
+    <div class="upgrade-cta">
+      <span class="eyebrow" style="margin-bottom:12px;display:inline-block">GO DEEPER · ALSO FREE</span>
+      <h2 style="font-size:clamp(22px,3vw,30px);margin:0 0 10px">Need more than the baseline?</h2>
+      <p class="muted" style="max-width:560px;margin:0 auto 24px">Deep and Full scopes add cookie/CORS, SPF/DMARC, sensitive-path, TLS cipher and port checks. No account and no payment.</p>
+      <a class="btn primary" href="/scan-scopes.html" style="margin-right:10px">Choose a scan scope</a>
+      <a class="btn secondary" href="/download.html">Free desktop app</a>
+    </div>
+
+    <!-- Why scanning matters -->
+    <div class="box" style="margin-top:24px">
+      <span class="eyebrow">WHY IT MATTERS</span>
+      <h2 style="font-size:22px;margin:8px 0 8px">Websites break silently between deployments.</h2>
+      <p class="muted small" style="margin:0 0 18px;max-width:660px">Most web incidents start with routine oversights — an unrenewed TLS certificate, a missing security header after a proxy change, an accidentally exposed configuration file, or unauthorized page tampering.</p>
+      <div class="feature-cols" style="margin:0">
+        <div class="feature-col">
+          <h4>Prevent Silent Exposure</h4>
+          <p class="muted small" style="margin:0">Automated VA checks catch expired certificates, weak CORS/cookie rules, missing SPF/DMARC, and leaked files like <code>/.env</code> or <code>/.git/HEAD</code> before attackers exploit them.</p>
+        </div>
+        <div class="feature-col">
+          <h4>Catch Drift Early</h4>
+          <p class="muted small" style="margin:0">Re-run the scan after every deployment or proxy change to catch regressions such as a dropped security header or an expiring certificate.</p>
+        </div>
+        <div class="feature-col">
+          <h4>Protect Customer Trust</h4>
+          <p class="muted small" style="margin:0">Visitors and enterprise buyers expect valid TLS, strong browser security policies, and reliable uptime. Evidence-backed checks keep your posture verifiable.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Trust & Safety Guarantees -->
+    <div class="box">
+      <span class="eyebrow">HOW YOU CAN TRUST EVERY SCAN</span>
+      <h2 style="font-size:22px;margin:8px 0 14px">Non-destructive, authorized, and grounded in proof.</h2>
+      <div class="checks-grid" style="margin-bottom:0">
+        <div class="check-cell">
+          <div class="check-dot" style="background:#10b981"></div>
+          <div class="check-info"><b>Zero-Impact Read-Only Checks</b><span>No exploit payloads, no brute force, and no intrusive load. Safe to run against production sites.</span></div>
+        </div>
+        <div class="check-cell">
+          <div class="check-dot" style="background:#10b981"></div>
+          <div class="check-info"><b>Verifiable Evidence Only</b><span>Every finding is backed by raw observed headers, DNS records, TLS dates, or status codes — never generic guesswork.</span></div>
+        </div>
+        <div class="check-cell">
+          <div class="check-dot" style="background:#10b981"></div>
+          <div class="check-info"><b>Strict SSRF &amp; Scope Controls</b><span>Only publicly routable domains are tested; private networks, localhost, and internal IPs are strictly blocked.</span></div>
+        </div>
+        <div class="check-cell">
+          <div class="check-dot" style="background:#10b981"></div>
+          <div class="check-info"><b>No Accounts or Lock-In</b><span>Every scan is free. Nothing to sign up for, and results are not stored on our servers.</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <footer class="footer"><div class="container footer-grid"><div><a class="brand" href="/"><span class="brand-mark"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3z"/></svg></span> CYBERSOFT SHIELD</a><p class="small">Free, evidence-driven security assessment.</p><p class="small">© 2026 Cybersoft Shield Solutions. All rights reserved.</p></div><div><h4>Tools</h4><a href="/free-scan.html">Free Scan</a><a href="/scan-scopes.html">Scan Scopes</a><a href="/tools.html">Free Tools</a></div><div><h4>Platform</h4><a href="/download.html">Download App</a><a href="/about.html">About</a></div><div><h4>Legal</h4><a href="/privacy-policy.html">Privacy</a><a href="/terms-of-service.html">Terms</a><a href="/responsible-disclosure.html">Disclosure</a></div></div></footer>
+
+    <script>
+      const API = "/api";
+      async function apiFetch(path, opts = {}) {
+        const h = new Headers(opts.headers || {});
+        if (opts.body && !(opts.body instanceof FormData)) h.set("Content-Type", "application/json");
+        const r = await fetch(API + path, { ...opts, headers: h, cache: "no-store" });
+        const data = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(data.detail || `Error ${r.status}`);
+        return data;
+      }
+      function esc(v) { return String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+      function msg(el, text, isErr) { el.innerHTML = `<div class="notice ${isErr ? "error" : ""}">${esc(text)}</div>`; }
+
+      // --- Status ---
+      async function loadQuota() {
+        try {
+          const s = await apiFetch("/free-scan/status");
+          if (s.scope) document.getElementById("quotaNote").textContent = s.scope;
+        } catch (_) { }
+      }
+
+      // --- Scan ---
+      function sevColor(sev) {
+        return { critical: "#ff4d5c", high: "#ff8c42", medium: "#f3c66f", low: "#72aaff", info: "#4b7a99" }[sev] || "#4b7a99";
+      }
+      function checkLabel(type) {
+        return { https_head: "HTTPS connection", http_head: "HTTP connection" }[type] || type.replace(/_/g, " ");
+      }
+      function checkIcon(status) { return status === "passed" ? "PASS" : "FAIL"; }
+      function tlsDetail(ev) {
+        if (!ev) return "";
+        if (ev.status_code !== undefined) {
+          let d = `HTTP ${ev.status_code}`;
+          if (ev.tls) d += ` · TLS valid`;
+          if (ev.tls_days_left !== undefined) d += ` · ${ev.tls_days_left}d left`;
+          if (ev.latency_ms !== undefined) d += ` · ${ev.latency_ms}ms`;
+          return d;
+        }
+        return ev.reason || "";
+      }
+
+      let lastFreeScanResult = null;
+      function renderResults(r) {
+        lastFreeScanResult = r;
+        const res = r.result;
+        const historyKey = `cs_scan_history:${r.hostname}`;
+        let prior = null;
+        try {
+          const history = JSON.parse(localStorage.getItem(historyKey) || "[]");
+          prior = history[history.length - 1] || null;
+          history.push({ completed_at: res.completed_at, risk_score: res.risk_summary?.score, fingerprints: (res.findings || []).map(f => f.fingerprint) });
+          localStorage.setItem(historyKey, JSON.stringify(history.slice(-10)));
+        } catch (_) {}
+        if (prior) {
+          const priorSet = new Set(prior.fingerprints || []);
+          const currentSet = new Set((res.findings || []).map(f => f.fingerprint));
+          const newCount = [...currentSet].filter(v => !priorSet.has(v)).length;
+          const resolvedCount = [...priorSet].filter(v => !currentSet.has(v)).length;
+          document.getElementById("findingTrend").textContent = `Compared with previous scan: ${newCount} new finding(s), ${resolvedCount} resolved finding(s), score ${prior.risk_score ?? "n/a"} → ${res.risk_summary?.score ?? "n/a"}.`;
+        } else {
+          document.getElementById("findingTrend").textContent = "First saved baseline for this hostname. Retest later to compare remediation progress.";
+        }
+        document.getElementById("resultsHost").textContent = r.hostname;
+        document.getElementById("resultsTime").textContent =
+          `Completed ${new Date(res.completed_at).toLocaleString()} · Web baseline scope`;
+
+        // Score ring
+        const scoreRisk = res.risk_summary || {};
+        const total = res.findings.length;
+        const crit = res.findings.filter(f => f.severity === "critical").length;
+        const high = res.findings.filter(f => f.severity === "high").length;
+        const color = crit > 0 ? "var(--danger)" : high > 0 ? "#f97316" : total === 0 ? "var(--emerald)" : "var(--gold)";
+        const grade = scoreRisk.grade || (crit > 0 ? "D" : high > 0 ? "C" : total <= 1 ? "A" : total <= 3 ? "B" : "C");
+        const ring = document.getElementById("scoreRing");
+        ring.textContent = grade;
+        ring.title = scoreRisk.method ? `${scoreRisk.label || "Risk result"} · ${scoreRisk.score}/100 · ${scoreRisk.method}` : `${scoreRisk.score || 0}/100`;
+        ring.style.borderColor = color;
+        ring.style.color = color;
+
+        // IP, CMS, Hosting, TLS Expiry & Website Description
+        const ips = (res.resolved_addresses && res.resolved_addresses.length) ? res.resolved_addresses.join(", ") : (res.primary_ip || "Unavailable");
+        const cms = res.cms || {};
+        const cmsText = (cms.name && cms.name !== "Not detected"
+          ? `${cms.name} (${cms.confidence} confidence)${cms.server ? " · " + cms.server : ""}`
+          : `Not detected${cms.server ? " · Server: " + cms.server : ""}`)
+          + ((cms.technologies && cms.technologies.length) ? ` · Stack: ${cms.technologies.join(", ")}` : "");
+        const hosting = res.hosting || {};
+        const hostingText = hosting.provider ? `${hosting.provider}${hosting.ptr && hosting.ptr !== hosting.provider ? " (" + hosting.ptr + ")" : ""}` : "Unknown";
+        const httpsCheck = (res.checks || []).find(c => c.type === "https_head");
+        const tlsExp = res.tls_expires_at || (httpsCheck && httpsCheck.evidence && httpsCheck.evidence.tls_expires_at) || null;
+        const tlsDays = httpsCheck && httpsCheck.evidence && httpsCheck.evidence.tls_days_left;
+        const tlsExpText = tlsExp ? `${tlsExp}${tlsDays !== undefined && tlsDays !== null ? ` (${tlsDays}d left)` : ""}` : "No TLS / Unavailable";
+        const siteInfo = res.site_info || {};
+        const rawDesc = siteInfo.description || siteInfo.title || "No meta description found";
+        const descText = rawDesc.length > 110 ? rawDesc.slice(0, 107).replace(/\s+\S*$/, "") + "…" : rawDesc;
+        document.getElementById("metaGrid").innerHTML = `
+    <div class="check-cell"><div class="check-dot" style="background:#60a5fa"></div><div class="check-info"><b>Resolved IP</b><span style="font-family:ui-monospace,monospace">${esc(ips)}</span></div></div>
+    <div class="check-cell"><div class="check-dot" style="background:#a78bfa"></div><div class="check-info"><b>Detected CMS</b><span>${esc(cmsText)}</span></div></div>
+    <div class="check-cell"><div class="check-dot" style="background:#38bdf8"></div><div class="check-info"><b>Hosting / Edge</b><span>${esc(hostingText)}</span></div></div>
+    <div class="check-cell"><div class="check-dot" style="background:#10b981"></div><div class="check-info"><b>TLS Expiring Date</b><span>${esc(tlsExpText)}</span></div></div>
+    <div class="check-cell" style="grid-column:1/-1"><div class="check-dot" style="background:#94a3b8"></div><div class="check-info"><b>Website Description</b><span>${esc(descText)}</span></div></div>`;
+
+        // Checks grid
+        document.getElementById("checksGrid").innerHTML = res.checks.map(c => `
+    <div class="check-cell" style="border-color:${c.status === "passed" ? "var(--badge-up-line)" : "var(--badge-down-line)"}">
+      <div class="check-dot" style="background:${c.status==='passed'?'var(--emerald)':'var(--danger)'}"></div>
+      <div class="check-info"><b>${esc(checkLabel(c.type))}</b><span>${esc(tlsDetail(c.evidence))}</span></div>
+    </div>`).join("");
+
+        // Findings (ordered: critical, high, medium, low, info)
+        const sevOrder = ["critical", "high", "medium", "low", "info"];
+        const fl = document.getElementById("findingsList");
+        if (res.findings.length === 0) {
+          fl.innerHTML = `<div class="clean-banner"><h3 style="color:var(--emerald);margin:0 0 6px">All checks passed!</h3><p class="muted">No findings on this baseline scan. Consider a full VA assessment for deeper coverage.</p></div>`;
+        } else {
+          const sorted = [...res.findings].sort((a, b) => {
+            const ia = sevOrder.indexOf((a.severity || "").toLowerCase());
+            const ib = sevOrder.indexOf((b.severity || "").toLowerCase());
+            return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+          });
+          const counts = sevOrder.map(s => {
+            const n = sorted.filter(f => (f.severity || "").toLowerCase() === s).length;
+            return `<span class="sev ${s}" style="margin-right:6px">${s}: ${n}</span>`;
+          }).join("");
+          fl.innerHTML = `<div style="margin-bottom:14px">${counts}</div>` + sorted.map(f => `
+      <div class="finding-row ${esc(f.severity)}">
+        <span class="sev ${esc(f.severity)}">${esc(f.severity)}</span>
+        <b style="font-size:14px">${esc(f.title)}</b>
+        <p class="muted small" style="margin:4px 0 6px">${esc(f.description)}</p>
+        <div style="font-size:12px;color:var(--rec-ink)">Recommendation: ${esc(f.recommendation)}</div>
+        ${f.remediation ? `<div class="muted small" style="margin-top:8px">Priority: ${esc(f.remediation.priority)} · Owner: ${esc(f.remediation.owner)} · Retest: ${esc(f.remediation.verification)}</div>` : ""}
+      </div>`).join("");
+        }
+
+        // Risk summary
+        const risk = res.risk_summary || {};
+        const riskCounts = risk.counts || {};
+        const summaryText = risk.label ? `${risk.label} · Score ${risk.score}/100` : (crit > 0 ? "Critical risk" : high > 0 ? "High risk" : "Baseline reviewed");
+        document.getElementById("findingsSection").insertAdjacentHTML("afterbegin", `
+          <div class="muted small" style="margin:0 0 12px">${summaryText}</div>
+          <div class="risk-count-grid" style="display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-bottom:12px">
+            ${Object.entries(riskCounts).map(([k, v]) => {
+              const label = { critical: "Critical", high: "High", medium: "Medium", low: "Low", info: "Info" }[k] || k;
+              return `<div class="sev ${k}" style="font-size:13px;text-align:center">${label}: ${v}</div>`;
+            }).join("")}
+          </div>`);
+
+        document.getElementById("resultsCard").style.display = "block";
+        document.getElementById("resultsCard").scrollIntoView({ behavior: "smooth", block: "start" });
+        const qHost = new URLSearchParams(location.search).get("host");
+      if (qHost) document.getElementById("hostInput").value = qHost;
+      loadQuota();
+      }
+
+      document.getElementById("scanBtn").onclick = async () => {
+        const host = document.getElementById("hostInput").value.trim();
+        if (!host) { msg(document.getElementById("scanMsg"), "Please enter a hostname.", true); return; }
+        if (!document.getElementById("consentCb").checked) {
+          msg(document.getElementById("scanMsg"), "Please tick the authorisation checkbox before scanning.", true); return;
+        }
+        document.getElementById("scanMsg").innerHTML = "";
+        document.getElementById("progressHost").textContent = host;
+        document.getElementById("progressWrap").style.display = "block";
+        document.getElementById("resultsCard").style.display = "none";
+        document.getElementById("scanBtn").disabled = true;
+        document.getElementById("scanBtn").textContent = "Scanning…";
+        const steps = ["Resolving DNS…", `Connecting to ${host}…`, "Probing HTTPS…", "Checking HTTP redirect…", "Auditing security headers…", "Building report…"];
+        let si = 0;
+        const stepTimer = setInterval(() => { document.getElementById("progressText").textContent = steps[Math.min(si++, steps.length - 1)]; }, 3500);
+        try {
+          const r = await apiFetch("/free-scan", { method: "POST", body: JSON.stringify({ hostname: host, confirmed_authorised: true }) });
+          clearInterval(stepTimer);
+          document.getElementById("progressWrap").style.display = "none";
+          renderResults(r);
+        } catch (e) {
+          clearInterval(stepTimer);
+          document.getElementById("progressWrap").style.display = "none";
+          msg(document.getElementById("scanMsg"), e.message, true);
+        } finally {
+          document.getElementById("scanBtn").disabled = false;
+          document.getElementById("scanBtn").textContent = "Run Scan";
+        }
+      };
+
+      document.getElementById("hostInput").addEventListener("keydown", e => {
+        if (e.key === "Enter") document.getElementById("scanBtn").click();
+      });
+
+      document.getElementById("scanAgainBtn").onclick = () => {
+        document.getElementById("resultsCard").style.display = "none";
+        document.getElementById("hostInput").focus();
+      };
+
+      document.getElementById("downloadCsvBtn").onclick = () => {
+        if (!lastFreeScanResult) return;
+        const res = lastFreeScanResult.result || {};
+        const rows = [["Severity","Finding","Description","Recommendation","Fingerprint"], ...(res.findings || []).map(f => [f.severity || "", f.title || "", f.description || "", f.recommendation || "", f.fingerprint || ""])];
+        const csv = rows.map(row => row.map(v => `"${String(v).replaceAll('"','""')}"`).join(",")).join("\n");
+        const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = `cybersoft-shield-${lastFreeScanResult.hostname || "scan"}-findings.csv`;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      };
+
+      document.getElementById("downloadJsonBtn").onclick = () => {
+        if (!lastFreeScanResult) return;
+        const blob = new Blob([JSON.stringify(lastFreeScanResult, null, 2)], { type: "application/json" });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = `cybersoft-shield-${lastFreeScanResult.hostname || "scan"}-${new Date().toISOString().slice(0,10)}.json`;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      };
+      document.getElementById("printReportBtn").onclick = () => window.print();
+
+      // --- Findings filter ---
+      const allFindings = () => Array.from(document.querySelectorAll("#findingsList > .finding-row"));
+      const updateFindingTrend = () => {
+        const activeFilter = document.querySelector(".finding-filter.active");
+        const filter = activeFilter ? activeFilter.dataset.filter : "all";
+        const trendEl = document.getElementById("findingTrend");
+        const findings = allFindings();
+        const total = findings.length;
+        const visible = filter === "all" ? total : findings.filter(f => f.classList.contains(esc(filter))).length;
+        trendEl.innerHTML = `Showing ${visible} of ${total} finding${total === 1 ? "" : "s"}: ${visible === 0 ? "none" : ""}`;
+        findings.forEach(f => f.style.display = filter === "all" || f.classList.contains(esc(filter)) ? "flex" : "none");
+      };
+      document.querySelectorAll(".finding-filter").forEach(button => {
+        button.onclick = () => {
+          document.querySelectorAll(".finding-filter").forEach(b => b.classList.remove("active"));
+          button.classList.add("active");
+          const filter = button.dataset.filter;
+          document.querySelectorAll(".finding-row").forEach(row => {
+            row.style.display = filter === "all" || row.classList.contains(filter) ? "block" : "none";
+          });
+        };
+      });
+      updateFindingTrend();
+    </script>
+</body>
+
+</html>

@@ -1,0 +1,473 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [5 0 R 7 0 R 9 0 R 11 0 R 13 0 R 15 0 R 17 0 R] /Count 7 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>
+endobj
+5 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 6 0 R >>
+endobj
+6 0 obj
+<< /Length 5838 >>
+stream
+0.985 0.991 1.0 rg 0 0 612 792 re f
+0.055 0.105 0.22 rg 0 704 612 88 re f
+0.15 0.36 0.83 rg 0 700 612 4 re f
+q 1 1 1 rg 40 735 m 55 746 l 70 735 l 68 719 l 55 708 l 42 719 h f Q
+q 0.14 0.35 0.82 rg 51 730 m 55 734 l 61 727 l 55 716 l 49 727 h f Q
+0.75 0.84 1.0 rg BT /F2 9 Tf 82 752 Td (CYBERSOFT SHIELD) Tj ET
+1 1 1 rg BT /F2 13 Tf 82 731 Td (VULNERABILITY ASSESSMENT REPORT) Tj ET
+0.72 0.82 1.0 rg BT /F2 8 Tf 82 713 Td (WITHOUT RECOMMENDATIONS) Tj ET
+0.12 0.17 0.27 rg BT /F2 9 Tf 42 680 Td (Target: CyberShield 4.4.4 source tree) Tj ET
+0.12 0.17 0.27 rg BT /F1 8 Tf 42 664 Td (Profile: ZIP/source static audit ? Advanced   |   Scanned: 2026-12-10T13:23:54.940847+00:00) Tj ET
+0.94 0.96 0.99 rg 42 625 98 27 re f
+0.64 0.06 0.17 rg BT /F2 8 Tf 49 635 Td (CRITICAL: 0) Tj ET
+0.94 0.96 0.99 rg 147 625 98 27 re f
+0.78 0.18 0.13 rg BT /F2 8 Tf 154 635 Td (HIGH: 9) Tj ET
+0.94 0.96 0.99 rg 252 625 98 27 re f
+0.72 0.42 0.03 rg BT /F2 8 Tf 259 635 Td (MEDIUM: 55) Tj ET
+0.94 0.96 0.99 rg 357 625 98 27 re f
+0.1 0.37 0.7 rg BT /F2 8 Tf 364 635 Td (LOW: 0) Tj ET
+0.94 0.96 0.99 rg 462 625 98 27 re f
+0.35 0.41 0.5 rg BT /F2 8 Tf 469 635 Td (INFO: 0) Tj ET
+0.78 0.18 0.13 rg 42 598 3 15 re f
+0.78 0.18 0.13 rg BT /F2 9 Tf 54 602 Td (1. Hardcoded Secret / Password Assignment \(backend/tests/test_desktop.py:23\)) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 585 Td (Evidence: {"file": "backend/tests/test_desktop.py", "line": 23, "snippet":) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 573 Td ("zf.writestr\(\\"app.py\\", 'API_KEY = \\"supersecretvalue123\\"\\\\nos.system\(\\"ls\\"\)\\\\n'\)"}) Tj ET
+0.78 0.18 0.13 rg 42 550 3 15 re f
+0.78 0.18 0.13 rg BT /F2 9 Tf 54 554 Td (2. OS Command Injection Sink \(shell=True / os.system\)) Tj ET
+0.78 0.18 0.13 rg 42 533 3 15 re f
+0.78 0.18 0.13 rg BT /F2 9 Tf 54 537 Td (\(backend/tests/test_desktop.py:23\)) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 520 Td (Evidence: {"file": "backend/tests/test_desktop.py", "line": 23, "snippet":) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 508 Td ("zf.writestr\(\\"app.py\\", 'API_KEY = \\"supersecretvalue123\\"\\\\nos.system\(\\"ls\\"\)\\\\n'\)"}) Tj ET
+0.78 0.18 0.13 rg 42 485 3 15 re f
+0.78 0.18 0.13 rg BT /F2 9 Tf 54 489 Td (3. Hardcoded Secret / Password Assignment \(backend/tests/test_desktop.py:65\)) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 472 Td (Evidence: {"file": "backend/tests/test_desktop.py", "line": 65, "snippet":) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 460 Td ("zf.writestr\(\\"x.py\\", 'password = \\"hunter2hunter2\\"\\\\n'\)"}) Tj ET
+0.78 0.18 0.13 rg 42 437 3 15 re f
+0.78 0.18 0.13 rg BT /F2 9 Tf 54 441 Td (4. Hardcoded Secret / Password Assignment \(backend/tests/test_desktop.py:99\)) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 424 Td (Evidence: {"file": "backend/tests/test_desktop.py", "line": 99, "snippet":) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 412 Td ("outside.write_text\('password = \\"outside-secret-value\\"'\)"}) Tj ET
+0.78 0.18 0.13 rg 42 389 3 15 re f
+0.78 0.18 0.13 rg BT /F2 9 Tf 54 393 Td (5. Unsafe Dynamic Code Execution \(eval / exec / pickle\)) Tj ET
+0.78 0.18 0.13 rg 42 372 3 15 re f
+0.78 0.18 0.13 rg BT /F2 9 Tf 54 376 Td (\(backend/tests/test_desktop.py:117\)) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 359 Td (Evidence: {"file": "backend/tests/test_desktop.py", "line": 117, "snippet": "\(root / \\"wp-) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 347 Td (content\\" / \\"uploads\\" / \\"x.php\\"\).write_text\(\\"<?php eval\(base64_decode\($_POST['x']\)\);\\"\)"}) Tj ET
+0.78 0.18 0.13 rg 42 324 3 15 re f
+0.78 0.18 0.13 rg BT /F2 9 Tf 54 328 Td (6. Hardcoded Secret / Password Assignment \(backend/tests/test_desktop.py:192\)) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 311 Td (Evidence: {"file": "backend/tests/test_desktop.py", "line": 192, "snippet":) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 299 Td ("zf.writestr\(\\"app.py\\", 'password = \\"secret-password-value\\"\\\\nsubprocess.run\([\\"echo\\",) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 287 Td (\\"ok\\"], shell=True\)\\\\nDEBUG = True\\\\nimp"}) Tj ET
+0.78 0.18 0.13 rg 42 264 3 15 re f
+0.78 0.18 0.13 rg BT /F2 9 Tf 54 268 Td (7. OS Command Injection Sink \(shell=True / os.system\)) Tj ET
+0.78 0.18 0.13 rg 42 247 3 15 re f
+0.78 0.18 0.13 rg BT /F2 9 Tf 54 251 Td (\(backend/tests/test_desktop.py:192\)) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 234 Td (Evidence: {"file": "backend/tests/test_desktop.py", "line": 192, "snippet":) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 222 Td ("zf.writestr\(\\"app.py\\", 'password = \\"secret-password-value\\"\\\\nsubprocess.run\([\\"echo\\",) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 210 Td (\\"ok\\"], shell=True\)\\\\nDEBUG = True\\\\nimp"}) Tj ET
+0.78 0.18 0.13 rg 42 187 3 15 re f
+0.78 0.18 0.13 rg BT /F2 9 Tf 54 191 Td (8. Unsafe Dynamic Code Execution \(eval / exec / pickle\)) Tj ET
+0.78 0.18 0.13 rg 42 170 3 15 re f
+0.78 0.18 0.13 rg BT /F2 9 Tf 54 174 Td (\(backend/app/tools_api.py:211\)) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 157 Td (Evidence: {"file": "backend/app/tools_api.py", "line": 211, "snippet": "\(b\\"eval\(atob\(\\",) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 145 Td (b\\"\\", \\"Base64-obfuscated JavaScript eval\(atob\)\\"\),"}) Tj ET
+0.78 0.18 0.13 rg 42 122 3 15 re f
+0.78 0.18 0.13 rg BT /F2 9 Tf 54 126 Td (9. Unsafe Dynamic Code Execution \(eval / exec / pickle\)) Tj ET
+0.78 0.18 0.13 rg 42 105 3 15 re f
+0.78 0.18 0.13 rg BT /F2 9 Tf 54 109 Td (\(backend/app/tools_api.py:212\)) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 92 Td (Evidence: {"file": "backend/app/tools_api.py", "line": 212, "snippet":) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 80 Td ("\(b\\"eval\(base64_decode\(\\", b\\"\\", \\"Base64-obfuscated PHP eval\(base64_decode\)\\"\),"}) Tj ET
+0.84 0.88 0.94 rg 42 38 528 1 re f
+0.42 0.49 0.6 rg BT /F1 7 Tf 42 23 Td (CONFIDENTIAL  |  Generated by CyberSoft Shield) Tj ET
+0.42 0.49 0.6 rg BT /F1 7 Tf 515 23 Td (Page 1 of 7) Tj ET
+endstream
+endobj
+7 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 8 0 R >>
+endobj
+8 0 obj
+<< /Length 5035 >>
+stream
+0.985 0.991 1.0 rg 0 0 612 792 re f
+0.055 0.105 0.22 rg 0 704 612 88 re f
+0.15 0.36 0.83 rg 0 700 612 4 re f
+q 1 1 1 rg 40 735 m 55 746 l 70 735 l 68 719 l 55 708 l 42 719 h f Q
+q 0.14 0.35 0.82 rg 51 730 m 55 734 l 61 727 l 55 716 l 49 727 h f Q
+0.75 0.84 1.0 rg BT /F2 9 Tf 82 752 Td (CYBERSOFT SHIELD) Tj ET
+1 1 1 rg BT /F2 13 Tf 82 731 Td (VULNERABILITY ASSESSMENT REPORT) Tj ET
+0.72 0.82 1.0 rg BT /F2 8 Tf 82 713 Td (WITHOUT RECOMMENDATIONS) Tj ET
+0.12 0.17 0.27 rg BT /F2 9 Tf 42 680 Td (Target: CyberShield 4.4.4 source tree) Tj ET
+0.72 0.42 0.03 rg 42 639 3 15 re f
+0.72 0.42 0.03 rg BT /F2 9 Tf 54 643 Td (10. Potential XSS Sink \(innerHTML\) \(frontend/free-scan.html:460\)) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 626 Td (Evidence: {"file": "frontend/free-scan.html", "line": 460, "snippet": "function msg\(el, text,) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 614 Td (isErr\) { el.innerHTML = `<div class=\\"notice ${isErr ? \\"error\\" :) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 602 Td (\\"\\"}\\">${esc\(text\)}</div>`; }"}) Tj ET
+0.72 0.42 0.03 rg 42 579 3 15 re f
+0.72 0.42 0.03 rg BT /F2 9 Tf 54 583 Td (11. Potential XSS Sink \(innerHTML\) \(frontend/free-scan.html:544\)) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 566 Td (Evidence: {"file": "frontend/free-scan.html", "line": 544, "snippet":) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 554 Td ("document.getElementById\(\\"metaGrid\\"\).innerHTML = `"}) Tj ET
+0.72 0.42 0.03 rg 42 531 3 15 re f
+0.72 0.42 0.03 rg BT /F2 9 Tf 54 535 Td (12. Potential XSS Sink \(innerHTML\) \(frontend/free-scan.html:552\)) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 518 Td (Evidence: {"file": "frontend/free-scan.html", "line": 552, "snippet":) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 506 Td ("document.getElementById\(\\"checksGrid\\"\).innerHTML = res.checks.map\(c => `"}) Tj ET
+0.72 0.42 0.03 rg 42 483 3 15 re f
+0.72 0.42 0.03 rg BT /F2 9 Tf 54 487 Td (13. Potential XSS Sink \(innerHTML\) \(frontend/free-scan.html:562\)) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 470 Td (Evidence: {"file": "frontend/free-scan.html", "line": 562, "snippet": "fl.innerHTML = `<div) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 458 Td (class=\\"clean-banner\\"><h3 style=\\"color:var\(--emerald\);margin:0 0 6px\\">All checks) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 446 Td (passed!</h3><p clas"}) Tj ET
+0.72 0.42 0.03 rg 42 423 3 15 re f
+0.72 0.42 0.03 rg BT /F2 9 Tf 54 427 Td (14. Potential XSS Sink \(innerHTML\) \(frontend/free-scan.html:573\)) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 410 Td (Evidence: {"file": "frontend/free-scan.html", "line": 573, "snippet": "fl.innerHTML = `<div) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 398 Td (style=\\"margin-bottom:14px\\">${counts}</div>` + sorted.map\(f => `"}) Tj ET
+0.72 0.42 0.03 rg 42 375 3 15 re f
+0.72 0.42 0.03 rg BT /F2 9 Tf 54 379 Td (15. Potential XSS Sink \(innerHTML\) \(frontend/free-scan.html:609\)) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 362 Td (Evidence: {"file": "frontend/free-scan.html", "line": 609, "snippet":) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 350 Td ("document.getElementById\(\\"scanMsg\\"\).innerHTML = \\"\\";"}) Tj ET
+0.72 0.42 0.03 rg 42 327 3 15 re f
+0.72 0.42 0.03 rg BT /F2 9 Tf 54 331 Td (16. Potential XSS Sink \(innerHTML\) \(frontend/free-scan.html:677\)) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 314 Td (Evidence: {"file": "frontend/free-scan.html", "line": 677, "snippet": "trendEl.innerHTML =) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 302 Td (`Showing ${visible} of ${total} finding${total === 1 ? \\"\\" : \\"s\\"}: ${visible === 0 ?) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 290 Td (\\"none\\" : \\"\\"}`;"}) Tj ET
+0.72 0.42 0.03 rg 42 267 3 15 re f
+0.72 0.42 0.03 rg BT /F2 9 Tf 54 271 Td (17. Potential XSS Sink \(innerHTML\) \(frontend/monitor.html:18\)) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 254 Td (Evidence: {"file": "frontend/monitor.html", "line": 18, "snippet": "async function) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 242 Td (refresh\(\){if\(!token\)return;try{const [status,jobs,inc]=await) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 230 Td (Promise.all\([api\('/status'\),api\('/jobs'\),api"}) Tj ET
+0.72 0.42 0.03 rg 42 207 3 15 re f
+0.72 0.42 0.03 rg BT /F2 9 Tf 54 211 Td (18. Potential XSS Sink \(innerHTML\) \(frontend/monitor.html:22\)) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 194 Td (Evidence: {"file": "frontend/monitor.html", "line": 22, "snippet":) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 182 Td ("document.addEventListener\('click',async e=>{const) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 170 Td (b=e.target.closest\('button'\);if\(!b\)return;try{if\(b.dataset.run\){note\('"}) Tj ET
+0.72 0.42 0.03 rg 42 147 3 15 re f
+0.72 0.42 0.03 rg BT /F2 9 Tf 54 151 Td (19. Potential XSS Sink \(innerHTML\) \(frontend/scan-scopes.html:112\)) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 134 Td (Evidence: {"file": "frontend/scan-scopes.html", "line": 112, "snippet":) Tj ET
+0.84 0.88 0.94 rg 42 38 528 1 re f
+0.42 0.49 0.6 rg BT /F1 7 Tf 42 23 Td (CONFIDENTIAL  |  Generated by CyberSoft Shield) Tj ET
+0.42 0.49 0.6 rg BT /F1 7 Tf 515 23 Td (Page 2 of 7) Tj ET
+endstream
+endobj
+9 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 10 0 R >>
+endobj
+10 0 obj
+<< /Length 5160 >>
+stream
+0.985 0.991 1.0 rg 0 0 612 792 re f
+0.055 0.105 0.22 rg 0 704 612 88 re f
+0.15 0.36 0.83 rg 0 700 612 4 re f
+q 1 1 1 rg 40 735 m 55 746 l 70 735 l 68 719 l 55 708 l 42 719 h f Q
+q 0.14 0.35 0.82 rg 51 730 m 55 734 l 61 727 l 55 716 l 49 727 h f Q
+0.75 0.84 1.0 rg BT /F2 9 Tf 82 752 Td (CYBERSOFT SHIELD) Tj ET
+1 1 1 rg BT /F2 13 Tf 82 731 Td (VULNERABILITY ASSESSMENT REPORT) Tj ET
+0.72 0.82 1.0 rg BT /F2 8 Tf 82 713 Td (WITHOUT RECOMMENDATIONS) Tj ET
+0.12 0.17 0.27 rg BT /F2 9 Tf 42 680 Td (Target: CyberShield 4.4.4 source tree) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 650 Td ("document.getElementById\(\\"tierGrid\\"\).innerHTML=plans.map\(p=>{"}) Tj ET
+0.72 0.42 0.03 rg 42 627 3 15 re f
+0.72 0.42 0.03 rg BT /F2 9 Tf 54 631 Td (20. Potential XSS Sink \(innerHTML\) \(frontend/scan-scopes.html:131\)) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 614 Td (Evidence: {"file": "frontend/scan-scopes.html", "line": 131, "snippet":) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 602 Td ("if\(!host\){msg.innerHTML='<div class=\\"err\\">Enter a hostname or URL.</div>';return;}"}) Tj ET
+0.72 0.42 0.03 rg 42 579 3 15 re f
+0.72 0.42 0.03 rg BT /F2 9 Tf 54 583 Td (21. Potential XSS Sink \(innerHTML\) \(frontend/scan-scopes.html:132\)) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 566 Td (Evidence: {"file": "frontend/scan-scopes.html", "line": 132, "snippet":) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 554 Td ("if\(!consent\){msg.innerHTML='<div class=\\"err\\">Please confirm you are authorised to scan this) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 542 Td (target.</div>';return;}"}) Tj ET
+0.72 0.42 0.03 rg 42 519 3 15 re f
+0.72 0.42 0.03 rg BT /F2 9 Tf 54 523 Td (22. Potential XSS Sink \(innerHTML\) \(frontend/scan-scopes.html:134\)) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 506 Td (Evidence: {"file": "frontend/scan-scopes.html", "line": 134, "snippet": "msg.innerHTML='<div) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 494 Td (class=\\"notice\\">Running free scan. This may take a moment?</div>';"}) Tj ET
+0.72 0.42 0.03 rg 42 471 3 15 re f
+0.72 0.42 0.03 rg BT /F2 9 Tf 54 475 Td (23. Potential XSS Sink \(innerHTML\) \(frontend/scan-scopes.html:142\)) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 458 Td (Evidence: {"file": "frontend/scan-scopes.html", "line": 142, "snippet": "msg.innerHTML='<div) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 446 Td (class=\\"notice\\">Scan complete. Free scope: '+esc\(selectedSlug\)+'.</div>';"}) Tj ET
+0.72 0.42 0.03 rg 42 423 3 15 re f
+0.72 0.42 0.03 rg BT /F2 9 Tf 54 427 Td (24. Potential XSS Sink \(innerHTML\) \(frontend/scan-scopes.html:143\)) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 410 Td (Evidence: {"file": "frontend/scan-scopes.html", "line": 143, "snippet": "}catch\(e\){) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 398 Td (msg.innerHTML='<div class=\\"err\\">'+esc\(e.message\)+'</div>'; }"}) Tj ET
+0.72 0.42 0.03 rg 42 375 3 15 re f
+0.72 0.42 0.03 rg BT /F2 9 Tf 54 379 Td (25. Potential XSS Sink \(innerHTML\) \(frontend/scan-scopes.html:154\)) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 362 Td (Evidence: {"file": "frontend/scan-scopes.html", "line": 154, "snippet": "document.getElementBy) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 350 Td (Id\(\\"psMetaGrid\\"\).innerHTML=Object.entries\(meta\).slice\(0,6\).map\(\([k,v]\)=>`<div class=\\"check-) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 338 Td (cell\\"><d"}) Tj ET
+0.72 0.42 0.03 rg 42 315 3 15 re f
+0.72 0.42 0.03 rg BT /F2 9 Tf 54 319 Td (26. Potential XSS Sink \(innerHTML\) \(frontend/scan-scopes.html:155\)) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 302 Td (Evidence: {"file": "frontend/scan-scopes.html", "line": 155, "snippet": "document.getElementBy) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 290 Td (Id\(\\"psChecksGrid\\"\).innerHTML=checks.length?checks.slice\(0,12\).map\(c=>`<div class=\\"check-) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 278 Td (cell\\"><div "}) Tj ET
+0.72 0.42 0.03 rg 42 255 3 15 re f
+0.72 0.42 0.03 rg BT /F2 9 Tf 54 259 Td (27. Potential XSS Sink \(innerHTML\) \(frontend/scan-scopes.html:157\)) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 242 Td (Evidence: {"file": "frontend/scan-scopes.html", "line": 157, "snippet":) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 230 Td ("document.getElementById\(\\"psFindings\\"\).innerHTML=findings.length?findings.map\(f=>`<div) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 218 Td (class=\\"finding-row ${sevClass\(f.se"}) Tj ET
+0.72 0.42 0.03 rg 42 195 3 15 re f
+0.72 0.42 0.03 rg BT /F2 9 Tf 54 199 Td (28. Potential XSS Sink \(innerHTML\) \(frontend/scan-scopes.html:158\)) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 182 Td (Evidence: {"file": "frontend/scan-scopes.html", "line": 158, "snippet":) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 170 Td ("document.getElementById\(\\"psExtra\\"\).innerHTML='';"}) Tj ET
+0.72 0.42 0.03 rg 42 147 3 15 re f
+0.72 0.42 0.03 rg BT /F2 9 Tf 54 151 Td (29. Potential XSS Sink \(innerHTML\) \(frontend/site.js:19\)) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 134 Td (Evidence: {"file": "frontend/site.js", "line": 19, "snippet": "btn.innerHTML = isDark"}) Tj ET
+0.84 0.88 0.94 rg 42 38 528 1 re f
+0.42 0.49 0.6 rg BT /F1 7 Tf 42 23 Td (CONFIDENTIAL  |  Generated by CyberSoft Shield) Tj ET
+0.42 0.49 0.6 rg BT /F1 7 Tf 515 23 Td (Page 3 of 7) Tj ET
+endstream
+endobj
+11 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 12 0 R >>
+endobj
+12 0 obj
+<< /Length 4919 >>
+stream
+0.985 0.991 1.0 rg 0 0 612 792 re f
+0.055 0.105 0.22 rg 0 704 612 88 re f
+0.15 0.36 0.83 rg 0 700 612 4 re f
+q 1 1 1 rg 40 735 m 55 746 l 70 735 l 68 719 l 55 708 l 42 719 h f Q
+q 0.14 0.35 0.82 rg 51 730 m 55 734 l 61 727 l 55 716 l 49 727 h f Q
+0.75 0.84 1.0 rg BT /F2 9 Tf 82 752 Td (CYBERSOFT SHIELD) Tj ET
+1 1 1 rg BT /F2 13 Tf 82 731 Td (VULNERABILITY ASSESSMENT REPORT) Tj ET
+0.72 0.82 1.0 rg BT /F2 8 Tf 82 713 Td (WITHOUT RECOMMENDATIONS) Tj ET
+0.12 0.17 0.27 rg BT /F2 9 Tf 42 680 Td (Target: CyberShield 4.4.4 source tree) Tj ET
+0.72 0.42 0.03 rg 42 646 3 15 re f
+0.72 0.42 0.03 rg BT /F2 9 Tf 54 650 Td (30. Potential XSS Sink \(innerHTML\) \(frontend/site.js:75\)) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 633 Td (Evidence: {"file": "frontend/site.js", "line": 75, "snippet": "menuBtn.innerHTML = '<svg) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 621 Td (width=\\"18\\" height=\\"18\\" viewBox=\\"0 0 24 24\\" fill=\\"none\\" stroke=\\"currentColor\\" stroke-) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 609 Td (width=\\"2\\" "}) Tj ET
+0.72 0.42 0.03 rg 42 586 3 15 re f
+0.72 0.42 0.03 rg BT /F2 9 Tf 54 590 Td (31. Potential XSS Sink \(innerHTML\) \(frontend/site.js:80\)) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 573 Td (Evidence: {"file": "frontend/site.js", "line": 80, "snippet": "drawer.innerHTML =) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 561 Td (navLinks.innerHTML;"}) Tj ET
+0.72 0.42 0.03 rg 42 538 3 15 re f
+0.72 0.42 0.03 rg BT /F2 9 Tf 54 542 Td (32. Potential XSS Sink \(innerHTML\) \(frontend/site.js:102\)) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 525 Td (Evidence: {"file": "frontend/site.js", "line": 102, "snippet": "mark.innerHTML = '<img) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 513 Td (src=\\"/cybersoft-shield-logo.svg\\" alt=\\"Cybersoft Shield logo\\">';"}) Tj ET
+0.72 0.42 0.03 rg 42 490 3 15 re f
+0.72 0.42 0.03 rg BT /F2 9 Tf 54 494 Td (33. Potential XSS Sink \(innerHTML\) \(frontend/site.js:105\)) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 477 Td (Evidence: {"file": "frontend/site.js", "line": 105, "snippet": "mark.innerHTML = '<img) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 465 Td (src=\\"/cybersoft-shield-logo.svg\\" alt=\\"Cybersoft Shield\\") Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 453 Td (style=\\"width:100%;height:100%;object-fit:"}) Tj ET
+0.72 0.42 0.03 rg 42 430 3 15 re f
+0.72 0.42 0.03 rg BT /F2 9 Tf 54 434 Td (34. Potential XSS Sink \(innerHTML\) \(frontend/tools.html:135\)) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 417 Td (Evidence: {"file": "frontend/tools.html", "line": 135, "snippet":) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 405 Td ("if\(!url\){msg.innerHTML='<div class=\\"notice error\\">Please enter a URL.</div>';return;}"}) Tj ET
+0.72 0.42 0.03 rg 42 382 3 15 re f
+0.72 0.42 0.03 rg BT /F2 9 Tf 54 386 Td (35. Potential XSS Sink \(innerHTML\) \(frontend/tools.html:136\)) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 369 Td (Evidence: {"file": "frontend/tools.html", "line": 136, "snippet": "msg.innerHTML=\\"\\";) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 357 Td (out.innerHTML=\\"\\";"}) Tj ET
+0.72 0.42 0.03 rg 42 334 3 15 re f
+0.72 0.42 0.03 rg BT /F2 9 Tf 54 338 Td (36. Potential XSS Sink \(innerHTML\) \(frontend/tools.html:143\)) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 321 Td (Evidence: {"file": "frontend/tools.html", "line": 143, "snippet": "out.innerHTML=`"}) Tj ET
+0.72 0.42 0.03 rg 42 298 3 15 re f
+0.72 0.42 0.03 rg BT /F2 9 Tf 54 302 Td (37. Potential XSS Sink \(innerHTML\) \(frontend/tools.html:154\)) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 285 Td (Evidence: {"file": "frontend/tools.html", "line": 154, "snippet":) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 273 Td ("}catch\(e\){msg.innerHTML=`<div class=\\"notice error\\">${esc\(e.message\)}</div>`;}"}) Tj ET
+0.72 0.42 0.03 rg 42 250 3 15 re f
+0.72 0.42 0.03 rg BT /F2 9 Tf 54 254 Td (38. Potential XSS Sink \(innerHTML\) \(frontend/tools.html:161\)) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 237 Td (Evidence: {"file": "frontend/tools.html", "line": 161, "snippet":) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 225 Td ("if\(!url\){msg.innerHTML='<div class=\\"notice error\\">Please enter a URL.</div>';return;}"}) Tj ET
+0.72 0.42 0.03 rg 42 202 3 15 re f
+0.72 0.42 0.03 rg BT /F2 9 Tf 54 206 Td (39. Potential XSS Sink \(innerHTML\) \(frontend/tools.html:162\)) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 189 Td (Evidence: {"file": "frontend/tools.html", "line": 162, "snippet":) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 177 Td ("msg.innerHTML=\\"\\";out.innerHTML=\\"\\";"}) Tj ET
+0.72 0.42 0.03 rg 42 154 3 15 re f
+0.72 0.42 0.03 rg BT /F2 9 Tf 54 158 Td (40. Potential XSS Sink \(innerHTML\) \(frontend/tools.html:167\)) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 141 Td (Evidence: {"file": "frontend/tools.html", "line": 167, "snippet": "out.innerHTML=`"}) Tj ET
+0.84 0.88 0.94 rg 42 38 528 1 re f
+0.42 0.49 0.6 rg BT /F1 7 Tf 42 23 Td (CONFIDENTIAL  |  Generated by CyberSoft Shield) Tj ET
+0.42 0.49 0.6 rg BT /F1 7 Tf 515 23 Td (Page 4 of 7) Tj ET
+endstream
+endobj
+13 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 14 0 R >>
+endobj
+14 0 obj
+<< /Length 4926 >>
+stream
+0.985 0.991 1.0 rg 0 0 612 792 re f
+0.055 0.105 0.22 rg 0 704 612 88 re f
+0.15 0.36 0.83 rg 0 700 612 4 re f
+q 1 1 1 rg 40 735 m 55 746 l 70 735 l 68 719 l 55 708 l 42 719 h f Q
+q 0.14 0.35 0.82 rg 51 730 m 55 734 l 61 727 l 55 716 l 49 727 h f Q
+0.75 0.84 1.0 rg BT /F2 9 Tf 82 752 Td (CYBERSOFT SHIELD) Tj ET
+1 1 1 rg BT /F2 13 Tf 82 731 Td (VULNERABILITY ASSESSMENT REPORT) Tj ET
+0.72 0.82 1.0 rg BT /F2 8 Tf 82 713 Td (WITHOUT RECOMMENDATIONS) Tj ET
+0.12 0.17 0.27 rg BT /F2 9 Tf 42 680 Td (Target: CyberShield 4.4.4 source tree) Tj ET
+0.72 0.42 0.03 rg 42 646 3 15 re f
+0.72 0.42 0.03 rg BT /F2 9 Tf 54 650 Td (41. Potential XSS Sink \(innerHTML\) \(frontend/tools.html:173\)) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 633 Td (Evidence: {"file": "frontend/tools.html", "line": 173, "snippet":) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 621 Td ("}catch\(e\){msg.innerHTML=`<div class=\\"notice error\\">${esc\(e.message\)}</div>`;}"}) Tj ET
+0.72 0.42 0.03 rg 42 598 3 15 re f
+0.72 0.42 0.03 rg BT /F2 9 Tf 54 602 Td (42. Potential XSS Sink \(innerHTML\) \(frontend/tools.html:181\)) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 585 Td (Evidence: {"file": "frontend/tools.html", "line": 181, "snippet":) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 573 Td ("if\(!file\){msg.innerHTML='<div class=\\"notice error\\">Please select a file) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 561 Td (first.</div>';return;}"}) Tj ET
+0.72 0.42 0.03 rg 42 538 3 15 re f
+0.72 0.42 0.03 rg BT /F2 9 Tf 54 542 Td (43. Potential XSS Sink \(innerHTML\) \(frontend/tools.html:182\)) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 525 Td (Evidence: {"file": "frontend/tools.html", "line": 182, "snippet": "msg.innerHTML=\\"\\";) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 513 Td (out.innerHTML=\\"\\";"}) Tj ET
+0.72 0.42 0.03 rg 42 490 3 15 re f
+0.72 0.42 0.03 rg BT /F2 9 Tf 54 494 Td (44. Potential XSS Sink \(innerHTML\) \(frontend/tools.html:191\)) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 477 Td (Evidence: {"file": "frontend/tools.html", "line": 191, "snippet": "out.innerHTML=`"}) Tj ET
+0.72 0.42 0.03 rg 42 454 3 15 re f
+0.72 0.42 0.03 rg BT /F2 9 Tf 54 458 Td (45. Potential XSS Sink \(innerHTML\) \(frontend/tools.html:208\)) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 441 Td (Evidence: {"file": "frontend/tools.html", "line": 208, "snippet":) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 429 Td ("}catch\(e\){msg.innerHTML=`<div class=\\"notice error\\">${esc\(e.message\)}</div>`;}"}) Tj ET
+0.72 0.42 0.03 rg 42 406 3 15 re f
+0.72 0.42 0.03 rg BT /F2 9 Tf 54 410 Td (46. Potential XSS Sink \(innerHTML\) \(frontend/tools.html:215\)) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 393 Td (Evidence: {"file": "frontend/tools.html", "line": 215, "snippet":) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 381 Td ("if\(!domain\){msg.innerHTML='<div class=\\"notice error\\">Please enter a) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 369 Td (domain.</div>';return;}"}) Tj ET
+0.72 0.42 0.03 rg 42 346 3 15 re f
+0.72 0.42 0.03 rg BT /F2 9 Tf 54 350 Td (47. Potential XSS Sink \(innerHTML\) \(frontend/tools.html:216\)) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 333 Td (Evidence: {"file": "frontend/tools.html", "line": 216, "snippet": "msg.innerHTML=\\"\\";) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 321 Td (out.innerHTML=\\"\\";"}) Tj ET
+0.72 0.42 0.03 rg 42 298 3 15 re f
+0.72 0.42 0.03 rg BT /F2 9 Tf 54 302 Td (48. Potential XSS Sink \(innerHTML\) \(frontend/tools.html:223\)) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 285 Td (Evidence: {"file": "frontend/tools.html", "line": 223, "snippet": "out.innerHTML=`"}) Tj ET
+0.72 0.42 0.03 rg 42 262 3 15 re f
+0.72 0.42 0.03 rg BT /F2 9 Tf 54 266 Td (49. Potential XSS Sink \(innerHTML\) \(frontend/tools.html:234\)) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 249 Td (Evidence: {"file": "frontend/tools.html", "line": 234, "snippet":) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 237 Td ("}catch\(e\){msg.innerHTML=`<div class=\\"notice error\\">${esc\(e.message\)}</div>`;}"}) Tj ET
+0.72 0.42 0.03 rg 42 214 3 15 re f
+0.72 0.42 0.03 rg BT /F2 9 Tf 54 218 Td (50. Potential XSS Sink \(innerHTML\) \(frontend/tools.html:241\)) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 201 Td (Evidence: {"file": "frontend/tools.html", "line": 241, "snippet":) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 189 Td ("if\(!host\){msg.innerHTML='<div class=\\"notice error\\">Enter a public hostname or IP) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 177 Td (address.</div>';return;}"}) Tj ET
+0.72 0.42 0.03 rg 42 154 3 15 re f
+0.72 0.42 0.03 rg BT /F2 9 Tf 54 158 Td (51. Potential XSS Sink \(innerHTML\) \(frontend/tools.html:242\)) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 141 Td (Evidence: {"file": "frontend/tools.html", "line": 242, "snippet":) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 129 Td ("msg.innerHTML=\\"\\";out.innerHTML=\\"\\";"}) Tj ET
+0.84 0.88 0.94 rg 42 38 528 1 re f
+0.42 0.49 0.6 rg BT /F1 7 Tf 42 23 Td (CONFIDENTIAL  |  Generated by CyberSoft Shield) Tj ET
+0.42 0.49 0.6 rg BT /F1 7 Tf 515 23 Td (Page 5 of 7) Tj ET
+endstream
+endobj
+15 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 16 0 R >>
+endobj
+16 0 obj
+<< /Length 4986 >>
+stream
+0.985 0.991 1.0 rg 0 0 612 792 re f
+0.055 0.105 0.22 rg 0 704 612 88 re f
+0.15 0.36 0.83 rg 0 700 612 4 re f
+q 1 1 1 rg 40 735 m 55 746 l 70 735 l 68 719 l 55 708 l 42 719 h f Q
+q 0.14 0.35 0.82 rg 51 730 m 55 734 l 61 727 l 55 716 l 49 727 h f Q
+0.75 0.84 1.0 rg BT /F2 9 Tf 82 752 Td (CYBERSOFT SHIELD) Tj ET
+1 1 1 rg BT /F2 13 Tf 82 731 Td (VULNERABILITY ASSESSMENT REPORT) Tj ET
+0.72 0.82 1.0 rg BT /F2 8 Tf 82 713 Td (WITHOUT RECOMMENDATIONS) Tj ET
+0.12 0.17 0.27 rg BT /F2 9 Tf 42 680 Td (Target: CyberShield 4.4.4 source tree) Tj ET
+0.72 0.42 0.03 rg 42 639 3 15 re f
+0.72 0.42 0.03 rg BT /F2 9 Tf 54 643 Td (52. Potential XSS Sink \(innerHTML\) \(frontend/tools.html:249\)) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 626 Td (Evidence: {"file": "frontend/tools.html", "line": 249, "snippet": "out.innerHTML=`<div) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 614 Td (class=\\"meta-kv\\">${\(d.addresses||[]\).map\(a=>`<div class=\\"meta-cell\\"><b>${esc\(a.ip\)} \\u00b7) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 602 Td (IPv${esc\(a.vers"}) Tj ET
+0.72 0.42 0.03 rg 42 579 3 15 re f
+0.72 0.42 0.03 rg BT /F2 9 Tf 54 583 Td (53. Potential XSS Sink \(innerHTML\) \(frontend/tools.html:252\)) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 566 Td (Evidence: {"file": "frontend/tools.html", "line": 252, "snippet": "out.innerHTML=`<span) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 554 Td (class=\\"verdict-pill) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 542 Td (${d.verdict===\\"valid\\"?\\"clean\\":d.verdict===\\"expiring_soon\\"?\\"suspicious\\":\\"malicio"}) Tj ET
+0.72 0.42 0.03 rg 42 519 3 15 re f
+0.72 0.42 0.03 rg BT /F2 9 Tf 54 523 Td (54. Potential XSS Sink \(innerHTML\) \(frontend/tools.html:260\)) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 506 Td (Evidence: {"file": "frontend/tools.html", "line": 260, "snippet":) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 494 Td ("out.innerHTML=Object.entries\(d.records||{}\).map\(\([k,v]\)=>`<div class=\\"meta-cell\\") Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 482 Td (style=\\"margin-top:8px\\"><b>${esc\(k\)}</b>"}) Tj ET
+0.72 0.42 0.03 rg 42 459 3 15 re f
+0.72 0.42 0.03 rg BT /F2 9 Tf 54 463 Td (55. Potential XSS Sink \(innerHTML\) \(frontend/tools.html:262\)) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 446 Td (Evidence: {"file": "frontend/tools.html", "line": 262, "snippet": "out.innerHTML=`<span) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 434 Td (class=\\"verdict-pill ${d.available?\\"clean\\":\\"malicious\\"}\\">${d.available?\\"UP /) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 422 Td (RESPONDING\\":\\"DOWN / NOT"}) Tj ET
+0.72 0.42 0.03 rg 42 399 3 15 re f
+0.72 0.42 0.03 rg BT /F2 9 Tf 54 403 Td (56. Potential XSS Sink \(innerHTML\) \(frontend/tools.html:264\)) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 386 Td (Evidence: {"file": "frontend/tools.html", "line": 264, "snippet":) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 374 Td ("}catch\(e\){msg.innerHTML=`<div class=\\"notice error\\">${esc\(e.message\)}</div>`;}"}) Tj ET
+0.72 0.42 0.03 rg 42 351 3 15 re f
+0.72 0.42 0.03 rg BT /F2 9 Tf 54 355 Td (57. Potential XSS Sink \(innerHTML\) \(frontend/tools.html:274\)) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 338 Td (Evidence: {"file": "frontend/tools.html", "line": 274, "snippet":) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 326 Td ("if\(!pw\){out.innerHTML=\\"\\";return;}"}) Tj ET
+0.72 0.42 0.03 rg 42 303 3 15 re f
+0.72 0.42 0.03 rg BT /F2 9 Tf 54 307 Td (58. Potential XSS Sink \(innerHTML\) \(frontend/tools.html:283\)) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 290 Td (Evidence: {"file": "frontend/tools.html", "line": 283, "snippet": "out.innerHTML=`<span) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 278 Td (class=\\"verdict-pill ${verdict}\\">${label} \\u00b7 ${bits} bits</span><div class=\\"muted) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 266 Td (small\\" style=\\"margi"}) Tj ET
+0.72 0.42 0.03 rg 42 243 3 15 re f
+0.72 0.42 0.03 rg BT /F2 9 Tf 54 247 Td (59. Potential XSS Sink \(innerHTML\) \(frontend/tools.html:289\)) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 230 Td (Evidence: {"file": "frontend/tools.html", "line": 289, "snippet":) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 218 Td ("if\(parts.length<2\){out.innerHTML='<div class=\\"notice error\\">Invalid JWT format \(expected) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 206 Td (header.payload.signature\).</div"}) Tj ET
+0.72 0.42 0.03 rg 42 183 3 15 re f
+0.72 0.42 0.03 rg BT /F2 9 Tf 54 187 Td (60. Potential XSS Sink \(innerHTML\) \(frontend/tools.html:295\)) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 170 Td (Evidence: {"file": "frontend/tools.html", "line": 295, "snippet": "out.innerHTML=`"}) Tj ET
+0.72 0.42 0.03 rg 42 147 3 15 re f
+0.72 0.42 0.03 rg BT /F2 9 Tf 54 151 Td (61. Potential XSS Sink \(innerHTML\) \(frontend/tools.html:302\)) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 134 Td (Evidence: {"file": "frontend/tools.html", "line": 302, "snippet":) Tj ET
+0.84 0.88 0.94 rg 42 38 528 1 re f
+0.42 0.49 0.6 rg BT /F1 7 Tf 42 23 Td (CONFIDENTIAL  |  Generated by CyberSoft Shield) Tj ET
+0.42 0.49 0.6 rg BT /F1 7 Tf 515 23 Td (Page 6 of 7) Tj ET
+endstream
+endobj
+17 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 18 0 R >>
+endobj
+18 0 obj
+<< /Length 2079 >>
+stream
+0.985 0.991 1.0 rg 0 0 612 792 re f
+0.055 0.105 0.22 rg 0 704 612 88 re f
+0.15 0.36 0.83 rg 0 700 612 4 re f
+q 1 1 1 rg 40 735 m 55 746 l 70 735 l 68 719 l 55 708 l 42 719 h f Q
+q 0.14 0.35 0.82 rg 51 730 m 55 734 l 61 727 l 55 716 l 49 727 h f Q
+0.75 0.84 1.0 rg BT /F2 9 Tf 82 752 Td (CYBERSOFT SHIELD) Tj ET
+1 1 1 rg BT /F2 13 Tf 82 731 Td (VULNERABILITY ASSESSMENT REPORT) Tj ET
+0.72 0.82 1.0 rg BT /F2 8 Tf 82 713 Td (WITHOUT RECOMMENDATIONS) Tj ET
+0.12 0.17 0.27 rg BT /F2 9 Tf 42 680 Td (Target: CyberShield 4.4.4 source tree) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 650 Td ("}catch\(_\){out.innerHTML='<div class=\\"notice error\\">Could not decode Base64Url JSON in) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 638 Td (JWT.</div>';}"}) Tj ET
+0.72 0.42 0.03 rg 42 615 3 15 re f
+0.72 0.42 0.03 rg BT /F2 9 Tf 54 619 Td (62. TLS Verification Disabled \(verify=False\) \(backend/app/va_deep.py:42\)) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 602 Td (Evidence: {"file": "backend/app/va_deep.py", "line": 42, "snippet": "ctx =) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 590 Td (ssl._create_unverified_context\(\)"}) Tj ET
+0.72 0.42 0.03 rg 42 567 3 15 re f
+0.72 0.42 0.03 rg BT /F2 9 Tf 54 571 Td (63. TLS Verification Disabled \(verify=False\) \(backend/app/va_deep.py:325\)) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 554 Td (Evidence: {"file": "backend/app/va_deep.py", "line": 325, "snippet": "ctx =) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 542 Td (ssl._create_unverified_context\(\)"}) Tj ET
+0.72 0.42 0.03 rg 42 519 3 15 re f
+0.72 0.42 0.03 rg BT /F2 9 Tf 54 523 Td (64. TLS Verification Disabled \(verify=False\) \(backend/app/scanner.py:185\)) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 506 Td (Evidence: {"file": "backend/app/scanner.py", "line": 185, "snippet":) Tj ET
+0.3 0.36 0.46 rg BT /F1 8 Tf 56 494 Td ("ctx=ssl.create_default_context\(\) if verify_tls else ssl._create_unverified_context\(\)"}) Tj ET
+0.84 0.88 0.94 rg 42 38 528 1 re f
+0.42 0.49 0.6 rg BT /F1 7 Tf 42 23 Td (CONFIDENTIAL  |  Generated by CyberSoft Shield) Tj ET
+0.42 0.49 0.6 rg BT /F1 7 Tf 515 23 Td (Page 7 of 7) Tj ET
+endstream
+endobj
+xref
+0 19
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000155 00000 n 
+0000000225 00000 n 
+0000000300 00000 n 
+0000000436 00000 n 
+0000006326 00000 n 
+0000006462 00000 n 
+0000011549 00000 n 
+0000011686 00000 n 
+0000016899 00000 n 
+0000017037 00000 n 
+0000022009 00000 n 
+0000022147 00000 n 
+0000027126 00000 n 
+0000027264 00000 n 
+0000032303 00000 n 
+0000032441 00000 n 
+trailer
+<< /Size 19 /Root 1 0 R >>
+startxref
+34573
+%%EOF

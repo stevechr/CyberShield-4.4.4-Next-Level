@@ -1,0 +1,463 @@
+{
+  "mode": "ZIP/source static audit \u2014 Advanced",
+  "profile": "advanced",
+  "target": "CyberShield 4.4.4 source tree",
+  "files_scanned": 59,
+  "findings": [
+    {
+      "severity": "high",
+      "title": "Hardcoded Secret / Password Assignment (backend/tests/test_desktop.py:23)",
+      "qid": "QID-71001",
+      "category": "Source SAST",
+      "cvss": 7.5
+    },
+    {
+      "severity": "high",
+      "title": "OS Command Injection Sink (shell=True / os.system) (backend/tests/test_desktop.py:23)",
+      "qid": "QID-71001",
+      "category": "Source SAST",
+      "cvss": 7.5
+    },
+    {
+      "severity": "high",
+      "title": "Hardcoded Secret / Password Assignment (backend/tests/test_desktop.py:65)",
+      "qid": "QID-71001",
+      "category": "Source SAST",
+      "cvss": 7.5
+    },
+    {
+      "severity": "high",
+      "title": "Hardcoded Secret / Password Assignment (backend/tests/test_desktop.py:99)",
+      "qid": "QID-71001",
+      "category": "Source SAST",
+      "cvss": 7.5
+    },
+    {
+      "severity": "high",
+      "title": "Unsafe Dynamic Code Execution (eval / exec / pickle) (backend/tests/test_desktop.py:117)",
+      "qid": "QID-71001",
+      "category": "Source SAST",
+      "cvss": 7.5
+    },
+    {
+      "severity": "high",
+      "title": "Hardcoded Secret / Password Assignment (backend/tests/test_desktop.py:192)",
+      "qid": "QID-71001",
+      "category": "Source SAST",
+      "cvss": 7.5
+    },
+    {
+      "severity": "high",
+      "title": "OS Command Injection Sink (shell=True / os.system) (backend/tests/test_desktop.py:192)",
+      "qid": "QID-71001",
+      "category": "Source SAST",
+      "cvss": 7.5
+    },
+    {
+      "severity": "high",
+      "title": "Unsafe Dynamic Code Execution (eval / exec / pickle) (backend/app/tools_api.py:211)",
+      "qid": "QID-71001",
+      "category": "Source SAST",
+      "cvss": 7.5
+    },
+    {
+      "severity": "high",
+      "title": "Unsafe Dynamic Code Execution (eval / exec / pickle) (backend/app/tools_api.py:212)",
+      "qid": "QID-71001",
+      "category": "Source SAST",
+      "cvss": 7.5
+    },
+    {
+      "severity": "medium",
+      "title": "Potential XSS Sink (innerHTML) (frontend/free-scan.html:460)",
+      "qid": "QID-71001",
+      "category": "Source SAST",
+      "cvss": 5.3
+    },
+    {
+      "severity": "medium",
+      "title": "Potential XSS Sink (innerHTML) (frontend/free-scan.html:544)",
+      "qid": "QID-71001",
+      "category": "Source SAST",
+      "cvss": 5.3
+    },
+    {
+      "severity": "medium",
+      "title": "Potential XSS Sink (innerHTML) (frontend/free-scan.html:552)",
+      "qid": "QID-71001",
+      "category": "Source SAST",
+      "cvss": 5.3
+    },
+    {
+      "severity": "medium",
+      "title": "Potential XSS Sink (innerHTML) (frontend/free-scan.html:562)",
+      "qid": "QID-71001",
+      "category": "Source SAST",
+      "cvss": 5.3
+    },
+    {
+      "severity": "medium",
+      "title": "Potential XSS Sink (innerHTML) (frontend/free-scan.html:573)",
+      "qid": "QID-71001",
+      "category": "Source SAST",
+      "cvss": 5.3
+    },
+    {
+      "severity": "medium",
+      "title": "Potential XSS Sink (innerHTML) (frontend/free-scan.html:609)",
+      "qid": "QID-71001",
+      "category": "Source SAST",
+      "cvss": 5.3
+    },
+    {
+      "severity": "medium",
+      "title": "Potential XSS Sink (innerHTML) (frontend/free-scan.html:677)",
+      "qid": "QID-71001",
+      "category": "Source SAST",
+      "cvss": 5.3
+    },
+    {
+      "severity": "medium",
+      "title": "Potential XSS Sink (innerHTML) (frontend/monitor.html:18)",
+      "qid": "QID-71001",
+      "category": "Source SAST",
+      "cvss": 5.3
+    },
+    {
+      "severity": "medium",
+      "title": "Potential XSS Sink (innerHTML) (frontend/monitor.html:22)",
+      "qid": "QID-71001",
+      "category": "Source SAST",
+      "cvss": 5.3
+    },
+    {
+      "severity": "medium",
+      "title": "Potential XSS Sink (innerHTML) (frontend/scan-scopes.html:112)",
+      "qid": "QID-71001",
+      "category": "Source SAST",
+      "cvss": 5.3
+    },
+    {
+      "severity": "medium",
+      "title": "Potential XSS Sink (innerHTML) (frontend/scan-scopes.html:131)",
+      "qid": "QID-71001",
+      "category": "Source SAST",
+      "cvss": 5.3
+    },
+    {
+      "severity": "medium",
+      "title": "Potential XSS Sink (innerHTML) (frontend/scan-scopes.html:132)",
+      "qid": "QID-71001",
+      "category": "Source SAST",
+      "cvss": 5.3
+    },
+    {
+      "severity": "medium",
+      "title": "Potential XSS Sink (innerHTML) (frontend/scan-scopes.html:134)",
+      "qid": "QID-71001",
+      "category": "Source SAST",
+      "cvss": 5.3
+    },
+    {
+      "severity": "medium",
+      "title": "Potential XSS Sink (innerHTML) (frontend/scan-scopes.html:142)",
+      "qid": "QID-71001",
+      "category": "Source SAST",
+      "cvss": 5.3
+    },
+    {
+      "severity": "medium",
+      "title": "Potential XSS Sink (innerHTML) (frontend/scan-scopes.html:143)",
+      "qid": "QID-71001",
+      "category": "Source SAST",
+      "cvss": 5.3
+    },
+    {
+      "severity": "medium",
+      "title": "Potential XSS Sink (innerHTML) (frontend/scan-scopes.html:154)",
+      "qid": "QID-71001",
+      "category": "Source SAST",
+      "cvss": 5.3
+    },
+    {
+      "severity": "medium",
+      "title": "Potential XSS Sink (innerHTML) (frontend/scan-scopes.html:155)",
+      "qid": "QID-71001",
+      "category": "Source SAST",
+      "cvss": 5.3
+    },
+    {
+      "severity": "medium",
+      "title": "Potential XSS Sink (innerHTML) (frontend/scan-scopes.html:157)",
+      "qid": "QID-71001",
+      "category": "Source SAST",
+      "cvss": 5.3
+    },
+    {
+      "severity": "medium",
+      "title": "Potential XSS Sink (innerHTML) (frontend/scan-scopes.html:158)",
+      "qid": "QID-71001",
+      "category": "Source SAST",
+      "cvss": 5.3
+    },
+    {
+      "severity": "medium",
+      "title": "Potential XSS Sink (innerHTML) (frontend/site.js:19)",
+      "qid": "QID-71001",
+      "category": "Source SAST",
+      "cvss": 5.3
+    },
+    {
+      "severity": "medium",
+      "title": "Potential XSS Sink (innerHTML) (frontend/site.js:75)",
+      "qid": "QID-71001",
+      "category": "Source SAST",
+      "cvss": 5.3
+    },
+    {
+      "severity": "medium",
+      "title": "Potential XSS Sink (innerHTML) (frontend/site.js:80)",
+      "qid": "QID-71001",
+      "category": "Source SAST",
+      "cvss": 5.3
+    },
+    {
+      "severity": "medium",
+      "title": "Potential XSS Sink (innerHTML) (frontend/site.js:102)",
+      "qid": "QID-71001",
+      "category": "Source SAST",
+      "cvss": 5.3
+    },
+    {
+      "severity": "medium",
+      "title": "Potential XSS Sink (innerHTML) (frontend/site.js:105)",
+      "qid": "QID-71001",
+      "category": "Source SAST",
+      "cvss": 5.3
+    },
+    {
+      "severity": "medium",
+      "title": "Potential XSS Sink (innerHTML) (frontend/tools.html:135)",
+      "qid": "QID-71001",
+      "category": "Source SAST",
+      "cvss": 5.3
+    },
+    {
+      "severity": "medium",
+      "title": "Potential XSS Sink (innerHTML) (frontend/tools.html:136)",
+      "qid": "QID-71001",
+      "category": "Source SAST",
+      "cvss": 5.3
+    },
+    {
+      "severity": "medium",
+      "title": "Potential XSS Sink (innerHTML) (frontend/tools.html:143)",
+      "qid": "QID-71001",
+      "category": "Source SAST",
+      "cvss": 5.3
+    },
+    {
+      "severity": "medium",
+      "title": "Potential XSS Sink (innerHTML) (frontend/tools.html:154)",
+      "qid": "QID-71001",
+      "category": "Source SAST",
+      "cvss": 5.3
+    },
+    {
+      "severity": "medium",
+      "title": "Potential XSS Sink (innerHTML) (frontend/tools.html:161)",
+      "qid": "QID-71001",
+      "category": "Source SAST",
+      "cvss": 5.3
+    },
+    {
+      "severity": "medium",
+      "title": "Potential XSS Sink (innerHTML) (frontend/tools.html:162)",
+      "qid": "QID-71001",
+      "category": "Source SAST",
+      "cvss": 5.3
+    },
+    {
+      "severity": "medium",
+      "title": "Potential XSS Sink (innerHTML) (frontend/tools.html:167)",
+      "qid": "QID-71001",
+      "category": "Source SAST",
+      "cvss": 5.3
+    },
+    {
+      "severity": "medium",
+      "title": "Potential XSS Sink (innerHTML) (frontend/tools.html:173)",
+      "qid": "QID-71001",
+      "category": "Source SAST",
+      "cvss": 5.3
+    },
+    {
+      "severity": "medium",
+      "title": "Potential XSS Sink (innerHTML) (frontend/tools.html:181)",
+      "qid": "QID-71001",
+      "category": "Source SAST",
+      "cvss": 5.3
+    },
+    {
+      "severity": "medium",
+      "title": "Potential XSS Sink (innerHTML) (frontend/tools.html:182)",
+      "qid": "QID-71001",
+      "category": "Source SAST",
+      "cvss": 5.3
+    },
+    {
+      "severity": "medium",
+      "title": "Potential XSS Sink (innerHTML) (frontend/tools.html:191)",
+      "qid": "QID-71001",
+      "category": "Source SAST",
+      "cvss": 5.3
+    },
+    {
+      "severity": "medium",
+      "title": "Potential XSS Sink (innerHTML) (frontend/tools.html:208)",
+      "qid": "QID-71001",
+      "category": "Source SAST",
+      "cvss": 5.3
+    },
+    {
+      "severity": "medium",
+      "title": "Potential XSS Sink (innerHTML) (frontend/tools.html:215)",
+      "qid": "QID-71001",
+      "category": "Source SAST",
+      "cvss": 5.3
+    },
+    {
+      "severity": "medium",
+      "title": "Potential XSS Sink (innerHTML) (frontend/tools.html:216)",
+      "qid": "QID-71001",
+      "category": "Source SAST",
+      "cvss": 5.3
+    },
+    {
+      "severity": "medium",
+      "title": "Potential XSS Sink (innerHTML) (frontend/tools.html:223)",
+      "qid": "QID-71001",
+      "category": "Source SAST",
+      "cvss": 5.3
+    },
+    {
+      "severity": "medium",
+      "title": "Potential XSS Sink (innerHTML) (frontend/tools.html:234)",
+      "qid": "QID-71001",
+      "category": "Source SAST",
+      "cvss": 5.3
+    },
+    {
+      "severity": "medium",
+      "title": "Potential XSS Sink (innerHTML) (frontend/tools.html:241)",
+      "qid": "QID-71001",
+      "category": "Source SAST",
+      "cvss": 5.3
+    },
+    {
+      "severity": "medium",
+      "title": "Potential XSS Sink (innerHTML) (frontend/tools.html:242)",
+      "qid": "QID-71001",
+      "category": "Source SAST",
+      "cvss": 5.3
+    },
+    {
+      "severity": "medium",
+      "title": "Potential XSS Sink (innerHTML) (frontend/tools.html:249)",
+      "qid": "QID-71001",
+      "category": "Source SAST",
+      "cvss": 5.3
+    },
+    {
+      "severity": "medium",
+      "title": "Potential XSS Sink (innerHTML) (frontend/tools.html:252)",
+      "qid": "QID-71001",
+      "category": "Source SAST",
+      "cvss": 5.3
+    },
+    {
+      "severity": "medium",
+      "title": "Potential XSS Sink (innerHTML) (frontend/tools.html:260)",
+      "qid": "QID-71001",
+      "category": "Source SAST",
+      "cvss": 5.3
+    },
+    {
+      "severity": "medium",
+      "title": "Potential XSS Sink (innerHTML) (frontend/tools.html:262)",
+      "qid": "QID-71001",
+      "category": "Source SAST",
+      "cvss": 5.3
+    },
+    {
+      "severity": "medium",
+      "title": "Potential XSS Sink (innerHTML) (frontend/tools.html:264)",
+      "qid": "QID-71001",
+      "category": "Source SAST",
+      "cvss": 5.3
+    },
+    {
+      "severity": "medium",
+      "title": "Potential XSS Sink (innerHTML) (frontend/tools.html:274)",
+      "qid": "QID-71001",
+      "category": "Source SAST",
+      "cvss": 5.3
+    },
+    {
+      "severity": "medium",
+      "title": "Potential XSS Sink (innerHTML) (frontend/tools.html:283)",
+      "qid": "QID-71001",
+      "category": "Source SAST",
+      "cvss": 5.3
+    },
+    {
+      "severity": "medium",
+      "title": "Potential XSS Sink (innerHTML) (frontend/tools.html:289)",
+      "qid": "QID-71001",
+      "category": "Source SAST",
+      "cvss": 5.3
+    },
+    {
+      "severity": "medium",
+      "title": "Potential XSS Sink (innerHTML) (frontend/tools.html:295)",
+      "qid": "QID-71001",
+      "category": "Source SAST",
+      "cvss": 5.3
+    },
+    {
+      "severity": "medium",
+      "title": "Potential XSS Sink (innerHTML) (frontend/tools.html:302)",
+      "qid": "QID-71001",
+      "category": "Source SAST",
+      "cvss": 5.3
+    },
+    {
+      "severity": "medium",
+      "title": "TLS Verification Disabled (verify=False) (backend/app/va_deep.py:42)",
+      "qid": "QID-38173",
+      "category": "TLS / Crypto",
+      "cvss": 5.3
+    },
+    {
+      "severity": "medium",
+      "title": "TLS Verification Disabled (verify=False) (backend/app/va_deep.py:325)",
+      "qid": "QID-38173",
+      "category": "TLS / Crypto",
+      "cvss": 5.3
+    },
+    {
+      "severity": "medium",
+      "title": "TLS Verification Disabled (verify=False) (backend/app/scanner.py:185)",
+      "qid": "QID-38173",
+      "category": "TLS / Crypto",
+      "cvss": 5.3
+    }
+  ],
+  "scanned_at": "2026-12-10T13:23:54.940847+00:00",
+  "limits": {
+    "max_archive_entries": 10000,
+    "max_uncompressed_bytes": 104857600,
+    "max_source_file_bytes": 524288
+  },
+  "report_style": "scan_only"
+}

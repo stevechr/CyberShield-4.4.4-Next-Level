@@ -1,0 +1,63 @@
+{
+  "mode": "ZIP/source static audit \u2014 Basic",
+  "profile": "basic",
+  "target": "CyberShield 4.4.4 source tree",
+  "files_scanned": 59,
+  "findings": [
+    {
+      "severity": "high",
+      "title": "Hardcoded Secret / Password Assignment (backend/tests/test_desktop.py:23)",
+      "evidence": {
+        "file": "backend/tests/test_desktop.py",
+        "line": 23,
+        "snippet": "zf.writestr(\"app.py\", 'API_KEY = \"supersecretvalue123\"\\nos.system(\"ls\")\\n')"
+      },
+      "qid": "QID-71001",
+      "category": "Source SAST",
+      "cvss": 7.5
+    },
+    {
+      "severity": "high",
+      "title": "Hardcoded Secret / Password Assignment (backend/tests/test_desktop.py:65)",
+      "evidence": {
+        "file": "backend/tests/test_desktop.py",
+        "line": 65,
+        "snippet": "zf.writestr(\"x.py\", 'password = \"hunter2hunter2\"\\n')"
+      },
+      "qid": "QID-71001",
+      "category": "Source SAST",
+      "cvss": 7.5
+    },
+    {
+      "severity": "high",
+      "title": "Hardcoded Secret / Password Assignment (backend/tests/test_desktop.py:99)",
+      "evidence": {
+        "file": "backend/tests/test_desktop.py",
+        "line": 99,
+        "snippet": "outside.write_text('password = \"outside-secret-value\"')"
+      },
+      "qid": "QID-71001",
+      "category": "Source SAST",
+      "cvss": 7.5
+    },
+    {
+      "severity": "high",
+      "title": "Hardcoded Secret / Password Assignment (backend/tests/test_desktop.py:192)",
+      "evidence": {
+        "file": "backend/tests/test_desktop.py",
+        "line": 192,
+        "snippet": "zf.writestr(\"app.py\", 'password = \"secret-password-value\"\\nsubprocess.run([\"echo\", \"ok\"], shell=True)\\nDEBUG = True\\nimp"
+      },
+      "qid": "QID-71001",
+      "category": "Source SAST",
+      "cvss": 7.5
+    }
+  ],
+  "scanned_at": "2026-12-10T13:23:54.891923+00:00",
+  "limits": {
+    "max_archive_entries": 10000,
+    "max_uncompressed_bytes": 104857600,
+    "max_source_file_bytes": 524288
+  },
+  "report_style": "without_recommendations"
+}

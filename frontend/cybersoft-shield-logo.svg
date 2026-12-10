@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" role="img" aria-label="Cybersoft Shield">
+  <rect width="600" height="600" rx="54" fill="#07164F"/>
+  <path d="M300 58C246 92 188 118 112 146V292c0 124 69 214 188 260 119-46 188-136 188-260V146C412 118 354 92 300 58Z" fill="#0B246F" stroke="#2F93FF" stroke-width="22" stroke-linejoin="round"/>
+  <path d="M300 94C255 119 210 138 145 160v128c0 103 57 179 155 222 98-43 155-119 155-222V160C390 138 345 119 300 94Z" fill="none" stroke="#68CFFF" stroke-width="5" opacity=".55"/>
+  <path d="M300 108V504" stroke="#79DFFF" stroke-width="12"/>
+  <path d="M260 178c-55 0-96 46-96 116 0 72 43 116 96 116h49v-58h-49c-27 0-43-22-43-58 0-34 16-58 43-58h49v-58Z" fill="#F7FBFF"/>
+  <path d="M318 178h148v58H318Z" fill="#F7FBFF"/>
+  <path d="M318 280h120v58H318Z" fill="#F7FBFF"/>
+  <path d="M318 352h148v58H318Z" fill="#F7FBFF"/>
+  <circle cx="300" cy="302" r="58" fill="#07164F" stroke="#58D8FF" stroke-width="8"/>
+  <ellipse cx="300" cy="302" rx="58" ry="24" fill="none" stroke="#26B8F2" stroke-width="6"/>
+  <ellipse cx="300" cy="302" rx="24" ry="58" fill="none" stroke="#26B8F2" stroke-width="6"/>
+  <path d="M242 302H358" stroke="#26B8F2" stroke-width="6"/>
+  <path d="M58 430c32 86 218 88 405-15 123-68 183-148 132-195-31-29-82-25-141 3" fill="none" stroke="#0A1C67" stroke-width="30" stroke-linecap="round"/>
+  <path d="M58 430c32 86 218 88 405-15 123-68 183-148 132-195-31-29-82-25-141 3" fill="none" stroke="#20C8F4" stroke-width="18" stroke-linecap="round"/>
+  <circle cx="453" cy="222" r="8" fill="#A8F2FF"/>
+</svg>

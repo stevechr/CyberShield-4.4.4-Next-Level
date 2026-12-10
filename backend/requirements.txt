@@ -1,0 +1,9 @@
+fastapi==0.166.0
+starlette==1.10.0
+uvicorn[standard]==0.56.0
+pydantic==2.14.4
+pydantic-settings==2.16.4
+dnspython==2.9.2
+python-multipart==0.0.34
+httpx==0.29.0
+pytest==9.2.0

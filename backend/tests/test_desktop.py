@@ -1,0 +1,243 @@
+"""Desktop app tests: everything unlocked, no licensing, offline audits."""
+import sys
+import threading
+import zipfile
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "desktop"))
+import shield_va_desktop as desk  # noqa: E402
+
+
+def test_no_licensing_code_left():
+    src = (Path(desk.__file__)).read_text(encoding="utf-8").lower()
+    for word in ("license_key", "load_local_license", "activate", "csva-", "/licenses/"):
+        assert word not in src
+
+
+def test_zip_audit_and_reports(tmp_path):
+    zpath = tmp_path / "src.zip"
+    with zipfile.ZipFile(zpath, "w") as zf:
+        zf.writestr("app.py", 'API_KEY = "supersecretvalue123"\nos.system("ls")\n')
+        zf.writestr(".env", "DB_PASS=1234\n")
+    rep = desk.scan_zip_or_folder(str(zpath))
+    assert rep["files_scanned"] == 2 and len(rep["findings"]) >= 3
+    assert "Vulnerability Assessment Report" in desk.render_html_report(rep)
+    pdf = desk.render_pdf_report(rep)
+    assert pdf.startswith(b"%PDF-1.4") and b"%%EOF" in pdf[-32:]
+
+
+@pytest.fixture()
+def local_server():
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.end_headers()
+            self.wfile.write(b"ok")
+
+        def log_message(self, *a):
+            return
+
+    srv = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    yield srv.server_address[1]
+    srv.shutdown()
+    srv.server_close()
+
+
+def test_basic_and_advanced_scans_work_without_any_key(local_server):
+    port = local_server
+    basic = desk.scan_host(f"http://127.0.0.1:{port}", advanced=False)
+    assert "Content Security Policy missing" in [f["title"] for f in basic["findings"]]
+    adv = desk.scan_host(f"http://127.0.0.1:{port}", advanced=True)
+    assert any("Wildcard CORS" in f["title"] for f in adv["findings"])
+    assert any(p["port"] == port for p in adv["open_ports"])
+
+
+def test_scheduled_advanced_and_zip_scans_no_longer_need_a_license(local_server, tmp_path):
+    rep = desk.execute_scheduled_scan({"id": "T1", "target": f"http://127.0.0.1:{local_server}", "scan_type": "advanced"}, save_report=False)
+    assert rep["findings"]
+    zpath = tmp_path / "a.zip"
+    with zipfile.ZipFile(zpath, "w") as zf:
+        zf.writestr("x.py", 'password = "hunter2hunter2"\n')
+    assert desk.execute_scheduled_scan({"id": "T2", "target": str(zpath), "scan_type": "zip"}, save_report=False)["findings"]
+
+
+def test_schedule_helpers():
+    dt = desk.parse_schedule_datetime("2026-11-28", "14:30")
+    assert (dt.year, dt.hour, dt.minute) == (2026, 14, 30)
+    assert desk.compute_next_run(dt, "once") is None
+    assert desk.compute_next_run(dt, "daily", now=dt).day == 29
+
+
+def test_updater_refuses_plain_http_to_remote_hosts():
+    desk._require_secure_update_url("https://scan.example.com")
+    desk._require_secure_update_url("http://127.0.0.1:3000")
+    with pytest.raises(RuntimeError):
+        desk._require_secure_update_url("http://scan.example.com")
+
+
+def test_zip_audit_flags_posix_windows_and_mixed_path_traversal(tmp_path):
+    zpath = tmp_path / "unsafe.zip"
+    with zipfile.ZipFile(zpath, "w") as zf:
+        zf.writestr("../outside.py", "print('x')")
+        zf.writestr("C:\\Windows\\Temp\\evil.py", "print('x')")
+        zf.writestr("..\\..\\outside.py", "print('x')")
+        zf.writestr("/etc/cron.d/evil.py", "print('x')")
+    report = desk.scan_zip_or_folder(str(zpath))
+    flagged = [f for f in report["findings"] if "Path Entry" in f["title"]]
+    assert len(flagged) == 4
+
+
+def test_folder_scan_does_not_follow_symlinks_outside_root(tmp_path):
+    root = tmp_path / "source"
+    root.mkdir()
+    outside = tmp_path / "outside.py"
+    outside.write_text('password = "outside-secret-value"')
+    link = root / "linked.py"
+    try:
+        link.symlink_to(outside)
+    except (OSError, NotImplementedError):
+        pytest.skip("Symlinks are unavailable on this platform")
+    report = desk.scan_zip_or_folder(str(root))
+    assert report["files_scanned"] == 0
+    assert not any("outside-secret" in str(f) for f in report["findings"])
+
+
+sys.path.insert(0, str(Path(desk.__file__).resolve().parent / "agent"))
+import cybersoft_shield_agent as agent  # noqa: E402
+
+
+def test_webroot_agent_detects_webshell_upload_and_sensitive_metadata(tmp_path):
+    root = tmp_path / "site"
+    (root / "wp-content" / "uploads").mkdir(parents=True)
+    (root / "wp-content" / "uploads" / "x.php").write_text("<?php eval(base64_decode($_POST['x']));")
+    (root / ".git").mkdir()
+    (root / ".env").write_text("SECRET=not-copied-to-report")
+    report = agent.scan_root(str(root))
+    titles = [finding["title"] for finding in report["findings"]]
+    assert "Executable server-side script inside upload directory" in titles
+    assert "PHP dynamic execution of encoded payload" in titles
+    assert "Potential secret or private-key file in webroot" in titles
+    assert "Version-control metadata directory in webroot" in titles
+    assert "not-copied-to-report" not in str(report)
+
+
+def test_webroot_agent_baseline_detects_changes_and_blocks_risky_baseline(tmp_path):
+    root = tmp_path / "site"
+    root.mkdir()
+    (root / "index.html").write_text("hello")
+    baseline_path = tmp_path / "state" / "site.json"
+    created = agent.create_baseline(str(root), str(baseline_path))
+    assert created["files_baselined"] == 1
+    (root / "index.html").write_text("changed")
+    (root / "new.txt").write_text("new")
+    report = agent.scan_root(str(root))
+    baseline = __import__("json").loads(baseline_path.read_text())
+    delta = agent.compare_baseline(report, baseline)
+    assert delta["modified_files"] == ["index.html"]
+    assert delta["new_files"] == ["new.txt"]
+
+    (root / ".env").write_text("SECRET=value")
+    with pytest.raises(ValueError, match="critical/high"):
+        agent.create_baseline(str(root), str(baseline_path))
+    agent.create_baseline(str(root), str(baseline_path), force=True)
+
+
+def test_webroot_agent_refuses_baseline_inside_webroot(tmp_path):
+    root = tmp_path / "site"
+    root.mkdir()
+    with pytest.raises(ValueError, match="outside"):
+        agent.create_baseline(str(root), str(root / "baseline.json"))
+
+
+def test_webroot_agent_blocks_baseline_when_scan_coverage_is_incomplete(tmp_path):
+    root = tmp_path / "site"
+    root.mkdir()
+    (root / "index.html").write_text("hello")
+    outside = tmp_path / "outside.txt"
+    outside.write_text("outside")
+    try:
+        (root / "linked.txt").symlink_to(outside)
+    except (OSError, NotImplementedError):
+        pytest.skip("Symlinks are unavailable on this platform")
+    with pytest.raises(ValueError, match="coverage gap"):
+        agent.create_baseline(str(root), str(tmp_path / "baseline.json"))
+
+
+def test_webroot_guard_desktop_module_uses_local_agent_only(tmp_path):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "desktop"))
+    import shield_guard_desktop as guard
+    root = tmp_path / "webroot"
+    root.mkdir()
+    (root / "index.html").write_text("safe static content", encoding="utf-8")
+    baseline_path = tmp_path / "state" / "baseline.json"
+    created = guard.create_baseline(str(root), str(baseline_path))
+    assert created["files_baselined"] == 1
+    (root / "index.html").write_text("changed", encoding="utf-8")
+    report = guard.scan_root(str(root))
+    baseline = __import__("json").loads(baseline_path.read_text(encoding="utf-8"))
+    delta = guard.compare_baseline(report, baseline)
+    assert delta["modified_files"] == ["index.html"]
+    assert guard.APP_VERSION == "1.1.0"
+
+
+
+def test_zip_source_scan_profiles_have_increasing_coverage(tmp_path):
+    zpath = tmp_path / "profiles.zip"
+    with zipfile.ZipFile(zpath, "w") as zf:
+        zf.writestr("app.py", 'password = "secret-password-value"\nsubprocess.run(["echo", "ok"], shell=True)\nDEBUG = True\nimport random\ntoken = random.random()\n')
+    basic = desk.scan_zip_or_folder(str(zpath), profile="basic")
+    advanced = desk.scan_zip_or_folder(str(zpath), profile="advanced")
+    deep = desk.scan_zip_or_folder(str(zpath), profile="deep")
+    assert basic["profile"] == "basic"
+    assert advanced["profile"] == "advanced"
+    assert deep["profile"] == "deep"
+    assert len(basic["findings"]) <= len(advanced["findings"]) <= len(deep["findings"])
+    with pytest.raises(ValueError):
+        desk.scan_zip_or_folder(str(zpath), profile="invalid")
+
+
+def test_branded_report_variants_and_current_desktop_version():
+    report = {
+        "target": "example.test", "mode": "basic", "scanned_at": "2026-12-10T00:00:00Z",
+        "findings": [{"severity": "high", "title": "Missing security header",
+                      "evidence": {"header": "Content-Security-Policy"},
+                      "recommendation": "Configure a restrictive policy."}],
+    }
+    scan_only = desk.render_html_report(report, "scan_only")
+    full = desk.render_html_report(report, "with_recommendations")
+    no_recommendation = desk.render_html_report(report, "without_recommendations")
+    assert "CYBERSOFT SHIELD" in full or "CyberSoft Shield" in full
+    assert "recommendation" not in scan_only.lower()
+    assert "Configure a restrictive policy" in full
+    assert "Configure a restrictive policy" not in no_recommendation
+    assert desk.APP_VERSION == "4.4.4"
+    assert b"CRITICAL" in desk.render_pdf_report(report, "scan_only")
+
+
+
+def test_branded_pdf_report_paginates_without_dropping_tail_findings():
+    import re
+    import importlib.util
+    from pathlib import Path
+    source = Path(__file__).resolve().parents[2] / "desktop" / "shield_va_desktop.py"
+    spec = importlib.util.spec_from_file_location("desktop_pdf_pagination_test", source)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    findings = [{
+        "severity": "medium",
+        "title": f"Pagination test finding {i:02d}",
+        "evidence": {"path": f"/sample/file-{i}.py", "line": i, "detail": "evidence " * 12},
+        "recommendation": "Apply the remediation and verify the change. " * 4,
+    } for i in range(1, 46)]
+    pdf = module.render_pdf_report({
+        "target": "pagination.test", "mode": "deep", "scanned_at": "2026-12-10",
+        "findings": findings,
+    }, "with_recommendations")
+    pages = len(re.findall(rb"/Type /Page\b", pdf))
+    assert pages >= 2
+    assert b"Pagination test finding 45" in pdf

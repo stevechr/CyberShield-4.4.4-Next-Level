@@ -1,0 +1,58 @@
+import pytest
+from app.scanner import normalize_hostname,UnsafeTarget
+@pytest.mark.parametrize("value",["https://example.com","example.com/path","127.0.0.1","localhost","example.com:443"])
+def test_rejects_non_hostnames(value):
+    with pytest.raises(UnsafeTarget): normalize_hostname(value)
+def test_normalizes_hostname():
+    assert normalize_hostname("Example.COM.")=="example.com"
+
+
+def test_blocks_private_dns_answers(monkeypatch):
+    import socket
+    from app.scanner import resolve_public
+    monkeypatch.setattr(socket,"getaddrinfo",lambda *a,**k:[
+        (socket.AF_INET,socket.SOCK_STREAM,6,"",("127.0.0.1",443))
+    ])
+    with pytest.raises(UnsafeTarget):
+        resolve_public("example.com")
+
+def test_accepts_public_dns_answers(monkeypatch):
+    import socket
+    from app.scanner import resolve_public
+    monkeypatch.setattr(socket,"getaddrinfo",lambda *a,**k:[
+        (socket.AF_INET,socket.SOCK_STREAM,6,"",("8.8.8.8",443))
+    ])
+    assert resolve_public("example.com")==["8.8.8.8"]
+
+
+def test_tls_validation_failure_is_reported_without_crashing(monkeypatch):
+    import ssl
+    import app.scanner as scanner
+    monkeypatch.setattr(scanner,"resolve_public",lambda host:["8.8.8.8"])
+    calls={"count":0}
+    def probe(host,ip,port,verify_tls=True):
+        calls["count"]+=1
+        if verify_tls:
+            raise ssl.SSLCertVerificationError("untrusted certificate")
+        return {"port":port,"status_code":200,"headers":{},"tls":True,
+                "tls_days_left":-2,"latency_ms":12}
+    monkeypatch.setattr(scanner,"_probe",probe)
+    result=scanner.run_safe_assessment("example.com")
+    assert any(f["title"]=="TLS certificate expired" for f in result["findings"])
+    assert calls["count"]==3  # failed verified TLS, fallback TLS metadata, HTTP
+    assert result["checks"][0]["status"]=="failed"
+
+def test_http_probe_sends_real_crlf_request_lines():
+    from app.scanner import _read_head
+    class FakeSocket:
+        def __init__(self): self.sent=b""; self.done=False
+        def sendall(self,data): self.sent=data
+        def recv(self,n):
+            if self.done: return b""
+            self.done=True
+            return b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n"
+    sock=FakeSocket()
+    code,headers=_read_head(sock,"example.com")
+    assert code==200
+    assert b"\r\n" in sock.sent
+    assert b"\\r" not in sock.sent

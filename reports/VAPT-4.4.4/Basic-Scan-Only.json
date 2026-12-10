@@ -1,0 +1,43 @@
+{
+  "mode": "ZIP/source static audit \u2014 Basic",
+  "profile": "basic",
+  "target": "CyberShield 4.4.4 source tree",
+  "files_scanned": 59,
+  "findings": [
+    {
+      "severity": "high",
+      "title": "Hardcoded Secret / Password Assignment (backend/tests/test_desktop.py:23)",
+      "qid": "QID-71001",
+      "category": "Source SAST",
+      "cvss": 7.5
+    },
+    {
+      "severity": "high",
+      "title": "Hardcoded Secret / Password Assignment (backend/tests/test_desktop.py:65)",
+      "qid": "QID-71001",
+      "category": "Source SAST",
+      "cvss": 7.5
+    },
+    {
+      "severity": "high",
+      "title": "Hardcoded Secret / Password Assignment (backend/tests/test_desktop.py:99)",
+      "qid": "QID-71001",
+      "category": "Source SAST",
+      "cvss": 7.5
+    },
+    {
+      "severity": "high",
+      "title": "Hardcoded Secret / Password Assignment (backend/tests/test_desktop.py:192)",
+      "qid": "QID-71001",
+      "category": "Source SAST",
+      "cvss": 7.5
+    }
+  ],
+  "scanned_at": "2026-12-10T13:23:54.891923+00:00",
+  "limits": {
+    "max_archive_entries": 10000,
+    "max_uncompressed_bytes": 104857600,
+    "max_source_file_bytes": 524288
+  },
+  "report_style": "scan_only"
+}

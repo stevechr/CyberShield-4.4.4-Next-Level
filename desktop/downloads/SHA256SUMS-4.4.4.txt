@@ -1,0 +1,7 @@
+2389a6f5f69505edfe235da44e3808850617498f99126c65278862f56a0d88f0  CyberSoftShield-Desktop-Apps-4.4.4-source.zip
+6ed4c53807db11bb7765efd3a2f846cb7254dd2c8ceb68bac043177c5cc14a8b  CyberSoftShieldGuard-4.4.4-linux.zip
+406309a53195287e63cebd95018e99eedc25d9934c330fbf0a279a6426a3cc78  CyberSoftShieldGuard-4.4.4-macos.zip
+9aea5acc3dcf1b38bfdee8b4a82fe085dbc83786b994b3b5571d36adc44f9cbe  CyberSoftShieldGuard-4.4.4-windows.zip
+b7d5653ed6463d8d640862ac29675e321d58a0c685323453eff85fe7bdf2b4bb  CyberSoftShieldVA-4.4.4-linux.zip
+6db8652dd6066f1e8f1b7c5bab8d08caa5cd75118aca044660d41300a934f416  CyberSoftShieldVA-4.4.4-macos.zip
+2f536c4c5e03b26124d9d581d7bcfecd6964f5e82f42968205ce4f727e4f6dc5  CyberSoftShieldVA-4.4.4-windows.zip
