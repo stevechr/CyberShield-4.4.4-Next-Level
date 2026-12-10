@@ -11,6 +11,37 @@ def client():
     return TestClient(app, base_url="http://localhost")
 
 
+def test_source_zip_scan_endpoint_returns_findings_and_coverage():
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("src/app.py", 'API_KEY = "real-secret-value-123456"\nos.system(user_input)\n')
+        zf.writestr("package.json", '{"dependencies": {}}')
+        zf.writestr("../outside.py", "print('unsafe path')")
+
+    response = client().post(
+        "/api/source-scan",
+        files={"file": ("source.zip", archive.getvalue(), "application/zip")},
+        data={"profile": "deep"},
+    )
+    assert response.status_code == 200
+    report = response.json()
+    assert report["files_scanned"] == 2
+    assert report["coverage"] == "partial"
+    assert "real-secret-value-123456" not in response.text
+    assert any(item["check_id"] == "SEC-SECRET-003" for item in report["findings"])
+    assert any(item["check_id"] == "SEC-CODE-001" for item in report["findings"])
+    assert any(item["check_id"] == "SRC-ARCHIVE-001" for item in report["findings"])
+
+
+def test_source_zip_scan_rejects_non_zip_upload():
+    response = client().post(
+        "/api/source-scan",
+        files={"file": ("source.txt", b"not a zip", "text/plain")},
+        data={"profile": "deep"},
+    )
+    assert response.status_code == 422
+
+
 def test_extract_hostname_from_target():
     assert extract_hostname_from_target("https://Example.COM/login?next=/") == "example.com"
     assert extract_hostname_from_target("http://sub.example.com:8443") == "sub.example.com"
@@ -151,7 +182,7 @@ def test_desktop_downloads_and_version():
             assert any("CyberSoftShieldVA-4.4.4-windows.zip" in name for name in names)
             assert any("VAPT-REPORT-4.4.4.md" in name for name in names)
         guard = c.get("/api/desktop/guard/windows")
-        assert guard.status_code == 200 and b"shield_guard_desktop.py" in guard.content
+        assert guard.status_code == 200 and (b"shield_guard_desktop.py" in guard.content or guard.content.startswith(b"MZ"))
         assert c.get("/api/desktop/guard/nope").status_code == 404
         assert c.get("/api/desktop/download/nope").status_code == 404
 

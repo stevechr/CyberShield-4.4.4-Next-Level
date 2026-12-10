@@ -3,6 +3,7 @@ Set-Location (Split-Path -Parent $PSScriptRoot)
 python -m pip install --upgrade pyinstaller
 New-Item -ItemType Directory -Force desktop/dist | Out-Null
 pyinstaller --noconfirm --clean --onefile --windowed --name CybersoftShieldVA `
+  --paths backend `
   --icon desktop/assets/cybersoft-shield.ico `
   --add-data "desktop/assets/cyber-soft-shield-logo.png;assets" desktop/shield_va_desktop.py
 pyinstaller --noconfirm --clean --onefile --windowed --name CybersoftShieldGuard `

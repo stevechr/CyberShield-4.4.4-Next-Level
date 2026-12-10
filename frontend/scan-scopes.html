@@ -90,6 +90,8 @@
 <script>
 const API="/api";
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+function downloadReport(filename,content,mime){const url=URL.createObjectURL(new Blob([content],{type:mime}));const a=document.createElement("a");a.href=url;a.download=filename;a.style.display="none";document.body.appendChild(a);a.click();a.remove();window.setTimeout(()=>URL.revokeObjectURL(url),60000);}
+function reportFilename(host){return ("cybersoft-shield-scan-"+String(host||"target")).replace(/[^a-z0-9.-]+/gi,"-").replace(/^-+|-+$/g,"").slice(0,120)||"cybersoft-shield-scan-target";}
 let plans=[], selectedSlug=new URLSearchParams(location.search).get("tier")||"standard-scan";
 
 function selectTier(slug){
@@ -137,7 +139,7 @@ document.getElementById("psBtn").onclick=async()=>{
     const r=await fetch(API+"/free-scan",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({hostname:host,scope,confirmed_authorised:true})});
     const body=await r.json().catch(()=>({}));
     if(!r.ok) throw new Error(body.detail||"Scan failed ("+r.status+").");
-    const data=Object.assign({},body.result||{},{hostname:body.hostname,tier:selectedSlug});
+    const scanResult=body.result||{}, apiMeta={...body}; delete apiMeta.result; const data={...scanResult,...apiMeta,hostname:body.hostname||scanResult.hostname||host,tier:selectedSlug,scan_scope:scope};
     renderResults(data, host);
     msg.innerHTML='<div class="notice">Scan complete. Free scope: '+esc(selectedSlug)+'.</div>';
   }catch(e){ msg.innerHTML='<div class="err">'+esc(e.message)+'</div>'; }
@@ -151,12 +153,12 @@ function renderResults(data, host){
   document.getElementById("psResMeta").textContent="Scope: "+(data.tier||selectedSlug)+" · Free scan · "+new Date().toLocaleString();
   const checks=data.checks||data.results||[];
   const meta=data.meta||{};
-  document.getElementById("psMetaGrid").innerHTML=Object.entries(meta).slice(0,6).map(([k,v])=>`<div class="check-cell"><div><b>${esc(k.replaceAll('_',' '))}</b><div class="muted small">${esc(typeof v==='object'?JSON.stringify(v):String(v))}</div></div></div>`).join('') || '<div class="check-cell"><div><b>Scope</b><div class="muted small">'+esc(data.tier||selectedSlug)+'</div></div></div><div class="check-cell"><div><b>Status</b><div class="muted small">Complete</div></div></div>';
-  document.getElementById("psChecksGrid").innerHTML=checks.length?checks.slice(0,12).map(c=>`<div class="check-cell"><div style="width:8px;height:8px;border-radius:50%;background:${['pass','passed'].includes((c.status||'').toLowerCase())||c.ok?'#10b981':'#f59e0b'};margin-top:6px;flex-shrink:0"></div><div><b>${esc(c.name||c.check||(c.type?String(c.type).replace(/_/g,' '):'Check'))}</b><div class="muted small">${esc(c.detail||c.value||c.message||JSON.stringify(c.evidence||c).slice(0,140))}</div></div></div>`).join(''):'<div class="check-cell"><div><b>Scan completed</b><div class="muted small">No structured checks returned by this endpoint. Try the Free Scan page for the baseline check.</div></div></div>';
+  document.getElementById("psMetaGrid").innerHTML=Object.entries(meta).map(([k,v])=>`<div class="check-cell"><div><b>${esc(k.replaceAll('_',' '))}</b><div class="muted small">${esc(typeof v==='object'?JSON.stringify(v):String(v))}</div></div></div>`).join('') || '<div class="check-cell"><div><b>Scope</b><div class="muted small">'+esc(data.tier||selectedSlug)+'</div></div></div><div class="check-cell"><div><b>Status</b><div class="muted small">Complete</div></div></div>';
+  document.getElementById("psChecksGrid").innerHTML=checks.length?checks.map(c=>`<div class="check-cell"><div style="width:8px;height:8px;border-radius:50%;background:${['pass','passed'].includes((c.status||'').toLowerCase())||c.ok?'#10b981':'#f59e0b'};margin-top:6px;flex-shrink:0"></div><div><b>${esc(c.name||c.check||(c.type?String(c.type).replace(/_/g,' '):'Check'))}</b><div class="muted small">${esc(c.detail||c.value||c.message||JSON.stringify(c.evidence||c).slice(0,140))}</div></div></div>`).join(''):'<div class="check-cell"><div><b>Scan completed</b><div class="muted small">No structured checks returned by this endpoint. Try the Free Scan page for the baseline check.</div></div></div>';
   const findings=data.findings||data.issues||[];
-  document.getElementById("psFindings").innerHTML=findings.length?findings.map(f=>`<div class="finding-row ${sevClass(f.severity)}"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><b>${esc(f.title||f.name||'Finding')}</b><span class="muted small" style="text-transform:uppercase;font-weight:700">${esc(f.severity||'info')}</span></div><div class="muted small" style="margin-top:6px">${esc(f.description||f.detail||'')}</div>${f.recommendation?'<div class="small" style="margin-top:6px"><b>Fix:</b> '+esc(f.recommendation)+'</div>':''}</div>`).join(''):'<div class="notice">No findings returned for this scope. For the baseline web check, use <a href="/free-scan.html">Free Scan</a>.</div>';
+  document.getElementById("psFindings").innerHTML=findings.length?findings.map(f=>`<div class="finding-row ${sevClass(f.severity)}"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><b>${esc(f.title||f.name||'Finding')}</b><span class="muted small" style="text-transform:uppercase;font-weight:700">${esc(f.severity||'info')}</span></div><div class="muted small" style="margin-top:6px">${esc(f.description||f.detail||'')}</div>${f.evidence?`<details class="muted small"><summary>Evidence</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(JSON.stringify(f.evidence,null,2))}</pre></details>`:''}${f.recommendation?'<div class="small" style="margin-top:6px"><b>Fix:</b> '+esc(f.recommendation)+'</div>':''}</div>`).join(''):'<div class="notice">No findings returned for this scope. For the baseline web check, use <a href="/free-scan.html">Free Scan</a>.</div>';
   document.getElementById("psExtra").innerHTML='';
-  document.getElementById("psDownloadJson").onclick=()=>{ const blob=new Blob([JSON.stringify(data,null,2)],{type:"application/json"}); const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='cybersoft-shield-scan-'+(data.hostname||'target')+'.json'; a.click(); };
+  document.getElementById("psDownloadJson").onclick=()=>downloadReport(reportFilename(data.hostname)+".json",JSON.stringify(data,null,2),"application/json;charset=utf-8");
   card.scrollIntoView({behavior:'smooth',block:'start'});
 }
 loadTiers();

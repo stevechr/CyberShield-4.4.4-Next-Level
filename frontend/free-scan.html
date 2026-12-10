@@ -458,6 +458,21 @@
       }
       function esc(v) { return String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
       function msg(el, text, isErr) { el.innerHTML = `<div class="notice ${isErr ? "error" : ""}">${esc(text)}</div>`; }
+      function reportFilename(host, suffix) {
+        const safeHost = String(host || "scan").replace(/[^a-z0-9.-]+/gi, "-").replace(/^-+|-+$/g, "").slice(0, 100) || "scan";
+        return `cybersoft-shield-${safeHost}-${suffix}`;
+      }
+      function downloadReport(filename, content, mime) {
+        const url = URL.createObjectURL(new Blob([content], { type: mime }));
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = filename;
+        link.style.display = "none";
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 60000);
+      }
 
       // --- Status ---
       async function loadQuota() {
@@ -575,6 +590,7 @@
         <span class="sev ${esc(f.severity)}">${esc(f.severity)}</span>
         <b style="font-size:14px">${esc(f.title)}</b>
         <p class="muted small" style="margin:4px 0 6px">${esc(f.description)}</p>
+        ${f.evidence ? `<details class="muted small"><summary>Evidence</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(JSON.stringify(f.evidence, null, 2))}</pre></details>` : ""}
         <div style="font-size:12px;color:var(--rec-ink)">Recommendation: ${esc(f.recommendation)}</div>
         ${f.remediation ? `<div class="muted small" style="margin-top:8px">Priority: ${esc(f.remediation.priority)} · Owner: ${esc(f.remediation.owner)} · Retest: ${esc(f.remediation.verification)}</div>` : ""}
       </div>`).join("");
@@ -642,26 +658,16 @@
       document.getElementById("downloadCsvBtn").onclick = () => {
         if (!lastFreeScanResult) return;
         const res = lastFreeScanResult.result || {};
-        const rows = [["Severity","Finding","Description","Recommendation","Fingerprint"], ...(res.findings || []).map(f => [f.severity || "", f.title || "", f.description || "", f.recommendation || "", f.fingerprint || ""])];
-        const csv = rows.map(row => row.map(v => `"${String(v).replaceAll('"','""')}"`).join(",")).join("\n");
-        const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement("a");
-        link.href = url;
-        link.download = `cybersoft-shield-${lastFreeScanResult.hostname || "scan"}-findings.csv`;
-        link.click();
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        const order = ["critical", "high", "medium", "low", "info"];
+        const findings = [...(res.findings || [])].sort((a, b) => order.indexOf((a.severity || "").toLowerCase()) - order.indexOf((b.severity || "").toLowerCase()));
+        const rows = [["Severity","Finding","Description","Evidence","Recommendation","Fingerprint"], ...findings.map(f => [f.severity || "", f.title || "", f.description || "", f.evidence ? JSON.stringify(f.evidence) : "", f.recommendation || "", f.fingerprint || ""])];
+        const csv = rows.map(row => row.map(v => { let value=String(v ?? ""); if (/^[\s]*[=+@-]/.test(value)) value="'"+value; return `"${value.replaceAll('"','""')}"`; }).join(",")).join("\r\n");
+        downloadReport(reportFilename(lastFreeScanResult.hostname, "findings.csv"), "\ufeff" + csv, "text/csv;charset=utf-8");
       };
 
       document.getElementById("downloadJsonBtn").onclick = () => {
         if (!lastFreeScanResult) return;
-        const blob = new Blob([JSON.stringify(lastFreeScanResult, null, 2)], { type: "application/json" });
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement("a");
-        link.href = url;
-        link.download = `cybersoft-shield-${lastFreeScanResult.hostname || "scan"}-${new Date().toISOString().slice(0,10)}.json`;
-        link.click();
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        downloadReport(reportFilename(lastFreeScanResult.hostname, `${new Date().toISOString().slice(0,10)}.json`), JSON.stringify(lastFreeScanResult, null, 2), "application/json;charset=utf-8");
       };
       document.getElementById("printReportBtn").onclick = () => window.print();
 

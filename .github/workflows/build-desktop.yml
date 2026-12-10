@@ -40,7 +40,7 @@ jobs:
         if: matrix.platform == 'windows'
         shell: pwsh
         run: |
-          pyinstaller --noconfirm --clean --onefile --windowed --name CybersoftShieldVA --icon desktop/assets/cybersoft-shield.ico --add-data "desktop/assets/cyber-soft-shield-logo.png;assets" desktop/shield_va_desktop.py
+          pyinstaller --noconfirm --clean --onefile --windowed --name CybersoftShieldVA --paths backend --icon desktop/assets/cybersoft-shield.ico --add-data "desktop/assets/cyber-soft-shield-logo.png;assets" desktop/shield_va_desktop.py
           pyinstaller --noconfirm --clean --onefile --windowed --name CybersoftShieldGuard --icon desktop/assets/cybersoft-shield.ico --paths desktop --collect-submodules agent --add-data "desktop/assets/cyber-soft-shield-logo.png;assets" desktop/shield_guard_desktop.py
           New-Item -ItemType Directory -Force release | Out-Null
           Copy-Item dist/CybersoftShieldVA.exe release/CybersoftShieldVA-windows.exe
@@ -50,7 +50,7 @@ jobs:
       - name: Build Linux applications
         if: matrix.platform == 'linux'
         run: |
-          pyinstaller --noconfirm --clean --onefile --windowed --name CybersoftShieldVA --add-data "desktop/assets/cyber-soft-shield-logo.png:assets" desktop/shield_va_desktop.py
+          pyinstaller --noconfirm --clean --onefile --windowed --name CybersoftShieldVA --paths backend --add-data "desktop/assets/cyber-soft-shield-logo.png:assets" desktop/shield_va_desktop.py
           pyinstaller --noconfirm --clean --onefile --windowed --name CybersoftShieldGuard --paths desktop --collect-submodules agent --add-data "desktop/assets/cyber-soft-shield-logo.png:assets" desktop/shield_guard_desktop.py
           mkdir -p release
           cp dist/CybersoftShieldVA release/CybersoftShieldVA-linux
@@ -60,7 +60,7 @@ jobs:
       - name: Build macOS application bundles
         if: matrix.platform == 'macos'
         run: |
-          pyinstaller --noconfirm --clean --windowed --name CybersoftShieldVA --add-data "desktop/assets/cyber-soft-shield-logo.png:assets" desktop/shield_va_desktop.py
+          pyinstaller --noconfirm --clean --windowed --name CybersoftShieldVA --paths backend --add-data "desktop/assets/cyber-soft-shield-logo.png:assets" desktop/shield_va_desktop.py
           pyinstaller --noconfirm --clean --windowed --name CybersoftShieldGuard --paths desktop --collect-submodules agent --add-data "desktop/assets/cyber-soft-shield-logo.png:assets" desktop/shield_guard_desktop.py
           mkdir -p release
           ditto -c -k --sequesterRsrc --keepParent dist/CybersoftShieldVA.app release/CybersoftShieldVA-macos.zip

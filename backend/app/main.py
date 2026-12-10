@@ -10,6 +10,7 @@ from app.ai_api import router as ai_router
 from app.desktop_api import router as desktop_router
 from app.free_scan_api import router as free_scan_router
 from app.tools_api import router as tools_router
+from app.source_scan_api import router as source_scan_router
 from app.automation_api import router as automation_router
 from app.automation_service import start_worker, stop_worker
 
@@ -25,7 +26,7 @@ async def lifespan(_app):
 
 app = FastAPI(
     title="Cybersoft Shield",
-    version="4.4.4-free",
+    version="4.4.7-free",
     description="Free security scans, scheduled monitoring, AI analysis and desktop tools. No user/admin accounts.",
     docs_url="/api/docs" if settings.app_env != "production" else None,
     redoc_url=None,
@@ -88,6 +89,6 @@ def ready():
     return {"status": "ready", "checks": {"automation_db": "ok" if automation_service.enabled() else "disabled"}}
 
 
-for _router in (free_scan_router, tools_router, desktop_router, ai_router, automation_router):
+for _router in (free_scan_router, tools_router, source_scan_router, desktop_router, ai_router, automation_router):
     app.include_router(_router)
 

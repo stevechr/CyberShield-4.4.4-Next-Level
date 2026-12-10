@@ -20,10 +20,15 @@ import tkinter as tk
 import urllib.error
 import urllib.request
 import uuid
-import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlparse
+
+_PROJECT_ROOT = pathlib.Path(__file__).resolve().parents[1]
+_BACKEND_PATH = str(_PROJECT_ROOT / "backend")
+if _BACKEND_PATH not in sys.path:
+    sys.path.insert(0, _BACKEND_PATH)
+from app.source_audit import scan_source_folder, scan_source_zip
 
 
 def resource_path(relative: str) -> pathlib.Path:
@@ -41,7 +46,7 @@ def apply_app_icon(root: tk.Tk) -> None:
     except Exception:
         pass
 
-APP_VERSION = "4.4.4"
+APP_VERSION = "4.4.7"
 DEFAULT_SERVER_URL = os.environ.get("CS_SHIELD_URL", "http://127.0.0.1:3000")  # used only for "Check for Updates"
 CONFIG_DIR = pathlib.Path.home() / ".cybersoft-shield"
 SCHEDULES_FILE = CONFIG_DIR / "schedules.json"
@@ -58,11 +63,6 @@ COMMON_PORTS = [
     (5432, "PostgreSQL"), (6379, "Redis"), (8080, "HTTP-Alt"), (8443, "HTTPS-Alt"), (27017, "MongoDB"),
 ]
 RISKY_PORTS = {21, 23, 135, 139, 445, 1433, 3306, 3389, 5432, 6379, 27017}
-
-SOURCE_EXTS = {
-    ".py", ".js", ".ts", ".jsx", ".tsx", ".php", ".rb", ".java", ".cs", ".go",
-    ".env", ".yml", ".yaml", ".json", ".xml", ".conf", ".ini", ".sh", ".bat", ".ps1", ".sql", ".html",
-}
 
 CODE_RULES = [
     ("critical", "Hardcoded AWS Access Key", re.compile(r"AKIA[0-9A-Z]{16}"), "Move AWS credentials to IAM roles or environment variables and rotate the key."),
@@ -655,121 +655,19 @@ def render_csv_report(report: dict, variant: str = "with_recommendations") -> st
     return buf.getvalue()
 
 
-def _scan_text_content(rel_path: str, content: str, findings: list[dict], profile: str = "deep") -> None:
-    tier = (profile or "deep").lower()
-    if tier not in ("basic", "advanced", "deep"):
-        raise ValueError("Source scan profile must be basic, advanced, or deep.")
-    rules = CODE_RULES[:3] if tier == "basic" else CODE_RULES[:7] if tier == "advanced" else CODE_RULES
-    deep_rules = [
-        ("high", "Potential SQL Injection Query Construction", re.compile(r"""(?:execute|query|raw)\s*\(\s*["'][^"']*(?:SELECT|UPDATE|DELETE|INSERT)[^"']*["']\s*\+""", re.I), "Use parameterized queries and avoid concatenating untrusted input into SQL."),
-        ("medium", "Insecure Randomness for Security-Sensitive Use", re.compile(r"""(?:random\.random|Math\.random)\s*\(""", re.I), "Use a cryptographically secure random generator for tokens, reset links, and security-sensitive identifiers."),
-    ]
-    if tier == "deep":
-        rules = rules + deep_rules
-    for lineno, line in enumerate(content.splitlines()[:3000], 1):
-        for sev, title, pat, rec in rules:
-            if pat.search(line):
-                findings.append({
-                    "severity": sev,
-                    "title": f"{title} ({rel_path}:{lineno})",
-                    "evidence": {"file": rel_path, "line": lineno, "snippet": line.strip()[:120]},
-                    "recommendation": rec,
-                })
-
-
-def _unsafe_archive_member(name: str) -> bool:
-    """Detect POSIX, Windows, UNC and mixed-separator traversal paths."""
-    normalized = (name or "").replace("\\", "/")
-    parts = pathlib.PurePosixPath(normalized).parts
-    return (
-        normalized.startswith("/")
-        or normalized.startswith("//")
-        or bool(re.match(r"^[A-Za-z]:", normalized))
-        or ".." in parts
-    )
-
-
 def scan_zip_or_folder(target_path: str, profile: str = "deep") -> dict:
-    """Tiered static source audit with archive/path limits; never extracts untrusted archives."""
-    profile = (profile or "deep").lower()
-    if profile not in ("basic", "advanced", "deep"):
-        raise ValueError("Source scan profile must be basic, advanced, or deep.")
+    """Run the shared bounded offline source audit against a ZIP or source folder."""
     cleaned = (target_path or "").strip()
     if not cleaned:
         raise ValueError("Select a .zip file or a source folder first.")
-    p = pathlib.Path(cleaned)
-    if not p.exists():
+    path = pathlib.Path(cleaned).expanduser()
+    if not path.exists():
         raise FileNotFoundError(f"Path not found: {target_path}")
-
-    findings: list[dict] = []
-    files_scanned = 0
-    max_entries = 10000
-    max_uncompressed_bytes = 100 * 1024 * 1024
-    max_source_file_bytes = 512 * 1024
-
-    if p.is_file() and p.suffix.lower() == ".zip":
-        with zipfile.ZipFile(p, "r") as zf:
-            infos = zf.infolist()
-            if len(infos) > max_entries:
-                findings.append({"severity": "high", "title": "Archive entry limit exceeded", "evidence": {"entries": len(infos), "limit": max_entries}, "recommendation": "Split the archive and scan smaller trusted source packages."})
-                infos = infos[:max_entries]
-            total_uncompressed = 0
-            for info in infos:
-                if info.is_dir():
-                    continue
-                if _unsafe_archive_member(info.filename):
-                    findings.append({"severity": "high", "title": f"Zip-Slip / Absolute Path Entry ({info.filename[:180]})", "evidence": {"entry": info.filename[:500]}, "recommendation": "Remove absolute or traversal paths from the archive. Do not extract untrusted archives."})
-                    continue
-                total_uncompressed += max(0, info.file_size)
-                if total_uncompressed > max_uncompressed_bytes:
-                    findings.append({"severity": "high", "title": "Archive uncompressed-size limit exceeded", "evidence": {"limit_bytes": max_uncompressed_bytes}, "recommendation": "Split the archive into smaller packages and rescan."})
-                    break
-                fname = info.filename
-                low_name = fname.lower()
-                if low_name.endswith((".env", "id_rsa", ".pem", ".key", ".sqlite3", ".db")):
-                    findings.append({"severity": "high", "title": f"Sensitive File in Archive ({fname[:180]})", "evidence": {"file": fname[:500], "size": info.file_size}, "recommendation": "Exclude secrets, keys, and databases from source archives."})
-                if (pathlib.Path(fname).suffix.lower() in SOURCE_EXTS or pathlib.Path(fname).name.lower() == ".env") and info.file_size <= max_source_file_bytes:
-                    files_scanned += 1
-                    try:
-                        txt = zf.read(info).decode("utf-8", "replace")
-                        _scan_text_content(fname, txt, findings, profile)
-                    except (OSError, RuntimeError, zipfile.BadZipFile):
-                        findings.append({"severity": "medium", "title": f"Unable to read archive member ({fname[:180]})", "evidence": {"file": fname[:500]}, "recommendation": "Verify the archive integrity and rescan a clean copy."})
-    elif p.is_dir():
-        root = p.resolve()
-        for fp in root.rglob("*"):
-            try:
-                if fp.is_symlink() or not fp.is_file() or any(part in (".git", ".venv", "node_modules", "__pycache__") for part in fp.relative_to(root).parts):
-                    continue
-                resolved = fp.resolve(strict=True)
-                if not resolved.is_relative_to(root):
-                    findings.append({"severity": "high", "title": "Source scan path escaped selected directory", "evidence": {"file": str(fp.relative_to(root))}, "recommendation": "Remove linked paths that point outside the selected source directory."})
-                    continue
-                rel = str(fp.relative_to(root))
-                size = resolved.stat().st_size
-                if fp.name.lower() in (".env", "id_rsa") or fp.suffix.lower() in (".pem", ".key"):
-                    findings.append({"severity": "high", "title": f"Sensitive Key/Env File ({rel[:180]})", "evidence": {"file": rel[:500]}, "recommendation": "Ensure sensitive files are gitignored and stored securely."})
-                if (fp.suffix.lower() in SOURCE_EXTS or fp.name.lower() == ".env") and size <= max_source_file_bytes:
-                    files_scanned += 1
-                    try:
-                        _scan_text_content(rel, resolved.read_text(encoding="utf-8", errors="replace"), findings, profile)
-                    except OSError:
-                        findings.append({"severity": "medium", "title": f"Unable to read source file ({rel[:180]})", "evidence": {"file": rel[:500]}, "recommendation": "Check file permissions and rescan."})
-            except OSError:
-                continue
-    else:
-        raise ValueError("Select a .zip file or a source directory.")
-
-    return {
-        "mode": f"zip_source_{profile}_audit",
-        "profile": profile,
-        "target": str(p),
-        "files_scanned": files_scanned,
-        "findings": _sort_findings(findings),
-        "scanned_at": datetime.now(timezone.utc).isoformat(),
-        "limits": {"max_archive_entries": max_entries, "max_uncompressed_bytes": max_uncompressed_bytes, "max_source_file_bytes": max_source_file_bytes},
-    }
-
+    if path.is_file() and path.suffix.lower() == ".zip":
+        return scan_source_zip(path, profile=profile)
+    if path.is_dir():
+        return scan_source_folder(path, profile=profile)
+    raise ValueError("Select a .zip file or a source directory.")
 
 def render_html_report(report: dict, variant: str = "with_recommendations") -> str:
     report = report_variant(report, variant) if variant else report
@@ -1362,7 +1260,11 @@ def launch_gui() -> None:
             kpi_counts[s].set(str(sum(1 for f in findings if f.get("severity") == s)))
         extra_val = len(report.get("open_ports", [])) if "open_ports" in report else report.get("files_scanned", 0)
         kpi_counts["extra"].set(str(extra_val))
-        summary_var.set(f"Completed scan on {report.get('target')}  ·  Risk {kpi_counts['trurisk'].get()}/1000  ·  {len(findings)} finding(s)")
+        if str(report.get("mode", "")).startswith("zip_source_"):
+            coverage = report.get("coverage", "unknown")
+            summary_var.set(f"Source ZIP audit {coverage}: {report.get('files_scanned', 0)} files scanned, {report.get('files_skipped', 0)} skipped, {len(findings)} finding(s)")
+        else:
+            summary_var.set(f"Completed scan on {report.get('target')} | Risk {kpi_counts['trurisk'].get()}/1000 | {len(findings)} finding(s)")
 
     def export_report(fmt: str, variant: str) -> None:
         if not last_report:

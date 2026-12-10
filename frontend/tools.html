@@ -1,11 +1,11 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Free Security Tools — URL Spam &amp; File Malware Scanner | Cybersoft Shield</title>
+﻿<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Free Security Tools â€” URL Spam &amp; File Malware Scanner | Cybersoft Shield</title>
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Cybersoft Shield">
-<meta property="og:title" content="Free Security Tools — URL Spam &amp; File Malware Scanner | Cybersoft Shield">
+<meta property="og:title" content="Free Security Tools â€” URL Spam &amp; File Malware Scanner | Cybersoft Shield">
 <meta property="og:description" content="Free online URL spam/phishing checker and file virus/malware scanner with optional ClamAV signatures. no login or account required.">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Free Security Tools — URL Spam &amp; File Malware Scanner | Cybersoft Shield">
+<meta name="twitter:title" content="Free Security Tools â€” URL Spam &amp; File Malware Scanner | Cybersoft Shield">
 <meta name="twitter:description" content="Free online URL spam/phishing checker and file virus/malware scanner with optional ClamAV signatures. no login or account required.">
 <meta name="description" content="Free online URL spam/phishing checker and file virus/malware scanner with optional ClamAV signatures. no login or account required.">
 <meta name="theme-color" content="#f6f8fb">
@@ -37,9 +37,9 @@
 
 <div class="tools-wrap">
   <div class="tools-hero">
-    <span class="eyebrow">FREE SECURITY TOOLS · no login or account required.</span>
+    <span class="eyebrow">FREE SECURITY TOOLS Â· no login or account required.</span>
     <h1>URL Spam Checker &amp; File Malware Scanner</h1>
-    <p class="lead">Check any link for spam or phishing indicators, and scan files for malware indicators, disguised executables, and suspicious scripts — free.</p>
+    <p class="lead">Check any link for spam or phishing indicators, and scan files for malware indicators, disguised executables, and suspicious scripts â€” free.</p>
   </div>
 
   <div class="tools-grid">
@@ -72,6 +72,18 @@
       <div id="fResult" style="margin-top:14px"></div>
     </section>
 
+    <!-- Offline source-code ZIP audit -->
+    <section class="box" style="grid-column:1/-1">
+      <span class="eyebrow">SOURCE CODE SECURITY AUDIT</span>
+      <h2 style="font-size:20px;margin:8px 0">Scan a Source ZIP</h2>
+      <p class="muted small" style="margin:0 0 14px">Upload a ZIP up to 25 MB. Scans source and configuration files in memory without extracting or executing them. Looks for exposed secrets, unsafe code patterns, risky configuration, and archive path tricks. This is static analysis, so findings need code review.</p>
+      <div class="drop-zone"><label for="srcZipInput" style="margin:0 0 8px;cursor:pointer">Choose source archive (.zip)</label><input id="srcZipInput" type="file" accept=".zip,application/zip" style="border:0;padding:4px;background:transparent"></div>
+      <label for="srcProfile">Analysis depth</label><select id="srcProfile"><option value="basic">Basic &middot; secret and key checks</option><option value="advanced">Advanced &middot; configuration and code risks</option><option value="deep" selected>Deep &middot; all available static checks</option></select>
+      <button class="btn primary" id="srcBtn" style="width:100%;margin-top:12px">Scan Source ZIP</button>
+      <button class="btn secondary" id="srcDownload" type="button" style="width:100%;margin-top:8px;display:none">Download Source Audit JSON</button>
+      <div id="srcMsg"></div><div id="srcResult" style="margin-top:14px"></div>
+    </section>
+
     <!-- Email Spoofing & Domain Security Check (SPF/DMARC) -->
     <section class="box">
       <span class="eyebrow">EMAIL SPOOFING PROTECTION</span>
@@ -87,7 +99,7 @@
     <!-- Public network diagnostics -->
     <section class="box" style="grid-column:1/-1">
       <span class="eyebrow">PUBLIC NETWORK DIAGNOSTICS</span>
-      <h2 style="font-size:20px;margin:8px 0">IP Information · DNS Lookup · Host Availability</h2>
+      <h2 style="font-size:20px;margin:8px 0">IP Information Â· DNS Lookup Â· Host Availability</h2>
       <p class="muted small">For public domains and globally routable IP addresses only. Private, loopback and internal network destinations are blocked.</p>
       <label for="diagInput">Public hostname or IP address</label>
       <input id="diagInput" placeholder="example.com or 1.1.1.1" style="font-family:ui-monospace,monospace">
@@ -102,9 +114,9 @@
 
     <!-- Client-Side Password Strength & Entropy Analyzer -->
     <section class="box">
-      <span class="eyebrow">100% LOCAL IN BROWSER · NEVER SENT</span>
+      <span class="eyebrow">100% LOCAL IN BROWSER Â· NEVER SENT</span>
       <h2 style="font-size:20px;margin:8px 0 8px">Password Strength &amp; Entropy</h2>
-      <p class="muted small" style="margin:0 0 14px">Measures bit entropy and crack-time resistance locally in your browser — nothing is ever transmitted.</p>
+      <p class="muted small" style="margin:0 0 14px">Measures bit entropy and crack-time resistance locally in your browser â€” nothing is ever transmitted.</p>
       <label for="pwInput">Test a password</label>
       <input id="pwInput" type="password" placeholder="Enter password to test locally">
       <div id="pwResult" style="margin-top:14px"></div>
@@ -112,7 +124,7 @@
 
     <!-- Client-Side JWT Token Inspector -->
     <section class="box" style="grid-column:1/-1">
-      <span class="eyebrow">100% LOCAL IN BROWSER · NEVER SENT</span>
+      <span class="eyebrow">100% LOCAL IN BROWSER Â· NEVER SENT</span>
       <h2 style="font-size:20px;margin:8px 0 8px">JWT Token Decoder &amp; Security Check</h2>
       <p class="muted small" style="margin:0 0 14px">Decode JWT headers and claims locally, inspect expiration (`exp`), and flag insecure `alg: none` tokens.</p>
       <label for="jwtInput">Paste JWT token</label>
@@ -126,7 +138,10 @@
 <script>
 (function(){
   const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-  const verdictLabel=v=>({legitimate:"Legitimate",suspicious:"Suspicious",spam_or_phishing:"Spam / Phishing",clean:"Clean (signature scanned)",inconclusive:"Inconclusive — not fully scanned",malicious:"Malicious / Virus"}[v]||v);
+  const verdictLabel=v=>({legitimate:"Legitimate",suspicious:"Suspicious",spam_or_phishing:"Spam / Phishing",clean:"Clean (signature scanned)",inconclusive:"Inconclusive â€” not fully scanned",malicious:"Malicious / Virus"}[v]||v);
+  let lastSourceReport=null;
+  function downloadReport(filename,content,mime){const url=URL.createObjectURL(new Blob([content],{type:mime}));const a=document.createElement("a");a.href=url;a.download=filename;a.style.display="none";document.body.appendChild(a);a.click();a.remove();window.setTimeout(()=>URL.revokeObjectURL(url),60000);}
+  function sourceReportFilename(name){const safe=String(name||"source").replace(/[^a-z0-9.-]+/gi,"-").replace(/^-+|-+$/g,"").slice(0,100)||"source";return `cybersoft-shield-${safe}-source-audit.json`;}
 
   document.getElementById("uBtn").onclick=async()=>{
     const url=document.getElementById("uInput").value.trim();
@@ -135,7 +150,7 @@
     if(!url){msg.innerHTML='<div class="notice error">Please enter a URL.</div>';return;}
     msg.innerHTML=""; out.innerHTML="";
     const btn=document.getElementById("uBtn");
-    btn.disabled=true; btn.textContent="Checking URL…";
+    btn.disabled=true; btn.textContent="Checking URLâ€¦";
     try{
       const r=await fetch("/api/tools/url-check",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url})});
       const d=await r.json();
@@ -147,7 +162,7 @@
         </div>
         <div class="meta-kv">
           <div class="meta-cell"><b>Hostname</b><span style="font-family:monospace">${esc(d.hostname)}</span></div>
-          <div class="meta-cell"><b>DNS &amp; TLS</b><span>${d.dns_resolved?"DNS OK":"No DNS"} · ${d.tls_valid?"TLS Valid":"No Valid TLS"}</span></div>
+          <div class="meta-cell"><b>DNS &amp; TLS</b><span>${d.dns_resolved?"DNS OK":"No DNS"} Â· ${d.tls_valid?"TLS Valid":"No Valid TLS"}</span></div>
         </div>
         ${(d.signals||[]).map(s=>`<div class="sig-row ${esc(s.severity)}"><span class="sev ${esc(s.severity)}">${esc(s.severity)}</span> <b>${esc(s.label)}</b><div class="muted small">${esc(s.detail)}</div></div>`).join("")}
       `;
@@ -160,14 +175,14 @@
     const msg=document.getElementById("uMsg"), out=document.getElementById("uResult");
     if(!url){msg.innerHTML='<div class="notice error">Please enter a URL.</div>';return;}
     msg.innerHTML="";out.innerHTML="";
-    const btn=document.getElementById("redirectBtn");btn.disabled=true;btn.textContent="Tracing…";
+    const btn=document.getElementById("redirectBtn");btn.disabled=true;btn.textContent="Tracingâ€¦";
     try{
       const r=await fetch("/api/tools/redirect-check",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url})});
       const d=await r.json();if(!r.ok)throw new Error(d.detail||"Redirect trace failed");
       out.innerHTML=`
         <div class="meta-cell"><b>Final destination</b><span style="font-family:monospace;word-break:break-all">${esc(d.final_url||"Unavailable")}</span></div>
-        <div class="meta-cell" style="margin-top:8px"><b>Trace status</b><span>${d.complete?"Completed":"Partial / stopped"} · ${esc((d.chain||[]).length)} hop(s)</span></div>
-        ${(d.chain||[]).map((hop,i)=>`<div class="sig-row info"><b>Hop ${i+1} · HTTP ${esc(hop.status_code)}</b><div class="muted small" style="word-break:break-all">${esc(hop.url)}</div><div class="muted small">IP: ${esc(hop.ip)}${hop.location?" · Location: "+esc(hop.location):" · No further redirect"}</div></div>`).join("")}
+        <div class="meta-cell" style="margin-top:8px"><b>Trace status</b><span>${d.complete?"Completed":"Partial / stopped"} Â· ${esc((d.chain||[]).length)} hop(s)</span></div>
+        ${(d.chain||[]).map((hop,i)=>`<div class="sig-row info"><b>Hop ${i+1} Â· HTTP ${esc(hop.status_code)}</b><div class="muted small" style="word-break:break-all">${esc(hop.url)}</div><div class="muted small">IP: ${esc(hop.ip)}${hop.location?" Â· Location: "+esc(hop.location):" Â· No further redirect"}</div></div>`).join("")}
         ${d.error?`<div class="notice">${esc(d.error)}</div>`:""}
         <div class="notice">${esc(d.note||"HEAD-only redirect trace; response body not downloaded.")}</div>`;
     }catch(e){msg.innerHTML=`<div class="notice error">${esc(e.message)}</div>`;}
@@ -181,7 +196,7 @@
     if(!file){msg.innerHTML='<div class="notice error">Please select a file first.</div>';return;}
     msg.innerHTML=""; out.innerHTML="";
     const btn=document.getElementById("fBtn");
-    btn.disabled=true; btn.textContent="Scanning file…";
+    btn.disabled=true; btn.textContent="Scanning fileâ€¦";
     try{
       const fd=new FormData();
       fd.append("file",file);
@@ -195,8 +210,8 @@
         </div>
         <div class="meta-kv">
           <div class="meta-cell"><b>Detected Type</b><span>${esc(d.detected_type)}</span></div>
-          <div class="meta-cell"><b>Size &amp; Entropy</b><span>${esc(d.size_bytes)} B · Entropy ${esc(d.entropy)}/8</span></div>
-          <div class="meta-cell"><b>Signature engine</b><span>${esc(d.clamav?.status||"unknown")} · ${esc(d.clamav?.verdict||"unknown")}</span></div>
+          <div class="meta-cell"><b>Size &amp; Entropy</b><span>${esc(d.size_bytes)} B Â· Entropy ${esc(d.entropy)}/8</span></div>
+          <div class="meta-cell"><b>Signature engine</b><span>${esc(d.clamav?.status||"unknown")} Â· ${esc(d.clamav?.verdict||"unknown")}</span></div>
           <div class="meta-cell"><b>Coverage</b><span>${esc(d.scan_coverage||"unknown")}</span></div>
           <div class="meta-cell" style="grid-column:1/-1"><b>SHA-256</b><span style="font-family:monospace;word-break:break-all">${esc(d.sha256)}</span></div>
         </div>
@@ -209,13 +224,32 @@
     finally{btn.disabled=false;btn.textContent="Scan File for Malware";}
   };
 
+  document.getElementById("srcBtn").onclick=async()=>{
+    const file=document.getElementById("srcZipInput").files[0], msg=document.getElementById("srcMsg"), out=document.getElementById("srcResult"), btn=document.getElementById("srcBtn"), download=document.getElementById("srcDownload");
+    if(!file){msg.innerHTML='<div class="notice error">Choose a ZIP archive first.</div>';return;}
+    if(file.size>25*1024*1024){msg.innerHTML='<div class="notice error">Maximum source ZIP size is 25 MB.</div>';return;}
+    msg.innerHTML="";out.innerHTML="";download.style.display="none";lastSourceReport=null;btn.disabled=true;btn.textContent="Scanning source archive...";
+    try{
+      const fd=new FormData();fd.append("file",file);fd.append("profile",document.getElementById("srcProfile").value);
+      const r=await fetch("/api/source-scan",{method:"POST",body:fd}),d=await r.json();if(!r.ok)throw new Error(d.detail||"Source scan failed");lastSourceReport=d;
+      const counts=(d.findings||[]).reduce((a,f)=>(a[f.severity]=(a[f.severity]||0)+1,a),{});
+      out.innerHTML=`<div class="meta-kv"><div class="meta-cell"><b>Coverage</b><span>${esc(d.coverage)} &middot; ${esc(d.profile)} profile</span></div><div class="meta-cell"><b>Files inspected</b><span>${esc(d.files_scanned)} of ${esc(d.source_files_found)} source files found</span></div><div class="meta-cell"><b>Skipped</b><span>${esc(d.files_skipped)} files &middot; ${esc(d.bytes_scanned)} bytes inspected</span></div><div class="meta-cell"><b>Findings</b><span>${esc(d.finding_count)} total &middot; Critical ${esc(counts.critical||0)} &middot; High ${esc(counts.high||0)} &middot; Medium ${esc(counts.medium||0)}</span></div></div>
+      ${(d.findings||[]).map(f=>`<div class="sig-row ${esc(f.severity)}"><span class="sev ${esc(f.severity)}">${esc(f.severity)}</span> <b>${esc(f.title)}</b><div class="muted small">${esc(f.evidence?.file||"")}${f.evidence?.line?` &middot; line ${esc(f.evidence.line)}`:""}${f.evidence?.snippet?`<br><code>${esc(f.evidence.snippet)}</code>`:""}</div><div class="muted small">${esc(f.recommendation)}</div></div>`).join("")}
+      ${d.findings_truncated?`<div class="notice">${esc(d.findings_truncated)} additional findings were omitted from this response.</div>`:""}
+      ${(d.dependency_manifests||[]).length?`<div class="notice"><b>Manifests/config files:</b> ${d.dependency_manifests.map(esc).join(", ")}</div>`:""}
+      ${(d.warnings||[]).map(x=>`<div class="notice error">${esc(x)}</div>`).join("")}${(d.limitations||[]).map(x=>`<div class="notice">${esc(x)}</div>`).join("")}<div class="notice">${esc(d.privacy_note||"")}</div>`;download.style.display="block";
+    }catch(e){msg.innerHTML=`<div class="notice error">${esc(e.message)}</div>`;}finally{btn.disabled=false;btn.textContent="Scan Source ZIP";}
+  };
+
+  document.getElementById("srcDownload").onclick=()=>{if(lastSourceReport)downloadReport(sourceReportFilename(lastSourceReport.target),JSON.stringify(lastSourceReport,null,2),"application/json;charset=utf-8");};
+
   document.getElementById("eBtn").onclick=async()=>{
     const domain=document.getElementById("eInput").value.trim();
     const msg=document.getElementById("eMsg"), out=document.getElementById("eResult");
     if(!domain){msg.innerHTML='<div class="notice error">Please enter a domain.</div>';return;}
     msg.innerHTML=""; out.innerHTML="";
     const btn=document.getElementById("eBtn");
-    btn.disabled=true; btn.textContent="Checking DNS…";
+    btn.disabled=true; btn.textContent="Checking DNSâ€¦";
     try{
       const r=await fetch("/api/tools/email-security",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({domain})});
       const d=await r.json();
@@ -241,12 +275,12 @@
     if(!host){msg.innerHTML='<div class="notice error">Enter a public hostname or IP address.</div>';return;}
     msg.innerHTML="";out.innerHTML="";
     const btn=document.getElementById(buttonId), old=btn.textContent;
-    btn.disabled=true;btn.textContent="Checking…";
+    btn.disabled=true;btn.textContent="Checkingâ€¦";
     try{
       const r=await fetch("/api/tools/"+endpoint,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({host})});
       const d=await r.json();if(!r.ok)throw new Error(d.detail||"Diagnostic failed");
       if(endpoint==="ip-info"){
-        out.innerHTML=`<div class="meta-kv">${(d.addresses||[]).map(a=>`<div class="meta-cell"><b>${esc(a.ip)} · IPv${esc(a.version)}</b><span>Global: ${esc(a.is_global)} · Reverse DNS: ${esc(a.reverse_dns||"Not published")}</span></div>`).join("")}</div><div class="notice">${esc(d.note)}</div>`;
+        out.innerHTML=`<div class="meta-kv">${(d.addresses||[]).map(a=>`<div class="meta-cell"><b>${esc(a.ip)} Â· IPv${esc(a.version)}</b><span>Global: ${esc(a.is_global)} Â· Reverse DNS: ${esc(a.reverse_dns||"Not published")}</span></div>`).join("")}</div><div class="notice">${esc(d.note)}</div>`;
       }else if(endpoint==="certificate-check"){
         const label={valid:"Trusted certificate",expiring_soon:"Certificate expiring soon",expired:"Certificate expired",untrusted:"Certificate not trusted"}[d.verdict]||d.verdict;
         out.innerHTML=`<span class="verdict-pill ${d.verdict==="valid"?"clean":d.verdict==="expiring_soon"?"suspicious":"malicious"}">${esc(label)}</span>
@@ -259,7 +293,7 @@
       }else if(endpoint==="dns-check"){
         out.innerHTML=Object.entries(d.records||{}).map(([k,v])=>`<div class="meta-cell" style="margin-top:8px"><b>${esc(k)}</b><span style="font-family:monospace;word-break:break-all">${esc(Array.isArray(v)?(v.join(" | ")||"No records"):JSON.stringify(v))}</span></div>`).join("");
       }else{
-        out.innerHTML=`<span class="verdict-pill ${d.available?"clean":"malicious"}">${d.available?"UP / RESPONDING":"DOWN / NOT RESPONDING"}</span><div class="meta-kv">${(d.checks||[]).map(c=>`<div class="meta-cell"><b>${esc(c.scheme.toUpperCase())} · ${esc(c.port)}</b><span>${esc(c.status_code??c.error??"No response")} · ${esc(c.latency_ms??"—")} ms · TLS days: ${esc(c.tls_days_left??"—")} · Verified: ${esc(c.tls_verified??"N/A")} · Expires: ${esc(c.tls_expires_at??"—")}</span></div>`).join("")}</div><div class="notice">${esc(d.scope)}</div>`;
+        out.innerHTML=`<span class="verdict-pill ${d.available?"clean":"malicious"}">${d.available?"UP / RESPONDING":"DOWN / NOT RESPONDING"}</span><div class="meta-kv">${(d.checks||[]).map(c=>`<div class="meta-cell"><b>${esc(c.scheme.toUpperCase())} Â· ${esc(c.port)}</b><span>${esc(c.status_code??c.error??"No response")} Â· ${esc(c.latency_ms??"â€”")} ms Â· TLS days: ${esc(c.tls_days_left??"â€”")} Â· Verified: ${esc(c.tls_verified??"N/A")} Â· Expires: ${esc(c.tls_expires_at??"â€”")}</span></div>`).join("")}</div><div class="notice">${esc(d.scope)}</div>`;
       }
     }catch(e){msg.innerHTML=`<div class="notice error">${esc(e.message)}</div>`;}
     finally{btn.disabled=false;btn.textContent=old;}
@@ -280,7 +314,7 @@
     const bits=Math.round(pw.length*Math.log2(pool||1));
     const verdict=bits>=75?"clean":bits>=48?"suspicious":"malicious";
     const label=bits>=75?"Strong":bits>=48?"Moderate":"Weak";
-    out.innerHTML=`<span class="verdict-pill ${verdict}">${label} · ${bits} bits</span><div class="muted small" style="margin-top:8px">Length: <b>${pw.length}</b> chars · Charset size: <b>${pool}</b></div>`;
+    out.innerHTML=`<span class="verdict-pill ${verdict}">${label} Â· ${bits} bits</span><div class="muted small" style="margin-top:8px">Length: <b>${pw.length}</b> chars Â· Charset size: <b>${pool}</b></div>`;
   });
 
   document.getElementById("jwtBtn").onclick=()=>{
