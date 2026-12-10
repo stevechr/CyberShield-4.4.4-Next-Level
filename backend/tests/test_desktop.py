@@ -222,7 +222,7 @@ def test_branded_report_variants_and_current_desktop_version():
     assert "recommendation" not in scan_only.lower()
     assert "Configure a restrictive policy" in full
     assert "Configure a restrictive policy" not in no_recommendation
-    assert desk.APP_VERSION == "4.4.8"
+    assert desk.APP_VERSION == "4.4.9"
     assert b"CRITICAL" in desk.render_pdf_report(report, "scan_only")
 
 

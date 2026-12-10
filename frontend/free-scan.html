@@ -328,10 +328,21 @@
         <input id="hostInput" type="text" placeholder="https://example.com" autocomplete="off" spellcheck="false">
         <button class="btn primary" id="scanBtn">Run Scan</button>
       </div>
+      <details style="margin-top:14px;border:1px solid var(--line);border-radius:10px;padding:12px">
+        <summary style="cursor:pointer;font-weight:700">Optional sign-in check for a protected page</summary>
+        <p class="muted small">For a standard HTTPS login form on the same hostname. The credentials are sent to this scan service over HTTPS, used briefly to submit one login form and check one page, then discarded. They are never saved or added to the report. JavaScript-only sign-in, single sign-on, and CAPTCHA flows are not supported.</p>
+        <label style="display:flex;align-items:center;gap:8px"><input id="authScanEnabled" type="checkbox"> Use temporary login credentials for this scan</label>
+        <div id="authScanFields" style="display:none;margin-top:12px">
+          <label for="authLoginUrl">HTTPS login page on the scanned host</label><input id="authLoginUrl" placeholder="https://example.com/login" autocomplete="off">
+          <div class="host-row" style="margin-top:8px"><div><label for="authUsername">Username</label><input id="authUsername" autocomplete="off"></div><div><label for="authPassword">Password</label><input id="authPassword" type="password" autocomplete="off"></div></div>
+          <div class="host-row" style="margin-top:8px"><div><label for="authUsernameField">Username field name (optional)</label><input id="authUsernameField" placeholder="Auto-detect" autocomplete="off"></div><div><label for="authPasswordField">Password field name (optional)</label><input id="authPasswordField" placeholder="Auto-detect" autocomplete="off"></div></div>
+          <label for="authProtectedPath" style="margin-top:8px">Protected page path to inspect</label><input id="authProtectedPath" value="/" placeholder="/account" autocomplete="off">
+          <label for="authSuccessText" style="margin-top:8px">Text visible after successful sign-in (optional)</label><input id="authSuccessText" placeholder="Account overview" autocomplete="off">
+        </div>
+      </details>
       <label class="consent-row">
         <input type="checkbox" id="consentCb">
-        <span>I confirm I am authorised to run a security assessment against this hostname. This tool performs passive
-          HTTP/TLS checks only — no exploitation, no intrusive probing.</span>
+        <span>I confirm I am authorised to assess this hostname and any protected page I select. Checks are bounded and do not exploit the site.</span>
       </label>
       <div id="scanMsg" style="margin-top:12px"></div>
 
@@ -366,6 +377,7 @@
 
       <div class="checks-grid" id="metaGrid" style="margin-bottom:12px"></div>
       <div class="checks-grid" id="checksGrid"></div>
+      <div id="authScanResult" class="box" style="display:none;margin-top:14px"></div>
 
       <div id="findingsSection">
         <h3 style="margin:0 0 14px">Findings</h3>
@@ -473,6 +485,17 @@
         link.remove();
         window.setTimeout(() => URL.revokeObjectURL(url), 60000);
       }
+      document.getElementById("authScanEnabled").addEventListener("change", e => {
+        document.getElementById("authScanFields").style.display = e.target.checked ? "block" : "none";
+      });
+      function collectAuthScan() {
+        if (!document.getElementById("authScanEnabled").checked) return null;
+        const value = id => document.getElementById(id).value.trim();
+        const login = { login_url:value("authLoginUrl"), username:value("authUsername"), password:document.getElementById("authPassword").value,
+          protected_path:value("authProtectedPath") || "/", username_field:value("authUsernameField"), password_field:value("authPasswordField"), success_text:value("authSuccessText") };
+        if (!login.login_url || !login.username || !login.password) throw new Error("Enter the HTTPS login URL, username, and password, or turn off the sign-in check.");
+        return login;
+      }
 
       // --- Status ---
       async function loadQuota() {
@@ -570,6 +593,13 @@
       <div class="check-info"><b>${esc(checkLabel(c.type))}</b><span>${esc(tlsDetail(c.evidence))}</span></div>
     </div>`).join("");
 
+        const auth = res.authenticated_page;
+        const authBox = document.getElementById("authScanResult");
+        if (auth) {
+          authBox.style.display = "block";
+          authBox.innerHTML = `<b>Protected-page check</b><div class="muted small" style="margin-top:6px">Status: ${esc(auth.status)} · HTTP ${esc(auth.protected_status_code ?? auth.login_status_code ?? "unavailable")} · Path: ${esc(auth.protected_path || "")}</div>${auth.success_text_matched?'<div class="notice">The configured success text was found on the protected page.</div>':''}${(auth.limitations||[]).map(x=>`<div class="notice">${esc(x)}</div>`).join("")}`;
+        } else { authBox.style.display = "none"; authBox.innerHTML = ""; }
+
         // Findings (ordered: critical, high, medium, low, info)
         const sevOrder = ["critical", "high", "medium", "low", "info"];
         const fl = document.getElementById("findingsList");
@@ -622,6 +652,8 @@
         if (!document.getElementById("consentCb").checked) {
           msg(document.getElementById("scanMsg"), "Please tick the authorisation checkbox before scanning.", true); return;
         }
+        let login;
+        try { login = collectAuthScan(); } catch (e) { msg(document.getElementById("scanMsg"), e.message, true); return; }
         document.getElementById("scanMsg").innerHTML = "";
         document.getElementById("progressHost").textContent = host;
         document.getElementById("progressWrap").style.display = "block";
@@ -632,7 +664,9 @@
         let si = 0;
         const stepTimer = setInterval(() => { document.getElementById("progressText").textContent = steps[Math.min(si++, steps.length - 1)]; }, 3500);
         try {
-          const r = await apiFetch("/free-scan", { method: "POST", body: JSON.stringify({ hostname: host, confirmed_authorised: true }) });
+          const payload = { hostname: host, confirmed_authorised: true };
+          if (login) payload.login = login;
+          const r = await apiFetch("/free-scan", { method: "POST", body: JSON.stringify(payload) });
           clearInterval(stepTimer);
           document.getElementById("progressWrap").style.display = "none";
           renderResults(r);
@@ -641,6 +675,7 @@
           document.getElementById("progressWrap").style.display = "none";
           msg(document.getElementById("scanMsg"), e.message, true);
         } finally {
+          document.getElementById("authPassword").value = "";
           document.getElementById("scanBtn").disabled = false;
           document.getElementById("scanBtn").textContent = "Run Scan";
         }

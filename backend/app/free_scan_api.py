@@ -11,9 +11,10 @@ requests to the target, so they have a stricter per-IP limit and a global concur
 """
 from threading import BoundedSemaphore
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, SecretStr
 from app.config import settings
 from app.ratelimit import client_ip, enforce, enforce_rate_limit
+from app.authenticated_scan import run_authenticated_page_check
 from app.scanner import UnsafeTarget, extract_hostname_from_target, run_safe_assessment
 from app.va_deep import run_deep_va
 
@@ -31,10 +32,21 @@ SCOPES = {
 _HEAVY_SLOTS = BoundedSemaphore(4)  # at most 4 deep/full scans running at once per process
 
 
+class LoginScanIn(BaseModel):
+    login_url: str = Field(min_length=1, max_length=2000)
+    username: str = Field(min_length=1, max_length=256)
+    password: SecretStr
+    protected_path: str = Field(default="/", max_length=2000)
+    username_field: str = Field(default="", max_length=200)
+    password_field: str = Field(default="", max_length=200)
+    success_text: str = Field(default="", max_length=120)
+
+
 class FreeScanIn(BaseModel):
     hostname: str = Field(min_length=4, max_length=500)
     scope: str = Field(default="baseline", pattern="^(baseline|deep|full)$")
     confirmed_authorised: bool = Field(default=False)
+    login: LoginScanIn | None = None
 
 
 def _sort_findings(result: dict) -> dict:
@@ -65,6 +77,11 @@ def run_free_scan(payload: FreeScanIn, request: Request):
 
     ip = client_ip(request)
     enforce_rate_limit(ip)
+    if payload.login:
+        enforce(f"authenticated:{ip}", 3, 60,
+                "Login-aware scans are limited to three per minute to protect the target and its credentials.")
+        if len(payload.login.password.get_secret_value()) > 1024:
+            raise HTTPException(422, "Password must be at most 1,024 characters.")
     tier = SCOPES[payload.scope]["deep_tier"]
     if tier:
         enforce(f"heavy:{ip}", settings.heavy_scan_per_hour, 3600,
@@ -75,9 +92,24 @@ def run_free_scan(payload: FreeScanIn, request: Request):
         result = run_safe_assessment(host)
         if tier:
             result = run_deep_va(host, tier, result)
+        if payload.login:
+            auth_result = run_authenticated_page_check(
+                host, result.get("primary_ip", ""), payload.login.login_url,
+                payload.login.username, payload.login.password.get_secret_value(),
+                protected_path=payload.login.protected_path,
+                username_field=payload.login.username_field,
+                password_field=payload.login.password_field,
+                success_text=payload.login.success_text,
+            )
+            result["authenticated_page"] = auth_result
+            result.setdefault("findings", []).extend(auth_result.get("findings", []))
         result = _sort_findings(result)
     except UnsafeTarget as exc:
         raise HTTPException(422, str(exc))
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
+    except HTTPException:
+        raise
     except Exception as exc:
         raise HTTPException(502, f"Assessment failed ({type(exc).__name__}).")
     finally:

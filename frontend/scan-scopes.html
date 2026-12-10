@@ -53,8 +53,20 @@
     <div class="ps-form-row">
       <div><label>Target hostname or URL</label><input id="psHost" placeholder="https://example.com" style="font-family:ui-monospace,monospace"></div>
     </div>
+    <details style="margin-top:14px;border:1px solid var(--line);border-radius:10px;padding:12px">
+      <summary style="cursor:pointer;font-weight:700">Optional sign-in check for a protected page</summary>
+      <p class="muted small">For a standard HTTPS login form on the same hostname. Credentials are sent to this scan service over HTTPS, used briefly to submit one login form and check one page, then discarded. They are never saved or included in the report. JavaScript-only sign-in, single sign-on, and CAPTCHA flows are not supported.</p>
+      <label style="display:flex;align-items:center;gap:8px"><input id="psAuthEnabled" type="checkbox"> Use temporary login credentials</label>
+      <div id="psAuthFields" style="display:none;margin-top:12px">
+        <label for="psAuthLoginUrl">HTTPS login page on the scanned host</label><input id="psAuthLoginUrl" placeholder="https://example.com/login" autocomplete="off">
+        <div class="ps-form-row" style="margin-top:8px"><div><label for="psAuthUsername">Username</label><input id="psAuthUsername" autocomplete="off"></div><div><label for="psAuthPassword">Password</label><input id="psAuthPassword" type="password" autocomplete="off"></div></div>
+        <div class="ps-form-row" style="margin-top:8px"><div><label for="psAuthUsernameField">Username field name (optional)</label><input id="psAuthUsernameField" placeholder="Auto-detect" autocomplete="off"></div><div><label for="psAuthPasswordField">Password field name (optional)</label><input id="psAuthPasswordField" placeholder="Auto-detect" autocomplete="off"></div></div>
+        <label for="psAuthProtectedPath" style="margin-top:8px">Protected page path to inspect</label><input id="psAuthProtectedPath" value="/" placeholder="/account" autocomplete="off">
+        <label for="psAuthSuccessText" style="margin-top:8px">Text visible after successful sign-in (optional)</label><input id="psAuthSuccessText" placeholder="Account overview" autocomplete="off">
+      </div>
+    </details>
     <label style="display:flex;align-items:center;gap:8px;margin:14px 0;font-size:13px;color:var(--muted)">
-      <input type="checkbox" id="psConsent" style="width:16px;height:16px"> I confirm I am authorised to scan this target.
+      <input type="checkbox" id="psConsent" style="width:16px;height:16px"> I confirm I am authorised to assess this target and any protected page selected.
     </label>
     <button class="btn primary" id="psBtn" style="width:100%;padding:14px;font-size:15px">Run Scan</button>
     <div id="psMsg" style="margin-top:12px"></div>
@@ -71,6 +83,7 @@
     </div>
     <div class="checks-grid" id="psMetaGrid"></div>
     <div class="checks-grid" id="psChecksGrid"></div>
+    <div id="psAuthResult" class="box" style="display:none;margin-top:14px"></div>
     <div id="psExtra"></div>
     <h3 style="margin:18px 0 12px">Findings</h3>
     <div id="psFindings"></div>
@@ -92,6 +105,8 @@ const API="/api";
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 function downloadReport(filename,content,mime){const url=URL.createObjectURL(new Blob([content],{type:mime}));const a=document.createElement("a");a.href=url;a.download=filename;a.style.display="none";document.body.appendChild(a);a.click();a.remove();window.setTimeout(()=>URL.revokeObjectURL(url),60000);}
 function reportFilename(host){return ("cybersoft-shield-scan-"+String(host||"target")).replace(/[^a-z0-9.-]+/gi,"-").replace(/^-+|-+$/g,"").slice(0,120)||"cybersoft-shield-scan-target";}
+document.getElementById("psAuthEnabled").addEventListener("change",e=>{document.getElementById("psAuthFields").style.display=e.target.checked?"block":"none";});
+function collectAuthScan(){if(!document.getElementById("psAuthEnabled").checked)return null;const v=id=>document.getElementById(id).value.trim();const login={login_url:v("psAuthLoginUrl"),username:v("psAuthUsername"),password:document.getElementById("psAuthPassword").value,protected_path:v("psAuthProtectedPath")||"/",username_field:v("psAuthUsernameField"),password_field:v("psAuthPasswordField"),success_text:v("psAuthSuccessText")};if(!login.login_url||!login.username||!login.password)throw new Error("Enter the HTTPS login URL, username, and password, or turn off the sign-in check.");return login;}
 let plans=[], selectedSlug=new URLSearchParams(location.search).get("tier")||"standard-scan";
 
 function selectTier(slug){
@@ -132,18 +147,20 @@ document.getElementById("psBtn").onclick=async()=>{
   const msg=document.getElementById("psMsg");
   if(!host){msg.innerHTML='<div class="err">Enter a hostname or URL.</div>';return;}
   if(!consent){msg.innerHTML='<div class="err">Please confirm you are authorised to scan this target.</div>';return;}
+  let login;try{login=collectAuthScan();}catch(e){msg.innerHTML='<div class="err">'+esc(e.message)+'</div>';return;}
   const btn=document.getElementById("psBtn"); btn.disabled=true; btn.textContent="Scanning...";
   msg.innerHTML='<div class="notice">Running free scan. This may take a moment?</div>';
   try{
     const scope={"baseline-scan":"baseline","deep-scan":"deep","full-scan":"full"}[selectedSlug]||"baseline";
-    const r=await fetch(API+"/free-scan",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({hostname:host,scope,confirmed_authorised:true})});
+    const payload={hostname:host,scope,confirmed_authorised:true};if(login)payload.login=login;
+    const r=await fetch(API+"/free-scan",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
     const body=await r.json().catch(()=>({}));
     if(!r.ok) throw new Error(body.detail||"Scan failed ("+r.status+").");
     const scanResult=body.result||{}, apiMeta={...body}; delete apiMeta.result; const data={...scanResult,...apiMeta,hostname:body.hostname||scanResult.hostname||host,tier:selectedSlug,scan_scope:scope};
     renderResults(data, host);
     msg.innerHTML='<div class="notice">Scan complete. Free scope: '+esc(selectedSlug)+'.</div>';
   }catch(e){ msg.innerHTML='<div class="err">'+esc(e.message)+'</div>'; }
-  finally{ btn.disabled=false; const p=plans.find(x=>x.slug===selectedSlug); btn.textContent=p?('Run '+p.name+' Scan'):'Run Scan'; }
+  finally{ document.getElementById("psAuthPassword").value="";btn.disabled=false; const p=plans.find(x=>x.slug===selectedSlug); btn.textContent=p?('Run '+p.name+' Scan'):'Run Scan'; }
 };
 
 function sevClass(s){ s=(s||'info').toLowerCase(); return ['critical','high','medium','low','info'].includes(s)?s:'info'; }
@@ -157,6 +174,7 @@ function renderResults(data, host){
   document.getElementById("psChecksGrid").innerHTML=checks.length?checks.map(c=>`<div class="check-cell"><div style="width:8px;height:8px;border-radius:50%;background:${['pass','passed'].includes((c.status||'').toLowerCase())||c.ok?'#10b981':'#f59e0b'};margin-top:6px;flex-shrink:0"></div><div><b>${esc(c.name||c.check||(c.type?String(c.type).replace(/_/g,' '):'Check'))}</b><div class="muted small">${esc(c.detail||c.value||c.message||JSON.stringify(c.evidence||c).slice(0,140))}</div></div></div>`).join(''):'<div class="check-cell"><div><b>Scan completed</b><div class="muted small">No structured checks returned by this endpoint. Try the Free Scan page for the baseline check.</div></div></div>';
   const findings=data.findings||data.issues||[];
   document.getElementById("psFindings").innerHTML=findings.length?findings.map(f=>`<div class="finding-row ${sevClass(f.severity)}"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><b>${esc(f.title||f.name||'Finding')}</b><span class="muted small" style="text-transform:uppercase;font-weight:700">${esc(f.severity||'info')}</span></div><div class="muted small" style="margin-top:6px">${esc(f.description||f.detail||'')}</div>${f.evidence?`<details class="muted small"><summary>Evidence</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(JSON.stringify(f.evidence,null,2))}</pre></details>`:''}${f.recommendation?'<div class="small" style="margin-top:6px"><b>Fix:</b> '+esc(f.recommendation)+'</div>':''}</div>`).join(''):'<div class="notice">No findings returned for this scope. For the baseline web check, use <a href="/free-scan.html">Free Scan</a>.</div>';
+  const auth=data.authenticated_page,authBox=document.getElementById("psAuthResult");if(auth){authBox.style.display="block";authBox.innerHTML=`<b>Protected-page check</b><div class="muted small" style="margin-top:6px">Status: ${esc(auth.status)} · HTTP ${esc(auth.protected_status_code??auth.login_status_code??"unavailable")} · Path: ${esc(auth.protected_path||"")}</div>${auth.success_text_matched?'<div class="notice">Configured success text was found.</div>':''}${(auth.limitations||[]).map(x=>`<div class="notice">${esc(x)}</div>`).join('')}`;}else{authBox.style.display="none";authBox.innerHTML="";}
   document.getElementById("psExtra").innerHTML='';
   document.getElementById("psDownloadJson").onclick=()=>downloadReport(reportFilename(data.hostname)+".json",JSON.stringify(data,null,2),"application/json;charset=utf-8");
   card.scrollIntoView({behavior:'smooth',block:'start'});

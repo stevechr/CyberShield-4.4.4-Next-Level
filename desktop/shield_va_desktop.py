@@ -46,7 +46,7 @@ def apply_app_icon(root: tk.Tk) -> None:
     except Exception:
         pass
 
-APP_VERSION = "4.4.8"
+APP_VERSION = "4.4.9"
 DEFAULT_SERVER_URL = os.environ.get("CS_SHIELD_URL", "http://127.0.0.1:3000")  # used only for "Check for Updates"
 CONFIG_DIR = pathlib.Path.home() / ".cybersoft-shield"
 SCHEDULES_FILE = CONFIG_DIR / "schedules.json"
