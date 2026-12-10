@@ -58,6 +58,12 @@ class ShieldGuardApp:
         style.configure("TButton", padding=8)
         style.configure("TLabel", background="#111c2e", foreground="#e7eefb")
         style.configure("TEntry", fieldbackground="#17243a", foreground="#e7eefb")
+        self._build_menu()
+        # App title bar
+        titlebar = tk.Frame(self.root, bg="#0a1422", padx=14, pady=8)
+        titlebar.pack(fill="x")
+        tk.Label(titlebar, text="Cybersoft Shield  |  Webroot Guard", bg="#0a1422", fg="#e7eefb", font=("Segoe UI", 10, "bold")).pack(side="left")
+        tk.Label(titlebar, text=f"v{APP_VERSION}  ?  offline", bg="#0a1422", fg="#69d6b0", font=("Segoe UI", 9)).pack(side="right")
         header = tk.Frame(self.root, bg="#101c30", padx=22, pady=18)
         header.pack(fill="x")
         tk.Label(header, text="CYBERSOFT SHIELD", bg="#101c30", fg="#f5f8ff", font=("Segoe UI", 18, "bold")).pack(anchor="w")
@@ -98,6 +104,48 @@ class ShieldGuardApp:
         tk.Label(footer, text="No file changes · No outbound connections · Human review required", bg="#0b1220", fg="#8394ab", font=("Segoe UI", 8)).pack(side="right")
         self._log("Webroot Guard ready. Select a directory to begin.")
         self.root.protocol("WM_DELETE_WINDOW", self._close)
+
+    def _build_menu(self):
+        menubar = tk.Menu(self.root)
+        filem = tk.Menu(menubar, tearoff=0)
+        filem.add_command(label="Choose webroot...", command=self._choose_root)
+        filem.add_command(label="Choose baseline...", command=self._choose_baseline)
+        filem.add_separator()
+        filem.add_command(label="Save log...", command=self._save_log)
+        filem.add_separator()
+        filem.add_command(label="Exit", command=self._close)
+        menubar.add_cascade(label="File", menu=filem)
+        viewm = tk.Menu(menubar, tearoff=0)
+        viewm.add_command(label="Clear log", command=self._clear_log)
+        viewm.add_command(label="Copy log", command=self._copy_log)
+        menubar.add_cascade(label="View", menu=viewm)
+        scanm = tk.Menu(menubar, tearoff=0)
+        scanm.add_command(label="Run security scan", command=self.run_scan)
+        scanm.add_command(label="Create trusted baseline", command=self.make_baseline)
+        scanm.add_command(label="Compare with baseline", command=self.compare)
+        menubar.add_cascade(label="Scan", menu=scanm)
+        helpm = tk.Menu(menubar, tearoff=0)
+        helpm.add_command(label="About", command=self._about)
+        menubar.add_cascade(label="Help", menu=helpm)
+        self.root.config(menu=menubar)
+
+    def _save_log(self):
+        path = filedialog.asksaveasfilename(title="Save log", defaultextension=".txt", filetypes=[("Text","*.txt")])
+        if path:
+            Path(path).write_text(self.output.get("1.0","end"), encoding="utf-8")
+            self._log(f"Log saved: {path}")
+
+    def _clear_log(self):
+        self.output.delete("1.0","end")
+        self._log("Log cleared.")
+
+    def _copy_log(self):
+        txt = self.output.get("1.0","end")
+        self.root.clipboard_clear(); self.root.clipboard_append(txt)
+        self.status.set("Log copied to clipboard")
+
+    def _about(self):
+        messagebox.showinfo("About", f"Cybersoft Shield Webroot Guard v{APP_VERSION}\n\nLocal-only webroot integrity and suspicious-file scan.\nNo files are changed. No data leaves this computer.")
 
     def _path_row(self, parent, label, variable, command):
         frame = tk.Frame(parent, bg="#0b1220")

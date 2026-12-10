@@ -255,11 +255,13 @@ def run_safe_assessment(hostname):
                 {"days_remaining":days},"Renew the certificate and configure expiry monitoring.")
         for header,title,sev,rec in [
             ("strict-transport-security","HTTP Strict Transport Security missing","medium","After confirming HTTPS is deployed correctly, configure an appropriate HSTS policy."),
-            ("content-security-policy","Content Security Policy missing","low","Define a restrictive Content-Security-Policy appropriate for the application."),
+            ("content-security-policy","Content Security Policy missing","medium","Define a restrictive Content-Security-Policy appropriate for the application."),
             ("x-frame-options","X-Frame-Options missing","low","Set X-Frame-Options: DENY or SAMEORIGIN (or CSP frame-ancestors) to prevent clickjacking."),
             ("x-content-type-options","X-Content-Type-Options missing","low","Set X-Content-Type-Options: nosniff."),
             ("permissions-policy","Permissions-Policy missing","info","Define a Permissions-Policy header to restrict browser features like camera and geolocation."),
-            ("referrer-policy","Referrer-Policy missing","info","Set a Referrer-Policy suitable for the site's privacy requirements.")]:
+            ("referrer-policy","Referrer-Policy missing","info","Set a Referrer-Policy suitable for the site's privacy requirements."),
+            ("cross-origin-opener-policy","Cross-Origin-Opener-Policy missing","info","Set Cross-Origin-Opener-Policy to isolate browsing context where appropriate."),
+            ("cross-origin-resource-policy","Cross-Origin-Resource-Policy missing","info","Set Cross-Origin-Resource-Policy to control cross-origin resource loading.")]:
             if header not in headers:
                 add(title,sev,f"HTTPS response did not include {header}.",{"observed_headers":sorted(headers)} ,rec)
     if http and https and http.get("status_code") in (200,301,302,307,308):
@@ -269,6 +271,9 @@ def run_safe_assessment(hostname):
                 "HTTP response did not demonstrate a redirect to HTTPS.",
                 {"http_status":http.get("status_code"),"location":loc},
                 "Redirect HTTP requests to HTTPS and ensure cookies are Secure.")
+    elif http and not https and http.get("status_code") in (200,301,302,307,308):
+        add("No HTTPS service detected","high","The target responded on HTTP but HTTPS could not be validated.",
+            {"http_status":http.get("status_code")},"Enable HTTPS with a valid certificate and redirect HTTP to HTTPS.")
     hdrs=(https or http or {}).get("headers",{})
     body=""
     if https or http:
