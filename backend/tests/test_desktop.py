@@ -27,6 +27,13 @@ def test_zip_audit_and_reports(tmp_path):
     assert "Vulnerability Assessment Report" in desk.render_html_report(rep)
     pdf = desk.render_pdf_report(rep)
     assert pdf.startswith(b"%PDF-1.4") and b"%%EOF" in pdf[-32:]
+    for fmt, suffix in (("PDF", ".pdf"), ("HTML", ".html"), ("CSV", ".csv"), ("JSON", ".json")):
+        saved = desk.save_report_file(rep, fmt, tmp_path / "new" / f"source-report{suffix}")
+        assert saved.is_file() and saved.stat().st_size > 0
+        if fmt == "PDF":
+            assert saved.read_bytes().startswith(b"%PDF-1.4")
+        else:
+            assert "app.py" in saved.read_text(encoding="utf-8-sig")
 
 
 @pytest.fixture()
@@ -215,7 +222,7 @@ def test_branded_report_variants_and_current_desktop_version():
     assert "recommendation" not in scan_only.lower()
     assert "Configure a restrictive policy" in full
     assert "Configure a restrictive policy" not in no_recommendation
-    assert desk.APP_VERSION == "4.4.7"
+    assert desk.APP_VERSION == "4.4.8"
     assert b"CRITICAL" in desk.render_pdf_report(report, "scan_only")
 
 

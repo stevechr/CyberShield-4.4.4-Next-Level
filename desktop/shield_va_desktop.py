@@ -46,7 +46,7 @@ def apply_app_icon(root: tk.Tk) -> None:
     except Exception:
         pass
 
-APP_VERSION = "4.4.7"
+APP_VERSION = "4.4.8"
 DEFAULT_SERVER_URL = os.environ.get("CS_SHIELD_URL", "http://127.0.0.1:3000")  # used only for "Check for Updates"
 CONFIG_DIR = pathlib.Path.home() / ".cybersoft-shield"
 SCHEDULES_FILE = CONFIG_DIR / "schedules.json"
@@ -653,6 +653,27 @@ def render_csv_report(report: dict, variant: str = "with_recommendations") -> st
             row.append(json.dumps(f.get("evidence", {})))
         writer.writerow(row)
     return buf.getvalue()
+
+
+def save_report_file(report: dict, fmt: str, output_path: str | pathlib.Path,
+                    variant: str = "with_recommendations") -> pathlib.Path:
+    """Write one complete report and confirm the selected file exists afterward."""
+    kind = (fmt or "").upper()
+    path = pathlib.Path(output_path).expanduser()
+    if kind not in {"PDF", "HTML", "CSV", "JSON"}:
+        raise ValueError("Choose PDF, HTML, CSV, or JSON for the report format.")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if kind == "PDF":
+        path.write_bytes(render_pdf_report(report, variant))
+    elif kind == "HTML":
+        path.write_text(render_html_report(report, variant), encoding="utf-8")
+    elif kind == "CSV":
+        path.write_text(render_csv_report(report, variant), encoding="utf-8-sig", newline="")
+    else:
+        path.write_text(json.dumps(report_variant(report, variant), indent=2, ensure_ascii=False), encoding="utf-8")
+    if not path.is_file() or path.stat().st_size == 0:
+        raise OSError(f"The report file was not created: {path}")
+    return path
 
 
 def scan_zip_or_folder(target_path: str, profile: str = "deep") -> dict:
@@ -1281,21 +1302,15 @@ def launch_gui() -> None:
         fp = filedialog.asksaveasfilename(
             title=f"Export {fmt} VAPT report",
             initialfile=f"CyberSoftShield_{safe_target}_{variant}{extension}",
+            initialdir=str(pathlib.Path.home()),
             defaultextension=extension,
             filetypes=filetypes,
         )
         if not fp:
             return
         try:
-            if fmt == "PDF":
-                pathlib.Path(fp).write_bytes(render_pdf_report(last_report, variant))
-            elif fmt == "HTML":
-                pathlib.Path(fp).write_text(render_html_report(last_report, variant), encoding="utf-8")
-            elif fmt == "CSV":
-                pathlib.Path(fp).write_text(render_csv_report(last_report, variant), encoding="utf-8")
-            else:
-                pathlib.Path(fp).write_text(json.dumps(report_variant(last_report, variant), indent=2), encoding="utf-8")
-            messagebox.showinfo("Export complete", f"{fmt} VAPT report saved successfully:\\n{fp}")
+            saved_path = save_report_file(last_report, fmt, fp, variant)
+            messagebox.showinfo("Export complete", f"{fmt} VAPT report saved successfully:\n{saved_path}")
         except Exception as exc:
             messagebox.showerror("Export failed", f"Could not export report: {type(exc).__name__}: {exc}")
 
