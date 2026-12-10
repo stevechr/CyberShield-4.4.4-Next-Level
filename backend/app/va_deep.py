@@ -191,9 +191,13 @@ def _audit_sensitive_paths(host: str, ip: str, port: int, findings: list) -> lis
         ("/.git/HEAD", "high", "Git repository metadata (/.git/HEAD) exposed", lambda s: "ref:" in s.lower()),
         ("/.git/config", "high", "Git configuration (/.git/config) exposed", lambda s: "[core]" in s.lower()),
         ("/phpinfo.php", "medium", "PHP diagnostics page (/phpinfo.php) exposed", lambda s: "php version" in s.lower()),
+        ("/server-status", "medium", "Server status page (/server-status) exposed", lambda s: "apache" in s.lower() or "scoreboard" in s.lower() or "uptime" in s.lower()),
+        ("/actuator/env", "high", "Spring actuator environment endpoint exposed", lambda s: "property" in s.lower() or "activeprofiles" in s.lower()),
         ("/actuator/health", "low", "Spring Boot Actuator endpoint (/actuator/health) exposed", lambda s: "status" in s.lower()),
         ("/swagger.json", "low", "OpenAPI/Swagger specification (/swagger.json) exposed", lambda s: "swagger" in s.lower() or "openapi" in s.lower()),
         ("/wp-json/wp/v2/users", "low", "WordPress user enumeration endpoint exposed", lambda s: "[" in s and "slug" in s.lower()),
+        ("/.DS_Store", "medium", "macOS .DS_Store file exposed", lambda s: len(s) > 0),
+        ("/backup.zip", "high", "Backup archive exposed (/backup.zip)", lambda s: len(s) > 0),
         ("/.well-known/security.txt", "info", None, lambda s: True),
         ("/robots.txt", "info", None, lambda s: True),
     ]
