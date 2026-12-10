@@ -52,6 +52,7 @@ DESKTOP_MAC_ZIP_PATH = DESKTOP_DIST_DIR / "CybersoftShieldVA-macos.zip"
 GUARD_WIN_EXE_PATH = DESKTOP_DIST_DIR / "CybersoftShieldGuard-windows.exe"
 GUARD_LINUX_BIN_PATH = DESKTOP_DIST_DIR / "CybersoftShieldGuard-linux"
 GUARD_MAC_ZIP_PATH = DESKTOP_DIST_DIR / "CybersoftShieldGuard-macos.zip"
+DESKTOP_SETUP_PATH = DESKTOP_DIST_DIR / "CybersoftShield-Setup.exe"
 
 
 def _sha256_file(path: pathlib.Path) -> str | None:
@@ -79,6 +80,7 @@ def desktop_version():
         "agent_sha256": agent_sha,
         "download_urls": {
             "windows": "/api/desktop/download/windows",
+            "windows_setup": "/api/desktop/setup",
             "macos": "/api/desktop/download/macos",
             "linux": "/api/desktop/download/linux",
             "script": "/api/desktop/download/script",
@@ -98,6 +100,18 @@ def download_webroot_agent():
     if not AGENT_SCRIPT_PATH.is_file():
         raise HTTPException(404, "Webroot agent package not found.")
     return FileResponse(AGENT_SCRIPT_PATH, media_type="text/x-python", filename="cybersoft_shield_agent.py")
+
+
+@router.get("/setup")
+def download_windows_setup():
+    """Download the current Windows setup wizard and its license agreement."""
+    if not DESKTOP_SETUP_PATH.is_file():
+        raise HTTPException(404, "Windows setup package is not available in this deployment.")
+    return FileResponse(
+        DESKTOP_SETUP_PATH,
+        media_type="application/vnd.microsoft.portable-executable",
+        filename="CybersoftShield-Setup.exe",
+    )
 
 
 @router.get("/guard/{platform_name}")

@@ -158,7 +158,7 @@ def test_url_checker_file_scanner_and_email_security(monkeypatch):
 
 def test_desktop_downloads_and_version():
     import hashlib
-    from app.desktop_api import DESKTOP_SCRIPT_PATH
+    from app.desktop_api import DESKTOP_SCRIPT_PATH, DESKTOP_SETUP_PATH, DESKTOP_WIN_EXE_PATH, GUARD_WIN_EXE_PATH
     with client() as c:
         v = c.get("/api/desktop/version").json()
         assert v["free"] is True
@@ -174,7 +174,14 @@ def test_desktop_downloads_and_version():
             d = c.get(f"/api/desktop/download/{plat}")
             assert d.status_code == 200 and ext in d.headers["content-disposition"]
             assert d.content.startswith(b"#!/usr/bin/env bash")
-        assert c.get("/api/desktop/download/windows").status_code == 200  # prebuilt .exe or zip fallback
+        windows = c.get("/api/desktop/download/windows")
+        assert windows.status_code == 200 and windows.content[:2] == b"MZ"
+        assert windows.headers["content-disposition"] == f'attachment; filename="CybersoftShieldVA-{v["version"]}.exe"'
+        assert hashlib.sha256(windows.content).hexdigest() == hashlib.sha256(DESKTOP_WIN_EXE_PATH.read_bytes()).hexdigest()
+        setup = c.get("/api/desktop/setup")
+        assert setup.status_code == 200 and setup.content[:2] == b"MZ"
+        assert setup.headers["content-disposition"] == 'attachment; filename="CybersoftShield-Setup.exe"'
+        assert hashlib.sha256(setup.content).hexdigest() == hashlib.sha256(DESKTOP_SETUP_PATH.read_bytes()).hexdigest()
         all_apps = c.get("/api/desktop/download/all")
         assert all_apps.status_code == 200
         with zipfile.ZipFile(io.BytesIO(all_apps.content)) as bundle:
@@ -182,7 +189,8 @@ def test_desktop_downloads_and_version():
             assert any("CyberSoftShieldVA-4.4.4-windows.zip" in name for name in names)
             assert any("VAPT-REPORT-4.4.4.md" in name for name in names)
         guard = c.get("/api/desktop/guard/windows")
-        assert guard.status_code == 200 and (b"shield_guard_desktop.py" in guard.content or guard.content.startswith(b"MZ"))
+        assert guard.status_code == 200 and guard.content[:2] == b"MZ"
+        assert hashlib.sha256(guard.content).hexdigest() == hashlib.sha256(GUARD_WIN_EXE_PATH.read_bytes()).hexdigest()
         assert c.get("/api/desktop/guard/nope").status_code == 404
         assert c.get("/api/desktop/download/nope").status_code == 404
 
