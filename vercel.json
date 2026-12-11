@@ -37,7 +37,7 @@
       }
     },
     {
-      "src": "^/(?:monitor|contact|service-level-agreement|portal|workspace|admin)(?:\\.html)?$",
+      "src": "^/(?:contact|service-level-agreement|portal|workspace|admin)(?:\\.html)?$",
       "status": 301,
       "headers": {
         "Location": "/"

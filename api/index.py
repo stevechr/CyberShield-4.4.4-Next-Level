@@ -9,13 +9,18 @@ if str(BACKEND_DIR) not in sys.path:
 
 if os.environ.get("VERCEL"):
     # Vercel sits behind one proxy and serves deployment-specific hostnames.
-    prod = os.environ.get("VERCEL_PROJECT_PRODUCTION_URL", "").strip()
-    vercel_url = os.environ.get("VERCEL_URL", "").strip()
-    hosts = ["localhost", "127.0.0.1", "*.vercel.app"]
+    prod = os.environ.get("VERCEL_PROJECT_PRODUCTION_URL", "").strip().lower()
+    vercel_url = os.environ.get("VERCEL_URL", "").strip().lower()
+    raw_hosts = [x.strip().lower() for x in os.environ.get("ALLOWED_HOSTS", "").split(",") if x.strip()]
+    safe_existing = [
+        h for h in raw_hosts
+        if h != "*" and ("*" not in h or h == "*.vercel.app")
+    ]
+    hosts = ["localhost", "127.0.0.1", "*.vercel.app", *safe_existing]
     for h in (prod, vercel_url):
         if h:
             hosts.append(h)
-    os.environ.setdefault("ALLOWED_HOSTS", ",".join(dict.fromkeys(hosts)))
+    os.environ["ALLOWED_HOSTS"] = ",".join(dict.fromkeys(hosts))
     os.environ.setdefault("APP_ENV", "production")
     os.environ.setdefault("TRUSTED_PROXY_COUNT", "1")
     if prod:
