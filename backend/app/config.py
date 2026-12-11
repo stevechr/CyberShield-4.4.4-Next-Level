@@ -30,6 +30,9 @@ class Settings(BaseSettings):
     smtp_user: str = ""
     smtp_password: str = ""
     smtp_starttls: bool = True
+    telegram_bot_token: str = Field(default="", validation_alias="TELEGRAM_BOT_TOKEN")
+    telegram_webhook_secret: str = Field(default="", validation_alias="TELEGRAM_WEBHOOK_SECRET")
+    monitoring_scheduler_token: str = Field(default="", validation_alias="MONITORING_SCHEDULER_TOKEN")
 
     model_config = SettingsConfigDict(env_file="../.env", extra="ignore", populate_by_name=True)
 

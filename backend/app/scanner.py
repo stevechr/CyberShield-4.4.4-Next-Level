@@ -47,8 +47,8 @@ def resolve_public(hostname: str) -> list[str]:
         raise UnsafeTarget("Target resolves to a non-public address and is blocked.")
     return addresses
 
-def _read_http(sock, host, method="HEAD"):
-    req = (f"{method} / HTTP/1.1\r\nHost: {host}\r\nUser-Agent: CybersoftShield-SafeAssessment/1.0\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n").encode("ascii")
+def _read_http(sock, host, method="HEAD", request_path="/"):
+    req = (f"{method} {request_path} HTTP/1.1\r\nHost: {host}\r\nUser-Agent: CybersoftShield-SafeAssessment/1.0\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n").encode("ascii")
     sock.sendall(req)
     data=b""
     while len(data)<settings.scan_max_response_bytes:
@@ -176,7 +176,7 @@ def detect_hosting(ip: str, headers: dict) -> dict:
                 return {"provider": provider, "ptr": ptr, "source": "reverse_dns"}
     return {"provider": ptr or "Unknown", "ptr": ptr, "source": "reverse_dns" if ptr else "none"}
 
-def _probe_impl(host, ip, port, verify_tls=True, method="HEAD"):
+def _probe_impl(host, ip, port, verify_tls=True, method="HEAD", request_path="/"):
     started=time.monotonic()
     raw=socket.create_connection((ip,port),timeout=settings.scan_connect_timeout)
     try:
@@ -185,7 +185,7 @@ def _probe_impl(host, ip, port, verify_tls=True, method="HEAD"):
             ctx=ssl.create_default_context() if verify_tls else ssl._create_unverified_context()
             with ctx.wrap_socket(raw,server_hostname=host) as tls:
                 cert=tls.getpeercert()
-                code,headers,body=_read_http(tls,host,method=method)
+                code,headers,body=_read_http(tls,host,method=method,request_path=request_path)
                 expiry=cert.get("notAfter")
                 exp_ts=ssl.cert_time_to_seconds(expiry) if expiry else None
                 days=int((exp_ts-datetime.now(timezone.utc).timestamp())/86400) if exp_ts is not None else None
@@ -199,18 +199,18 @@ def _probe_impl(host, ip, port, verify_tls=True, method="HEAD"):
                      "latency_ms":int((time.monotonic()-started)*1000)}
                 if method=="GET": res["body"]=body
                 return res
-        code,headers,body=_read_http(raw,host,method=method)
+        code,headers,body=_read_http(raw,host,method=method,request_path=request_path)
         res={"port":port,"status_code":code,"headers":headers,"tls":False,
              "latency_ms":int((time.monotonic()-started)*1000)}
         if method=="GET": res["body"]=body
         return res
     finally: raw.close()
 
-def _probe(host, ip, port, verify_tls=True):
-    return _probe_impl(host, ip, port, verify_tls=verify_tls, method="HEAD")
+def _probe(host, ip, port, verify_tls=True, request_path="/"):
+    return _probe_impl(host, ip, port, verify_tls=verify_tls, method="HEAD", request_path=request_path)
 
-def _probe_get(host, ip, port, verify_tls=False):
-    return _probe_impl(host, ip, port, verify_tls=verify_tls, method="GET")
+def _probe_get(host, ip, port, verify_tls=False, request_path="/"):
+    return _probe_impl(host, ip, port, verify_tls=verify_tls, method="GET", request_path=request_path)
 
 def run_safe_assessment(hostname):
     host=normalize_hostname(hostname)

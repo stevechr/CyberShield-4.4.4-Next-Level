@@ -1,0 +1,278 @@
+import json
+import re
+
+import app.user_monitoring as service
+
+
+def setup_db(tmp_path, monkeypatch):
+    monkeypatch.setattr(service, "_DB", str(tmp_path / "user-monitoring.sqlite3"))
+    monkeypatch.setattr(service, "_LOGIN_RATE", {})
+    service.init_db()
+
+
+def test_business_domain_email_magic_login_and_per_user_isolation(tmp_path, monkeypatch):
+    setup_db(tmp_path, monkeypatch)
+    sent = []
+    monkeypatch.setattr(service, "_send_email", lambda recipient, subject, body: sent.append((recipient, subject, body)) or True)
+
+    email = "person@business-domain.example"
+    result = service.request_magic_link(email.upper())
+    assert result["email_sent"] is True
+    assert sent[0][0] == email
+    match = re.search(r"magic=([A-Za-z0-9_-]+)", sent[0][2])
+    assert match, sent[0][2]
+
+    user, session_token = service.verify_magic_link(match.group(1))
+    assert user["email"] == email
+    assert service.user_from_session(session_token)["id"] == user["id"]
+    assert user["notification_channel"] == "telegram"
+    service.set_notification_channel(user["id"], "telegram")
+
+    monitor = service.create_monitor(
+        user_id=user["id"],
+        name="Company",
+        target="https://www.business-domain.example/site?x=1",
+        checks=sorted(service.CHECKS),
+        confirmed_authorised=True,
+    )
+    assert monitor["hostname"] == "www.business-domain.example"
+    assert monitor["check_path"] == "/site?x=1"
+    assert service.list_monitors(user["id"])[0]["id"] == monitor["id"]
+    assert service.list_monitors("someone-else") == []
+
+    with service._connect() as con:
+        con.execute(
+            "INSERT INTO user_monitoring_users(id,email,created_at,notification_channel) VALUES(?,?,?,?)",
+            ("other-user", "other@business-domain.example", service._now_iso(), "telegram"),
+        )
+    assert service.list_monitors("other-user") == []
+
+
+def test_api_accepts_business_domain_email_and_saves_per_user_monitor(tmp_path, monkeypatch):
+    setup_db(tmp_path, monkeypatch)
+    from fastapi.testclient import TestClient
+    from app.main import app
+
+    sent = []
+    monkeypatch.setattr(service, "_send_email", lambda recipient, subject, body: sent.append(body) or True)
+    client = TestClient(app)
+    response = client.post("/api/user-monitoring/auth/request-link", json={"email": "person@company.co.uk"})
+    assert response.status_code == 200, response.text
+    token = re.search(r"magic=([A-Za-z0-9_-]+)", sent[0]).group(1)
+
+    verified = client.post("/api/user-monitoring/auth/verify", json={"token": token})
+    assert verified.status_code == 200, verified.text
+    assert verified.json()["user"]["email"] == "person@company.co.uk"
+    assert service.SESSION_COOKIE in client.cookies
+
+    created = client.post("/api/user-monitoring/monitors", json={
+        "name": "Company",
+        "target": "https://company.co.uk",
+        "checks": ["up_down", "ssl_expiry", "content_changed"],
+        "confirmed_authorised": True,
+    })
+    assert created.status_code == 200, created.text
+    listed = client.get("/api/user-monitoring/monitors")
+    assert listed.status_code == 200
+    assert len(listed.json()["monitors"]) == 1
+
+
+def test_magic_link_is_one_time_and_expired_links_fail(tmp_path, monkeypatch):
+    setup_db(tmp_path, monkeypatch)
+    sent = []
+    monkeypatch.setattr(service, "_send_email", lambda recipient, subject, body: sent.append(body) or True)
+    service.request_magic_link("person@business-domain.example")
+    token = re.search(r"magic=([A-Za-z0-9_-]+)", sent[0]).group(1)
+    service.verify_magic_link(token)
+    try:
+        service.verify_magic_link(token)
+    except ValueError as exc:
+        assert "already used" in str(exc) or "invalid" in str(exc)
+    else:
+        raise AssertionError("Magic link can only be used once")
+
+    service.request_magic_link("expired@business-domain.example")
+    token2 = re.search(r"magic=([A-Za-z0-9_-]+)", sent[1]).group(1)
+    with service._connect() as con:
+        con.execute("UPDATE user_monitoring_magic_links SET expires_at=0 WHERE token_hash=?", (service._sha(token2),))
+    try:
+        service.verify_magic_link(token2)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("Expired magic link should fail")
+
+
+def test_ssl_three_month_and_staged_expiry_reminders_are_not_duplicated(tmp_path, monkeypatch):
+    setup_db(tmp_path, monkeypatch)
+    monkeypatch.setattr(service, "_notify", lambda *a, **k: None)
+    with service._connect() as con:
+        con.execute(
+            "INSERT INTO user_monitoring_users(id,email,created_at,notification_channel) VALUES(?,?,?,?)",
+            ("user", "person@business-domain.example", service._now_iso(), "telegram"),
+        )
+    monitor = service.create_monitor("user", "Site", "example.com", ["ssl_expiry"], confirmed_authorised=True)
+    raw = service.get_monitor(monitor["id"], "user")
+    expires_at = "2027-03-11 00:00 UTC"
+
+    assert 90 in service.SSL_REMINDER_DAYS
+    service._process_ssl_expiry(raw, 90, expires_at)
+    service._process_ssl_expiry(raw, 90, expires_at)
+    incidents = [x for x in service.list_incidents("user") if x["kind"] == "ssl_expiry"]
+    assert len(incidents) == 1
+    assert incidents[0]["evidence"]["stage"] == 90
+    assert incidents[0]["evidence"]["expires_at"] == expires_at
+
+    for days, stage in ((30, 30), (14, 14), (7, 7), (1, 1)):
+        service._process_ssl_expiry(raw, days, expires_at)
+        matching = [x for x in service.list_incidents("user", limit=250)
+                    if x["kind"] == "ssl_expiry" and x["evidence"].get("stage") == stage]
+        assert len(matching) == 1
+
+    service._process_ssl_expiry(raw, -1, expires_at)
+    expired = [x for x in service.list_incidents("user", limit=250) if x["kind"] == "ssl_expired"]
+    assert len(expired) == 1
+    assert expired[0]["severity"] == "critical"
+
+
+def test_page_content_change_is_detected_and_volatile_content_is_ignored(tmp_path, monkeypatch):
+    setup_db(tmp_path, monkeypatch)
+    monkeypatch.setattr(service, "_notify", lambda *a, **k: None)
+    monkeypatch.setattr(service, "resolve_public", lambda host: ["93.184.216.34"])
+    monkeypatch.setattr(service, "_probe_availability", lambda *a: (True, 200, 25))
+    with service._connect() as con:
+        con.execute(
+            "INSERT INTO user_monitoring_users(id,email,created_at,notification_channel) VALUES(?,?,?,?)",
+            ("user", "person@business-domain.example", service._now_iso(), "telegram"),
+        )
+    monitor = service.create_monitor("user", "Site", "example.com", ["content_changed"], confirmed_authorised=True)
+
+    page = "<html><head><script>let nonce=1;</script></head><body>Hello</body></html>"
+    monkeypatch.setattr(service, "_fetch_page_content", lambda *a: page)
+    service._check_monitor(monitor["id"])
+    assert not [x for x in service.list_incidents("user") if x["kind"] == "content_changed"]
+
+    page_changed = "<html><head><script>let nonce=2;</script></head><body>Hello</body></html>"
+    monkeypatch.setattr(service, "_fetch_page_content", lambda *a: page_changed)
+    service._check_monitor(monitor["id"])
+    assert not [x for x in service.list_incidents("user") if x["kind"] == "content_changed"], "script-only change is normalized"
+
+    page_changed = "<html><head><script>let nonce=3;</script></head><body>Hello world</body></html>"
+    monkeypatch.setattr(service, "_fetch_page_content", lambda *a: page_changed)
+    service._check_monitor(monitor["id"])
+    incidents = [x for x in service.list_incidents("user") if x["kind"] == "content_changed"]
+    assert len(incidents) == 1
+    assert incidents[0]["evidence"]["check_path"] == "/"
+
+
+def test_up_down_recovery_and_response_slow_checks(tmp_path, monkeypatch):
+    setup_db(tmp_path, monkeypatch)
+    monkeypatch.setattr(service, "_notify", lambda *a, **k: None)
+    monkeypatch.setattr(service, "resolve_public", lambda host: ["93.184.216.34"])
+    with service._connect() as con:
+        con.execute(
+            "INSERT INTO user_monitoring_users(id,email,created_at,notification_channel) VALUES(?,?,?,?)",
+            ("user", "person@business-domain.example", service._now_iso(), "telegram"),
+        )
+    monitor = service.create_monitor(
+        "user", "Site", "example.com", ["up_down", "response_slow"],
+        response_threshold_ms=500, confirmed_authorised=True,
+    )
+
+    monkeypatch.setattr(service, "_probe_availability", lambda *a: (True, 200, 100))
+    service._check_monitor(monitor["id"])
+    monkeypatch.setattr(service, "_probe_availability", lambda *a: (False, None, None))
+    service._check_monitor(monitor["id"])
+    kinds = {x["kind"] for x in service.list_incidents("user") if not x["resolved_at"]}
+    assert "availability" in kinds
+
+    monkeypatch.setattr(service, "_probe_availability", lambda *a: (True, 200, 1000))
+    service._check_monitor(monitor["id"])
+    incidents = service.list_incidents("user", limit=250)
+    assert any(x["kind"] == "response_slow" and not x["resolved_at"] for x in incidents)
+    availability = [x for x in incidents if x["kind"] == "availability"]
+    assert availability[0]["resolved_at"] or any(x["kind"] == "availability" and x["resolved_at"] for x in incidents)
+
+
+def test_scheduled_scan_reports_new_findings(tmp_path, monkeypatch):
+    setup_db(tmp_path, monkeypatch)
+    monkeypatch.setattr(service, "_notify", lambda *a, **k: None)
+    monkeypatch.setattr(service, "run_safe_assessment", lambda hostname: {
+        "findings": [
+            {"fingerprint": "f1", "title": "Missing security header", "severity": "high", "recommendation": "Add header."},
+            {"fingerprint": "f2", "title": "TLS issue", "severity": "medium", "recommendation": "Review TLS."},
+        ]
+    })
+    with service._connect() as con:
+        con.execute(
+            "INSERT INTO user_monitoring_users(id,email,created_at,notification_channel) VALUES(?,?,?,?)",
+            ("user", "person@business-domain.example", service._now_iso(), "telegram"),
+        )
+    monitor = service.create_monitor("user", "Site", "example.com", ["scheduled_scan"], confirmed_authorised=True)
+    service._run_scheduled_scan(monitor["id"])
+    service._run_scheduled_scan(monitor["id"])
+    incidents = [x for x in service.list_incidents("user") if x["kind"] == "scheduled_scan"]
+    assert len(incidents) == 1
+    assert incidents[0]["severity"] == "high"
+    assert incidents[0]["evidence"]["total_findings"] == 2
+    assert len(incidents[0]["evidence"]["findings"]) == 2
+
+
+def test_telegram_notification_and_webhook_chat_linking(tmp_path, monkeypatch):
+    setup_db(tmp_path, monkeypatch)
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "telegram_bot_token", "test-secret-token")
+    monkeypatch.setattr(settings, "telegram_webhook_secret", "webhook-secret")
+    calls = []
+
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"ok": True}
+
+    def fake_post(url, json, timeout):
+        calls.append((url, json, timeout))
+        return FakeResponse()
+
+    monkeypatch.setattr(service.httpx, "post", fake_post)
+    assert service.send_telegram("12345", "Website down") is True
+    assert calls[0][1]["chat_id"] == "12345"
+    assert calls[0][1]["text"] == "Website down"
+    assert service.verify_telegram_webhook_secret("webhook-secret") is True
+    assert service.verify_telegram_webhook_secret("wrong") is False
+
+    with service._connect() as con:
+        con.execute(
+            "INSERT INTO user_monitoring_users(id,email,created_at,notification_channel) VALUES(?,?,?,?)",
+            ("user", "person@business-domain.example", service._now_iso(), "telegram"),
+        )
+    link = service.create_telegram_link("user")
+    update = {"message": {"chat": {"id": 987654}, "text": f"/start {link['code']}"}}
+    assert service.handle_telegram_update(update) is True
+    with service._connect() as con:
+        row = con.execute("SELECT telegram_chat_id FROM user_monitoring_users WHERE id='user'").fetchone()
+    assert row["telegram_chat_id"] == "987654"
+
+
+def test_telegram_is_used_for_new_incidents(tmp_path, monkeypatch):
+    setup_db(tmp_path, monkeypatch)
+    with service._connect() as con:
+        con.execute(
+            "INSERT INTO user_monitoring_users(id,email,created_at,notification_channel) VALUES(?,?,?,?)",
+            ("user", "person@business-domain.example", service._now_iso(), "telegram"),
+        )
+        con.execute("UPDATE user_monitoring_users SET telegram_chat_id='12345' WHERE id='user'")
+    monitor = service.create_monitor("user", "Site", "example.com", ["up_down"], confirmed_authorised=True)
+    raw = service.get_monitor(monitor["id"], "user")
+    sent = []
+    monkeypatch.setattr(service, "send_telegram", lambda chat_id, text: sent.append((chat_id, text)) or True)
+
+    service._create_incident(raw, "availability", "high", "example.com is down.", {})
+    assert sent and sent[0][0] == "12345"
+    incident = service.list_incidents("user")[0]
+    assert incident["notification_status"] == "sent"
+    details = incident["notification_detail"]
+    assert details[0]["channel"] == "telegram" and details[0]["sent"] is True

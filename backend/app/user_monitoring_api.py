@@ -1,0 +1,249 @@
+"""Per-user monitoring API with verified email login and Telegram notifications."""
+from __future__ import annotations
+
+import hmac
+import os
+from typing import Any
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
+from pydantic import BaseModel, Field
+
+from app import user_monitoring as service
+from app.config import settings
+
+router = APIRouter(prefix="/api/user-monitoring", tags=["user-monitoring"])
+
+
+class EmailIn(BaseModel):
+    email: str = Field(min_length=3, max_length=320)
+
+
+class MagicVerifyIn(BaseModel):
+    token: str = Field(min_length=1, max_length=500)
+
+
+class PreferencesIn(BaseModel):
+    notification_channel: str = Field(pattern="^(telegram|email|both|off)$")
+
+
+class MonitorIn(BaseModel):
+    name: str = Field(default="", max_length=120)
+    target: str = Field(min_length=4, max_length=1000)
+    checks: list[str] = Field(min_length=1, max_length=20)
+    interval_minutes: int = Field(default=5, ge=1, le=1440)
+    scan_interval_hours: int = Field(default=168, ge=1, le=720)
+    response_threshold_ms: int = Field(default=3000, ge=100, le=60000)
+    confirmed_authorised: bool = False
+
+
+class TelegramWebhookIn(BaseModel):
+    update_id: int | None = None
+    message: dict[str, Any] | None = None
+    edited_message: dict[str, Any] | None = None
+
+
+def current_user(request: Request) -> dict:
+    user = service.user_from_session(request.cookies.get(service.SESSION_COOKIE, ""))
+    if not user:
+        raise HTTPException(401, "Login required.")
+    return user
+
+
+def _set_session_cookie(response: Response, token: str):
+    response.set_cookie(
+        service.SESSION_COOKIE,
+        token,
+        max_age=service.SESSION_DAYS * 86400,
+        httponly=True,
+        secure=settings.app_env == "production",
+        samesite="lax",
+        path="/",
+    )
+
+
+def _bad_value(exc: ValueError) -> HTTPException:
+    return HTTPException(400, str(exc))
+
+
+@router.get("/status")
+def status(user: dict | None = None):
+    return {
+        "available": True,
+        "scheduler": "disabled_on_vercel" if os.environ.get("VERCEL") else ("running" if service.enabled() else "disabled"),
+        "persistent_storage_required": bool(os.environ.get("VERCEL")),
+        "email_login_configured": service.email_configured(),
+        "telegram_configured": service.telegram_configured(),
+        "email_notifications_configured": service.email_configured(),
+        "checks": sorted(service.CHECKS),
+        "ssl_reminder_days": list(service.SSL_REMINDER_DAYS),
+        "max_monitors_per_user": service.MAX_MONITORS_PER_USER,
+    }
+
+
+@router.post("/auth/request-link")
+def request_link(payload: EmailIn):
+    try:
+        return service.request_magic_link(payload.email)
+    except ValueError as exc:
+        raise _bad_value(exc) from exc
+
+
+@router.post("/auth/verify")
+def verify_link(payload: MagicVerifyIn, response: Response):
+    try:
+        user, session_token = service.verify_magic_link(payload.token)
+    except ValueError as exc:
+        raise _bad_value(exc) from exc
+    _set_session_cookie(response, session_token)
+    return {"ok": True, "user": user}
+
+
+@router.get("/auth/me")
+def me(user: dict = Depends(current_user)):
+    return {"user": user}
+
+
+@router.post("/auth/logout")
+def logout(request: Request, response: Response):
+    service.destroy_session(request.cookies.get(service.SESSION_COOKIE, ""))
+    response.delete_cookie(service.SESSION_COOKIE, path="/")
+    return {"ok": True}
+
+
+@router.delete("/auth/me")
+def delete_account(request: Request, response: Response, user: dict = Depends(current_user)):
+    service.delete_account(user["id"])
+    response.delete_cookie(service.SESSION_COOKIE, path="/")
+    return {"ok": True}
+
+
+@router.put("/preferences")
+def preferences(payload: PreferencesIn, user: dict = Depends(current_user)):
+    try:
+        return {"user": service.set_notification_channel(user["id"], payload.notification_channel)}
+    except ValueError as exc:
+        raise _bad_value(exc) from exc
+
+
+@router.get("/monitors")
+def monitors(user: dict = Depends(current_user)):
+    return {"monitors": service.list_monitors(user["id"])}
+
+
+@router.post("/monitors")
+def add_monitor(payload: MonitorIn, user: dict = Depends(current_user)):
+    try:
+        monitor = service.create_monitor(
+            user_id=user["id"],
+            name=payload.name,
+            target=payload.target,
+            checks=payload.checks,
+            interval_minutes=payload.interval_minutes,
+            scan_interval_hours=payload.scan_interval_hours,
+            response_threshold_ms=payload.response_threshold_ms,
+            confirmed_authorised=payload.confirmed_authorised,
+        )
+    except ValueError as exc:
+        raise _bad_value(exc) from exc
+    return {"monitor": monitor}
+
+
+@router.post("/monitors/{monitor_id}/run")
+def run_monitor(monitor_id: str, user: dict = Depends(current_user)):
+    if not service.run_monitor_now(monitor_id, user["id"]):
+        raise HTTPException(404, "Monitor not found.")
+    return {"ok": True, "status": "check finished"}
+
+
+@router.post("/monitors/{monitor_id}/pause")
+def pause_monitor(monitor_id: str, user: dict = Depends(current_user)):
+    if not service.set_monitor_enabled(monitor_id, user["id"], False):
+        raise HTTPException(404, "Monitor not found.")
+    return {"id": monitor_id, "enabled": False}
+
+
+@router.post("/monitors/{monitor_id}/resume")
+def resume_monitor(monitor_id: str, user: dict = Depends(current_user)):
+    if not service.set_monitor_enabled(monitor_id, user["id"], True):
+        raise HTTPException(404, "Monitor not found.")
+    return {"id": monitor_id, "enabled": True}
+
+
+@router.delete("/monitors/{monitor_id}")
+def remove_monitor(monitor_id: str, user: dict = Depends(current_user)):
+    if not service.delete_monitor(monitor_id, user["id"]):
+        raise HTTPException(404, "Monitor not found.")
+    return {"ok": True}
+
+
+@router.get("/incidents")
+def incidents(user: dict = Depends(current_user), monitor_id: str | None = None, limit: int = 100):
+    return {"incidents": service.list_incidents(user["id"], monitor_id=monitor_id, limit=max(1, min(limit, 250)))}
+
+
+@router.get("/monitors/{monitor_id}/incidents")
+def monitor_incidents(monitor_id: str, user: dict = Depends(current_user)):
+    if not service.get_monitor(monitor_id, user["id"]):
+        raise HTTPException(404, "Monitor not found.")
+    return {"incidents": service.list_incidents(user["id"], monitor_id=monitor_id, limit=250)}
+
+
+@router.post("/incidents/{incident_id}/resolve")
+def resolve(incident_id: str, user: dict = Depends(current_user)):
+    if not service.resolve_incident(user["id"], incident_id):
+        raise HTTPException(404, "Open incident not found.")
+    return {"ok": True}
+
+
+@router.post("/telegram/link")
+def telegram_link(user: dict = Depends(current_user)):
+    return service.create_telegram_link(user["id"])
+
+
+@router.delete("/telegram/link")
+def telegram_disconnect(user: dict = Depends(current_user)):
+    service.disconnect_telegram(user["id"])
+    return {"ok": True}
+
+
+@router.post("/telegram/setup-webhook")
+def telegram_setup_webhook(user: dict = Depends(current_user)):
+    if not service.telegram_configured():
+        raise HTTPException(400, "TELEGRAM_BOT_TOKEN is not configured on the server.")
+    if not service.register_telegram_webhook():
+        raise HTTPException(502, "Telegram webhook could not be registered. Check bot token and HTTPS site address.")
+    return {"ok": True}
+
+
+@router.post("/telegram/test")
+def telegram_test(user: dict = Depends(current_user)):
+    # Reload the verified user's chat id without exposing it to the browser.
+    with service._connect() as con:
+        row = con.execute("SELECT telegram_chat_id FROM user_monitoring_users WHERE id=?", (user["id"],)).fetchone()
+    chat_id = row["telegram_chat_id"] if row else None
+    if not chat_id:
+        raise HTTPException(400, "Connect Telegram first.")
+    sent = service.send_telegram(chat_id, "Website monitoring test message. No website incident was created.")
+    return {"sent": sent}
+
+
+@router.post("/telegram/webhook")
+def telegram_webhook(
+    update: TelegramWebhookIn,
+    x_telegram_bot_api_secret_token: str = Header(default=""),
+):
+    if not service.verify_telegram_webhook_secret(x_telegram_bot_api_secret_token):
+        raise HTTPException(403, "Invalid webhook secret.")
+    return {"ok": True, "linked": service.handle_telegram_update(update.model_dump(exclude_none=True))}
+
+
+def scheduler_guard(x_cybershield_token: str = Header(default="")):
+    expected = settings.monitoring_scheduler_token.strip() or settings.automation_token.strip()
+    if not expected or not hmac.compare_digest(x_cybershield_token, expected):
+        raise HTTPException(403, "Scheduler token missing or invalid.")
+
+
+@router.post("/scheduler/run", dependencies=[Depends(scheduler_guard)])
+def scheduler_run():
+    service.run_due_once()
+    return {"ok": True}

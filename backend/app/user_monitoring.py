@@ -1,0 +1,1037 @@
+"""Per-user website monitoring with Telegram and optional email notifications."""
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import re
+import secrets
+import smtplib
+import sqlite3
+import ssl
+import threading
+import time
+import uuid
+from datetime import datetime, timedelta, timezone
+from email.message import EmailMessage
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlparse
+
+import httpx
+
+from app.config import settings
+from app.scanner import UnsafeTarget, normalize_hostname, resolve_public, run_safe_assessment, _probe, _probe_get
+
+SESSION_COOKIE = "monitor_session"
+SESSION_DAYS = 30
+MAGIC_MINUTES = 15
+TELEGRAM_LINK_MINUTES = 10
+MAX_MONITORS_PER_USER = 25
+CHECKS = {"up_down", "ssl_expiry", "content_changed", "dns_change", "scheduled_scan", "response_slow"}
+NOTIFICATION_CHANNELS = {"telegram", "email", "both", "off"}
+SSL_REMINDER_DAYS = (90, 30, 14, 7, 1)
+SLOW_RESPONSE_MS_DEFAULT = 3000
+EMAIL_RE = re.compile(r"^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$")
+
+_DB = settings.automation_db
+_LOCK = threading.RLock()
+_STOP = threading.Event()
+_THREAD: threading.Thread | None = None
+_LOGIN_RATE: dict[str, list[float]] = {}
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _sha(value: str) -> str:
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+def _connect():
+    path = Path(_DB)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    con = sqlite3.connect(str(path), timeout=15)
+    con.row_factory = sqlite3.Row
+    con.execute("PRAGMA journal_mode=WAL")
+    con.execute("PRAGMA busy_timeout=15000")
+    return con
+
+
+def init_db():
+    with _connect() as con:
+        con.executescript("""
+        CREATE TABLE IF NOT EXISTS user_monitoring_users (
+          id TEXT PRIMARY KEY,
+          email TEXT NOT NULL UNIQUE,
+          created_at TEXT NOT NULL,
+          verified_at TEXT,
+          notification_channel TEXT NOT NULL DEFAULT 'telegram',
+          telegram_chat_id TEXT,
+          telegram_link_code TEXT,
+          telegram_link_expires_at REAL,
+          telegram_verified_at TEXT
+        );
+        CREATE TABLE IF NOT EXISTS user_monitoring_magic_links (
+          id TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL,
+          token_hash TEXT NOT NULL UNIQUE,
+          created_at TEXT NOT NULL,
+          expires_at REAL NOT NULL,
+          used_at TEXT,
+          FOREIGN KEY(user_id) REFERENCES user_monitoring_users(id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_user_monitoring_magic_expiry
+          ON user_monitoring_magic_links(expires_at);
+        CREATE TABLE IF NOT EXISTS user_monitoring_sessions (
+          id TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL,
+          token_hash TEXT NOT NULL UNIQUE,
+          created_at TEXT NOT NULL,
+          expires_at REAL NOT NULL,
+          FOREIGN KEY(user_id) REFERENCES user_monitoring_users(id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_user_monitoring_session_expiry
+          ON user_monitoring_sessions(expires_at);
+        CREATE TABLE IF NOT EXISTS user_monitoring_monitors (
+          id TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL,
+          name TEXT NOT NULL,
+          hostname TEXT NOT NULL,
+          check_path TEXT NOT NULL DEFAULT '/',
+          checks_json TEXT NOT NULL DEFAULT '[]',
+          interval_minutes INTEGER NOT NULL DEFAULT 5,
+          scan_interval_hours INTEGER NOT NULL DEFAULT 168,
+          response_threshold_ms INTEGER NOT NULL DEFAULT 3000,
+          enabled INTEGER NOT NULL DEFAULT 1,
+          confirmed_authorised INTEGER NOT NULL DEFAULT 1,
+          created_at TEXT NOT NULL,
+          last_checked_at TEXT,
+          next_check_at REAL NOT NULL,
+          next_scan_at REAL NOT NULL,
+          status TEXT NOT NULL DEFAULT 'pending',
+          last_error TEXT,
+          ssl_days_left INTEGER,
+          ssl_expires_at TEXT,
+          content_fingerprint TEXT,
+          dns_fingerprint TEXT,
+          scan_fingerprint TEXT,
+          last_latency_ms INTEGER,
+          FOREIGN KEY(user_id) REFERENCES user_monitoring_users(id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_user_monitoring_due
+          ON user_monitoring_monitors(enabled,next_check_at);
+        CREATE INDEX IF NOT EXISTS idx_user_monitoring_scan_due
+          ON user_monitoring_monitors(enabled,next_scan_at);
+        CREATE TABLE IF NOT EXISTS user_monitoring_incidents (
+          id TEXT PRIMARY KEY,
+          monitor_id TEXT NOT NULL,
+          user_id TEXT NOT NULL,
+          kind TEXT NOT NULL,
+          severity TEXT NOT NULL,
+          summary TEXT NOT NULL,
+          evidence_json TEXT NOT NULL DEFAULT '{}',
+          opened_at TEXT NOT NULL,
+          resolved_at TEXT,
+          notification_status TEXT NOT NULL DEFAULT 'pending',
+          notification_detail TEXT NOT NULL DEFAULT '',
+          FOREIGN KEY(monitor_id) REFERENCES user_monitoring_monitors(id),
+          FOREIGN KEY(user_id) REFERENCES user_monitoring_users(id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_user_monitoring_incidents_monitor
+          ON user_monitoring_incidents(monitor_id,id DESC);
+        CREATE INDEX IF NOT EXISTS idx_user_monitoring_incidents_user
+          ON user_monitoring_incidents(user_id,id DESC);
+        """)
+
+
+def _public_user(row: sqlite3.Row | dict) -> dict:
+    return {
+        "id": row["id"],
+        "email": row["email"],
+        "created_at": row["created_at"],
+        "notification_channel": row["notification_channel"],
+        "telegram_connected": bool(row["telegram_chat_id"]),
+        "telegram_verified_at": row["telegram_verified_at"],
+    }
+
+
+def _monitor_out(row: sqlite3.Row | dict) -> dict:
+    checks = json.loads(row["checks_json"] or "[]")
+    return {
+        "id": row["id"],
+        "name": row["name"],
+        "hostname": row["hostname"],
+        "check_path": row["check_path"],
+        "checks": checks,
+        "interval_minutes": row["interval_minutes"],
+        "scan_interval_hours": row["scan_interval_hours"],
+        "response_threshold_ms": row["response_threshold_ms"],
+        "enabled": bool(row["enabled"]),
+        "created_at": row["created_at"],
+        "last_checked_at": row["last_checked_at"],
+        "next_check_at": row["next_check_at"],
+        "next_scan_at": row["next_scan_at"],
+        "status": row["status"],
+        "last_error": row["last_error"],
+        "ssl_days_left": row["ssl_days_left"],
+        "ssl_expires_at": row["ssl_expires_at"],
+        "last_latency_ms": row["last_latency_ms"],
+    }
+
+
+def _incident_out(row: sqlite3.Row | dict) -> dict:
+    try:
+        evidence = json.loads(row["evidence_json"] or "{}")
+    except Exception:
+        evidence = {}
+    try:
+        notification_detail = json.loads(row["notification_detail"] or "[]")
+    except Exception:
+        notification_detail = []
+    return {
+        "id": row["id"],
+        "monitor_id": row["monitor_id"],
+        "kind": row["kind"],
+        "severity": row["severity"],
+        "summary": row["summary"],
+        "evidence": evidence,
+        "opened_at": row["opened_at"],
+        "resolved_at": row["resolved_at"],
+        "notification_status": row["notification_status"],
+        "notification_detail": notification_detail,
+    }
+
+
+def _valid_email(value: str) -> bool:
+    value = value.strip().lower()
+    return len(value) <= 320 and bool(EMAIL_RE.fullmatch(value))
+
+
+def _rate_limited(email: str) -> bool:
+    now = time.time()
+    attempts = [x for x in _LOGIN_RATE.get(email, []) if x > now - 15 * 60]
+    if len(attempts) >= 3:
+        _LOGIN_RATE[email] = attempts
+        return True
+    attempts.append(now)
+    _LOGIN_RATE[email] = attempts
+    return False
+
+
+def _send_email(recipient: str, subject: str, body: str) -> bool:
+    host = settings.smtp_host.strip()
+    sender = settings.smtp_from.strip()
+    if not (host and sender and recipient.strip()):
+        return False
+    msg = EmailMessage()
+    msg["Subject"] = subject
+    msg["From"] = sender
+    msg["To"] = recipient
+    msg.set_content(body)
+    try:
+        with smtplib.SMTP(host, settings.smtp_port, timeout=12) as smtp:
+            smtp.ehlo()
+            if settings.smtp_starttls:
+                smtp.starttls()
+                smtp.ehlo()
+            if settings.smtp_user:
+                smtp.login(settings.smtp_user, settings.smtp_password)
+            smtp.send_message(msg)
+        return True
+    except Exception:
+        return False
+
+
+def telegram_configured() -> bool:
+    return bool(settings.telegram_bot_token.strip())
+
+
+def email_configured() -> bool:
+    return bool(settings.smtp_host.strip() and settings.smtp_from.strip())
+
+
+def send_telegram(chat_id: str, text: str) -> bool:
+    token = settings.telegram_bot_token.strip()
+    if not (token and chat_id.strip() and text.strip()):
+        return False
+    try:
+        response = httpx.post(
+            f"https://api.telegram.org/bot{token}/sendMessage",
+            json={"chat_id": chat_id, "text": text[:4000], "disable_web_page_preview": True},
+            timeout=12,
+        )
+        response.raise_for_status()
+        body = response.json()
+        return body.get("ok") is True
+    except Exception:
+        return False
+
+
+def request_magic_link(email: str) -> dict:
+    init_db()
+    email = email.strip().lower()
+    if not _valid_email(email):
+        raise ValueError("Enter a valid email address.")
+    if _rate_limited(email):
+        raise ValueError("Too many login requests. Wait a few minutes and try again.")
+
+    user_id = uuid.uuid4().hex
+    with _connect() as con:
+        existing = con.execute("SELECT id FROM user_monitoring_users WHERE email=?", (email,)).fetchone()
+        if existing:
+            user_id = existing["id"]
+        else:
+            con.execute(
+                "INSERT INTO user_monitoring_users(id,email,created_at,notification_channel) VALUES(?,?,?,?)",
+                (user_id, email, _now_iso(), "telegram"),
+            )
+        token = secrets.token_urlsafe(32)
+        con.execute(
+            """INSERT INTO user_monitoring_magic_links
+               (id,user_id,token_hash,created_at,expires_at) VALUES(?,?,?,?,?)""",
+            (uuid.uuid4().hex, user_id, _sha(token), _now_iso(), time.time() + MAGIC_MINUTES * 60),
+        )
+
+    base = (settings.frontend_origin or "http://localhost:3000").rstrip("/")
+    link = f"{base}/monitor.html?magic={token}"
+    body = (
+        "Sign in to website monitoring\n\n"
+        f"Use this one-time link: {link}\n\n"
+        f"It expires in {MAGIC_MINUTES} minutes. If you did not request it, ignore this email."
+    )
+    email_sent = _send_email(email, "Sign in to website monitoring", body)
+    result: dict[str, Any] = {"ok": True, "email_sent": email_sent, "expires_in_minutes": MAGIC_MINUTES}
+    if not email_sent and settings.app_env != "production":
+        result["development_link"] = link
+    return result
+
+
+def verify_magic_link(token: str) -> tuple[dict, str]:
+    init_db()
+    token = token.strip()
+    if not token:
+        raise ValueError("Missing login link token.")
+    token_hash = _sha(token)
+    now = time.time()
+    with _connect() as con:
+        link = con.execute(
+            """SELECT * FROM user_monitoring_magic_links
+               WHERE token_hash=? AND used_at IS NULL AND expires_at>?""",
+            (token_hash, now),
+        ).fetchone()
+        if not link:
+            raise ValueError("This login link is invalid, expired, or already used.")
+        user = con.execute("SELECT * FROM user_monitoring_users WHERE id=?", (link["user_id"],)).fetchone()
+        if not user:
+            raise ValueError("User not found.")
+        con.execute("UPDATE user_monitoring_magic_links SET used_at=? WHERE id=?", (_now_iso(), link["id"]))
+        con.execute("UPDATE user_monitoring_users SET verified_at=? WHERE id=?", (_now_iso(), user["id"]))
+        session_token = secrets.token_urlsafe(32)
+        con.execute(
+            """INSERT INTO user_monitoring_sessions
+               (id,user_id,token_hash,created_at,expires_at) VALUES(?,?,?,?,?)""",
+            (
+                uuid.uuid4().hex,
+                user["id"],
+                _sha(session_token),
+                _now_iso(),
+                time.time() + SESSION_DAYS * 86400,
+            ),
+        )
+        user = con.execute("SELECT * FROM user_monitoring_users WHERE id=?", (user["id"],)).fetchone()
+    return _public_user(user), session_token
+
+
+def user_from_session(session_token: str) -> dict | None:
+    if not session_token:
+        return None
+    init_db()
+    with _connect() as con:
+        row = con.execute(
+            """SELECT u.* FROM user_monitoring_sessions s
+               JOIN user_monitoring_users u ON u.id=s.user_id
+               WHERE s.token_hash=? AND s.expires_at>?""",
+            (_sha(session_token), time.time()),
+        ).fetchone()
+    return _public_user(row) if row else None
+
+
+def destroy_session(session_token: str):
+    if not session_token:
+        return
+    with _connect() as con:
+        con.execute("DELETE FROM user_monitoring_sessions WHERE token_hash=?", (_sha(session_token),))
+
+
+def delete_account(user_id: str):
+    with _connect() as con:
+        con.execute("DELETE FROM user_monitoring_incidents WHERE user_id=?", (user_id,))
+        con.execute("DELETE FROM user_monitoring_monitors WHERE user_id=?", (user_id,))
+        con.execute("DELETE FROM user_monitoring_magic_links WHERE user_id=?", (user_id,))
+        con.execute("DELETE FROM user_monitoring_sessions WHERE user_id=?", (user_id,))
+        con.execute("DELETE FROM user_monitoring_users WHERE id=?", (user_id,))
+
+
+def set_notification_channel(user_id: str, channel: str) -> dict:
+    if channel not in NOTIFICATION_CHANNELS:
+        raise ValueError("Choose Telegram, email, both, or off.")
+    with _connect() as con:
+        con.execute("UPDATE user_monitoring_users SET notification_channel=? WHERE id=?", (channel, user_id))
+        row = con.execute("SELECT * FROM user_monitoring_users WHERE id=?", (user_id,)).fetchone()
+    return _public_user(row)
+
+
+def _validate_request_target(raw_path: str) -> str:
+    raw_path = (raw_path or "/").strip() or "/"
+    if "\r" in raw_path or "\n" in raw_path or raw_path.startswith("//"):
+        raise ValueError("Invalid page path.")
+    if not raw_path.startswith("/"):
+        raw_path = "/" + raw_path
+    if len(raw_path) > 1000:
+        raise ValueError("Page path is too long.")
+    return raw_path
+
+
+def _normalize_monitor_target(value: str) -> tuple[str, str]:
+    raw = (value or "").strip()
+    if not raw:
+        raise ValueError("Enter a website URL.")
+    parsed = urlparse(raw if "://" in raw else f"https://{raw}")
+    if parsed.scheme.lower() not in ("http", "https"):
+        raise ValueError("Only http:// or https:// URLs are supported.")
+    if parsed.username or parsed.password:
+        raise ValueError("Credentials in URL are not allowed.")
+    if not parsed.hostname:
+        raise ValueError("Enter a valid website URL.")
+    try:
+        if parsed.port:
+            raise ValueError("Custom ports are not supported.")
+    except ValueError as exc:
+        raise ValueError("Custom or invalid ports are not supported.") from exc
+    hostname = normalize_hostname(parsed.hostname)
+    query = f"?{parsed.query}" if parsed.query else ""
+    check_path = _validate_request_target((parsed.path or "/") + query)
+    return hostname, check_path
+
+
+def create_monitor(user_id: str, name: str, target: str, checks: list[str], interval_minutes: int = 5,
+                   scan_interval_hours: int = 168, response_threshold_ms: int = 3000,
+                   confirmed_authorised: bool = False) -> dict:
+    init_db()
+    if not confirmed_authorised:
+        raise ValueError("Confirm that you own this website or are authorized to monitor it.")
+    try:
+        hostname, check_path = _normalize_monitor_target(target)
+    except UnsafeTarget as exc:
+        raise ValueError(str(exc)) from exc
+    checks = list(dict.fromkeys(checks))
+    invalid = [x for x in checks if x not in CHECKS]
+    if invalid or not checks:
+        raise ValueError("Choose at least one valid check.")
+    interval_minutes = max(1, min(int(interval_minutes), 1440))
+    scan_interval_hours = max(1, min(int(scan_interval_hours), 720))
+    response_threshold_ms = max(100, min(int(response_threshold_ms), 60000))
+    name = (name or hostname).strip()[:120] or hostname
+    now = time.time()
+    monitor_id = uuid.uuid4().hex
+    with _connect() as con:
+        count = con.execute("SELECT COUNT(*) FROM user_monitoring_monitors WHERE user_id=?", (user_id,)).fetchone()[0]
+        if count >= MAX_MONITORS_PER_USER:
+            raise ValueError(f"Free experience limit: {MAX_MONITORS_PER_USER} websites per account.")
+        con.execute(
+            """INSERT INTO user_monitoring_monitors(
+                 id,user_id,name,hostname,check_path,checks_json,interval_minutes,scan_interval_hours,
+                 response_threshold_ms,enabled,confirmed_authorised,created_at,next_check_at,next_scan_at,status
+               ) VALUES(?,?,?,?,?,?,?,?,?,1,1,?,?,?,'pending')""",
+            (
+                monitor_id, user_id, name, hostname, check_path, json.dumps(checks), interval_minutes,
+                scan_interval_hours, response_threshold_ms, _now_iso(), now, now + scan_interval_hours * 3600,
+            ),
+        )
+        row = con.execute("SELECT * FROM user_monitoring_monitors WHERE id=?", (monitor_id,)).fetchone()
+    return _monitor_out(row)
+
+
+def list_monitors(user_id: str) -> list[dict]:
+    init_db()
+    with _connect() as con:
+        rows = con.execute(
+            "SELECT * FROM user_monitoring_monitors WHERE user_id=? ORDER BY created_at DESC", (user_id,)
+        ).fetchall()
+    return [_monitor_out(row) for row in rows]
+
+
+def get_monitor(monitor_id: str, user_id: str) -> dict | None:
+    with _connect() as con:
+        row = con.execute(
+            "SELECT * FROM user_monitoring_monitors WHERE id=? AND user_id=?", (monitor_id, user_id)
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def set_monitor_enabled(monitor_id: str, user_id: str, enabled: bool) -> bool:
+    with _connect() as con:
+        cur = con.execute(
+            "UPDATE user_monitoring_monitors SET enabled=?,next_check_at=? WHERE id=? AND user_id=?",
+            (1 if enabled else 0, time.time(), monitor_id, user_id),
+        )
+    return cur.rowcount > 0
+
+
+def delete_monitor(monitor_id: str, user_id: str) -> bool:
+    with _connect() as con:
+        con.execute("DELETE FROM user_monitoring_incidents WHERE monitor_id=? AND user_id=?", (monitor_id, user_id))
+        cur = con.execute("DELETE FROM user_monitoring_monitors WHERE id=? AND user_id=?", (monitor_id, user_id))
+    return cur.rowcount > 0
+
+
+def list_incidents(user_id: str, monitor_id: str | None = None, limit: int = 100) -> list[dict]:
+    init_db()
+    with _connect() as con:
+        if monitor_id:
+            rows = con.execute(
+                """SELECT * FROM user_monitoring_incidents
+                   WHERE user_id=? AND monitor_id=? ORDER BY id DESC LIMIT ?""",
+                (user_id, monitor_id, max(1, min(limit, 250))),
+            ).fetchall()
+        else:
+            rows = con.execute(
+                "SELECT * FROM user_monitoring_incidents WHERE user_id=? ORDER BY id DESC LIMIT ?",
+                (user_id, max(1, min(limit, 250))),
+            ).fetchall()
+    return [_incident_out(row) for row in rows]
+
+
+def resolve_incident(user_id: str, incident_id: int | str) -> bool:
+    with _connect() as con:
+        cur = con.execute(
+            """UPDATE user_monitoring_incidents SET resolved_at=?
+               WHERE id=? AND user_id=? AND resolved_at IS NULL""",
+            (_now_iso(), str(incident_id), user_id),
+        )
+    return cur.rowcount > 0
+
+
+def _notification_message(monitor: dict, incident: dict) -> str:
+    base = (settings.frontend_origin or "").rstrip("/")
+    incident_url = f"{base}/monitor.html#incidents" if base else ""
+    lines = [
+        incident["summary"],
+        "",
+        f"Website: {monitor['hostname']}",
+        f"Page: {monitor.get('check_path') or '/'}",
+        f"Type: {incident['kind'].replace('_', ' ')}",
+        f"Severity: {incident['severity']}",
+        f"Time: {incident['opened_at']}",
+    ]
+    if incident_url:
+        lines.extend(["", incident_url])
+    return "\n".join(lines)
+
+
+def _notify(monitor_id: str, incident_id: str):
+    with _connect() as con:
+        monitor_row = con.execute("SELECT * FROM user_monitoring_monitors WHERE id=?", (monitor_id,)).fetchone()
+        incident_row = con.execute("SELECT * FROM user_monitoring_incidents WHERE id=?", (incident_id,)).fetchone()
+        user_row = con.execute("SELECT * FROM user_monitoring_users WHERE id=?", (monitor_row["user_id"],)).fetchone() if monitor_row else None
+    if not monitor_row or not incident_row or not user_row:
+        return
+    monitor = dict(monitor_row)
+    incident = _incident_out(incident_row)
+    channel = user_row["notification_channel"] or "telegram"
+    if channel == "off":
+        status, detail = "skipped", []
+    else:
+        text = _notification_message(monitor, incident)
+        subject = f"[Monitoring] {incident['kind'].replace('_', ' ')}: {monitor['hostname']}"
+        results = []
+        if channel in ("telegram", "both"):
+            if user_row["telegram_chat_id"]:
+                sent = send_telegram(user_row["telegram_chat_id"], text)
+                results.append({"channel": "telegram", "sent": sent, "error": None if sent else "delivery_failed_or_not_configured"})
+            else:
+                results.append({"channel": "telegram", "sent": False, "error": "telegram_not_connected"})
+        if channel in ("email", "both"):
+            sent = _send_email(user_row["email"], subject, text)
+            results.append({"channel": "email", "sent": sent, "error": None if sent else "delivery_failed_or_not_configured"})
+        status = "sent" if any(x["sent"] for x in results) else "failed"
+        detail = results
+    with _connect() as con:
+        con.execute(
+            "UPDATE user_monitoring_incidents SET notification_status=?,notification_detail=? WHERE id=?",
+            (status, json.dumps(detail), incident_id),
+        )
+
+
+def _create_incident(monitor: dict, kind: str, severity: str, summary: str, evidence: dict | None = None,
+                     resolved_at: str | None = None) -> str:
+    incident_id = uuid.uuid4().hex
+    opened_at = _now_iso()
+    with _connect() as con:
+        con.execute(
+            """INSERT INTO user_monitoring_incidents(
+                 id,monitor_id,user_id,kind,severity,summary,evidence_json,opened_at,resolved_at
+               ) VALUES(?,?,?,?,?,?,?,?,?)""",
+            (
+                incident_id, monitor["id"], monitor["user_id"], kind, severity, summary,
+                json.dumps(evidence or {}, default=str), opened_at, resolved_at,
+            ),
+        )
+    _notify(monitor["id"], incident_id)
+    return incident_id
+
+
+def _has_open_incident(monitor_id: str, kind: str) -> bool:
+    with _connect() as con:
+        row = con.execute(
+            """SELECT 1 FROM user_monitoring_incidents
+               WHERE monitor_id=? AND kind=? AND resolved_at IS NULL LIMIT 1""",
+            (monitor_id, kind),
+        ).fetchone()
+    return bool(row)
+
+
+def _resolve_kind(monitor_id: str, kind: str):
+    with _connect() as con:
+        con.execute(
+            """UPDATE user_monitoring_incidents SET resolved_at=?
+               WHERE monitor_id=? AND kind=? AND resolved_at IS NULL""",
+            (_now_iso(), monitor_id, kind),
+        )
+
+
+def _ssl_incident_exists(monitor_id: str, kind: str, stage: int, expires_at: str | None) -> bool:
+    with _connect() as con:
+        rows = con.execute(
+            "SELECT evidence_json FROM user_monitoring_incidents WHERE monitor_id=? AND kind=?",
+            (monitor_id, kind),
+        ).fetchall()
+    for row in rows:
+        try:
+            evidence = json.loads(row["evidence_json"] or "{}")
+        except Exception:
+            evidence = {}
+        if evidence.get("stage") == stage and evidence.get("expires_at") == expires_at:
+            return True
+    return False
+
+
+def _ssl_severity(stage: int, expired: bool = False) -> str:
+    if expired:
+        return "critical"
+    if stage <= 1:
+        return "high"
+    if stage <= 14:
+        return "high"
+    return "medium"
+
+
+def _process_ssl_expiry(monitor: dict, days: int, expires_at: str | None):
+    hostname = monitor["hostname"]
+    if days < 0:
+        if not _ssl_incident_exists(monitor["id"], "ssl_expired", 0, expires_at):
+            _create_incident(
+                monitor,
+                "ssl_expired",
+                "critical",
+                f"SSL certificate for {hostname} has expired.",
+                {"stage": 0, "expires_at": expires_at, "tls_days_left": days, "recommendation": "Renew and reinstall the certificate."},
+            )
+    else:
+        _resolve_kind(monitor["id"], "ssl_expired")
+        for stage in SSL_REMINDER_DAYS:
+            if days > stage:
+                continue
+            if _ssl_incident_exists(monitor["id"], "ssl_expiry", stage, expires_at):
+                continue
+            _create_incident(
+                monitor,
+                "ssl_expiry",
+                _ssl_severity(stage),
+                f"SSL certificate for {hostname} expires in {days} days. {stage}-day reminder.",
+                {"stage": stage, "expires_at": expires_at, "tls_days_left": days, "recommendation": "Renew and reinstall the certificate before expiry."},
+            )
+    if days > 90:
+        _resolve_kind(monitor["id"], "ssl_expiry")
+
+
+def _probe_availability(hostname: str, ip: str, request_path: str) -> tuple[bool, int | None, int | None]:
+    errors = []
+    for verify_tls in (True, False):
+        try:
+            result = _probe(hostname, ip, 443, verify_tls=verify_tls, request_path=request_path)
+            code = result.get("status_code")
+            if code is not None:
+                return code < 500, code, result.get("latency_ms")
+        except (OSError, ssl.SSLError, ssl.SSLCertVerificationError, TimeoutError) as exc:
+            errors.append(type(exc).__name__)
+    try:
+        result = _probe(hostname, ip, 80, verify_tls=False, request_path=request_path)
+        code = result.get("status_code")
+        if code is not None:
+            return code < 500, code, result.get("latency_ms")
+    except (OSError, ssl.SSLError, TimeoutError) as exc:
+        errors.append(type(exc).__name__)
+    return False, None, None
+
+
+def _check_ssl_certificate(hostname: str, ip: str, request_path: str) -> tuple[int | None, str | None]:
+    try:
+        result = _probe(hostname, ip, 443, verify_tls=False, request_path=request_path)
+    except (OSError, ssl.SSLError, TimeoutError):
+        return None, None
+    days = result.get("tls_days_left")
+    expires_at = result.get("tls_expires_at")
+    return (int(days) if days is not None else None), expires_at
+
+
+def _normalize_content(raw: str) -> str:
+    raw = re.sub(r"<!--.*?-->", "", raw or "", flags=re.DOTALL)
+    raw = re.sub(r"<(script|style)\b[^>]*>.*?</\1\s*>", "", raw, flags=re.DOTALL | re.IGNORECASE)
+    raw = re.sub(r"\s(?:nonce|data-nonce|data-request-id)=(['\"]).*?\1", "", raw, flags=re.IGNORECASE | re.DOTALL)
+    return re.sub(r"\s+", " ", raw).strip()
+
+
+def _fetch_page_content(hostname: str, ip: str, request_path: str) -> str:
+    for port in (443, 80):
+        try:
+            result = _probe_get(hostname, ip, port, verify_tls=False, request_path=request_path)
+            if result.get("status_code") is not None and result.get("status_code") < 500:
+                return result.get("body", "")
+        except (OSError, ssl.SSLError, TimeoutError):
+            continue
+    return ""
+
+
+def _scan_findings(monitor: dict) -> tuple[str, list[dict], str, int]:
+    hostname = monitor["hostname"]
+    scan = run_safe_assessment(hostname)
+    findings = scan.get("findings", []) or []
+    finding_fingerprints = sorted(str(f.get("fingerprint") or f.get("title") or "") for f in findings)
+    aggregate = _sha(json.dumps(finding_fingerprints, sort_keys=True))
+    severities = {str(f.get("severity", "")).lower() for f in findings}
+    severity = "critical" if "critical" in severities else "high" if "high" in severities else "medium"
+    trimmed = [
+        {
+            "title": str(f.get("title") or "Finding")[:300],
+            "severity": str(f.get("severity") or "info").lower(),
+            "recommendation": str(f.get("recommendation") or "Review evidence.")[:1000],
+        }
+        for f in findings[:20]
+    ]
+    return aggregate, trimmed, severity, len(findings)
+
+
+def _check_monitor(monitor_id: str):
+    monitor = None
+    with _connect() as con:
+        row = con.execute("SELECT * FROM user_monitoring_monitors WHERE id=? AND enabled=1", (monitor_id,)).fetchone()
+        if row:
+            monitor = dict(row)
+            monitor["checks"] = json.loads(monitor.pop("checks_json") or "[]")
+            monitor["user_id"] = monitor["user_id"]
+    if not monitor:
+        return
+    checks = set(monitor["checks"])
+    hostname = monitor["hostname"]
+    request_path = monitor.get("check_path") or "/"
+    checked_at = _now_iso()
+    error = None
+    available = False
+    status_code = None
+    latency_ms = None
+    try:
+        addresses = resolve_public(hostname)
+        ip = addresses[0]
+        available, status_code, latency_ms = _probe_availability(hostname, ip, request_path)
+
+        dns_fingerprint = _sha(",".join(addresses))
+        if "dns_change" in checks:
+            previous_dns = monitor.get("dns_fingerprint")
+            if previous_dns and previous_dns != dns_fingerprint:
+                _create_incident(
+                    monitor,
+                    "dns_change",
+                    "medium",
+                    f"Public DNS records changed for {hostname}.",
+                    {"previous_fingerprint": previous_dns, "current_fingerprint": dns_fingerprint},
+                )
+
+        if "up_down" in checks:
+            if not available and not _has_open_incident(monitor_id, "availability"):
+                _create_incident(
+                    monitor,
+                    "availability",
+                    "high",
+                    f"{hostname} is not responding to HTTP(S) health checks.",
+                    {"status_code": status_code, "check_path": request_path, "recommendation": "Check hosting, DNS, server logs, and recent changes."},
+                )
+            elif available:
+                was_down = _has_open_incident(monitor_id, "availability")
+                _resolve_kind(monitor_id, "availability")
+                if was_down:
+                    _create_incident(
+                        monitor,
+                        "availability_recovered",
+                        "info",
+                        f"{hostname} is responding again.",
+                        {"check_path": request_path, "status_code": status_code, "latency_ms": latency_ms},
+                        resolved_at=_now_iso(),
+                    )
+
+        if "response_slow" in checks:
+            threshold = int(monitor.get("response_threshold_ms") or SLOW_RESPONSE_MS_DEFAULT)
+            slow = available and latency_ms is not None and latency_ms > threshold
+            if slow and not _has_open_incident(monitor_id, "response_slow"):
+                _create_incident(
+                    monitor,
+                    "response_slow",
+                    "medium",
+                    f"{hostname} responded slowly.",
+                    {"latency_ms": latency_ms, "threshold_ms": threshold, "status_code": status_code},
+                )
+            elif not slow:
+                _resolve_kind(monitor_id, "response_slow")
+
+        if "ssl_expiry" in checks:
+            ssl_days_left, ssl_expires_at = _check_ssl_certificate(hostname, ip, request_path)
+        else:
+            ssl_days_left, ssl_expires_at = None, None
+        if ssl_days_left is not None and "ssl_expiry" in checks:
+            _process_ssl_expiry(monitor, ssl_days_left, ssl_expires_at)
+
+        content_fingerprint = monitor.get("content_fingerprint")
+        if "content_changed" in checks:
+            content = _fetch_page_content(hostname, ip, request_path)
+            if content:
+                normalized = _normalize_content(content)
+                current_fingerprint = _sha(normalized)
+                if content_fingerprint and content_fingerprint != current_fingerprint:
+                    _create_incident(
+                        monitor,
+                        "content_changed",
+                        "medium",
+                        f"Page content changed on {hostname}{request_path}.",
+                        {"previous_fingerprint": content_fingerprint, "current_fingerprint": current_fingerprint, "check_path": request_path},
+                    )
+                content_fingerprint = current_fingerprint
+    except Exception as exc:
+        error = type(exc).__name__
+        if "up_down" in checks and not available and not _has_open_incident(monitor_id, "availability"):
+            _create_incident(
+                monitor,
+                "availability",
+                "high",
+                f"{hostname} is not responding to HTTP(S) health checks.",
+                {"error_type": error, "check_path": request_path, "recommendation": "Check DNS, hosting, TLS, and server logs."},
+            )
+        ssl_days_left = monitor.get("ssl_days_left")
+        ssl_expires_at = monitor.get("ssl_expires_at")
+        content_fingerprint = monitor.get("content_fingerprint")
+        dns_fingerprint = monitor.get("dns_fingerprint")
+    else:
+        pass
+
+    updates = {
+        "last_checked_at": checked_at,
+        "next_check_at": time.time() + int(monitor["interval_minutes"]) * 60,
+        "status": "up" if available else "down",
+        "last_error": error,
+        "last_latency_ms": latency_ms,
+    }
+    if "ssl_expiry" in checks and ssl_days_left is not None:
+        updates["ssl_days_left"] = ssl_days_left
+        updates["ssl_expires_at"] = ssl_expires_at
+    if "content_changed" in checks:
+        updates["content_fingerprint"] = content_fingerprint
+    if "dns_change" in checks:
+        updates["dns_fingerprint"] = dns_fingerprint
+    assignments = ",".join(f"{key}=?" for key in updates)
+    with _connect() as con:
+        con.execute(
+            f"UPDATE user_monitoring_monitors SET {assignments} WHERE id=?",
+            (*updates.values(), monitor_id),
+        )
+
+
+def _run_scheduled_scan(monitor_id: str):
+    monitor = None
+    with _connect() as con:
+        row = con.execute("SELECT * FROM user_monitoring_monitors WHERE id=? AND enabled=1", (monitor_id,)).fetchone()
+        if row:
+            monitor = dict(row)
+            monitor["checks"] = json.loads(monitor.pop("checks_json") or "[]")
+    if not monitor:
+        return
+    try:
+        aggregate, findings, severity, total_findings = _scan_findings(monitor)
+        previous = monitor.get("scan_fingerprint")
+        if previous != aggregate and findings:
+            _create_incident(
+                monitor,
+                "scheduled_scan",
+                severity,
+                f"Scheduled scan found {total_findings} issue(s) on {monitor['hostname']}.",
+                {"findings": findings, "total_findings": total_findings, "recommendation": "Review evidence and remediate according to risk."},
+            )
+        with _connect() as con:
+            con.execute(
+                """UPDATE user_monitoring_monitors
+                   SET scan_fingerprint=?,next_scan_at=? WHERE id=?""",
+                (aggregate, time.time() + int(monitor["scan_interval_hours"]) * 3600, monitor_id),
+            )
+    except Exception as exc:
+        _create_incident(
+            monitor,
+            "monitoring_error",
+            "medium",
+            f"Scheduled security scan could not complete for {monitor['hostname']}.",
+            {"error_type": type(exc).__name__},
+        )
+        with _connect() as con:
+            con.execute(
+                "UPDATE user_monitoring_monitors SET next_scan_at=? WHERE id=?",
+                (time.time() + 3600, monitor_id),
+            )
+
+
+def run_monitor_now(monitor_id: str, user_id: str) -> bool:
+    monitor = get_monitor(monitor_id, user_id)
+    if not monitor:
+        return False
+    _check_monitor(monitor_id)
+    checks = json.loads(monitor["checks_json"] or "[]")
+    if "scheduled_scan" in checks:
+        _run_scheduled_scan(monitor_id)
+    return True
+
+
+def run_due_once():
+    init_db()
+    now = time.time()
+    with _LOCK:
+        with _connect() as con:
+            due = [r[0] for r in con.execute(
+                "SELECT id FROM user_monitoring_monitors WHERE enabled=1 AND next_check_at<=? ORDER BY next_check_at LIMIT 25",
+                (now,),
+            ).fetchall()]
+            scan_due = con.execute(
+                "SELECT id,checks_json FROM user_monitoring_monitors WHERE enabled=1 AND next_scan_at<=? ORDER BY next_scan_at LIMIT 10",
+                (now,),
+            ).fetchall()
+        for monitor_id in due:
+            _check_monitor(monitor_id)
+        for row in scan_due:
+            try:
+                checks = json.loads(row["checks_json"] or "[]")
+            except Exception:
+                checks = []
+            if "scheduled_scan" in checks:
+                _run_scheduled_scan(row["id"])
+
+
+def _worker():
+    while not _STOP.is_set():
+        try:
+            run_due_once()
+        except Exception:
+            pass
+        _STOP.wait(15)
+
+
+def enabled() -> bool:
+    return not bool(__import__("os").environ.get("VERCEL"))
+
+
+def start_worker():
+    global _THREAD
+    if bool(__import__("os").environ.get("VERCEL")):
+        return
+    init_db()
+    if _THREAD and _THREAD.is_alive():
+        return
+    _STOP.clear()
+    _THREAD = threading.Thread(target=_worker, name="cybershield-user-monitoring", daemon=True)
+    _THREAD.start()
+
+
+def stop_worker():
+    _STOP.set()
+    if _THREAD and _THREAD.is_alive():
+        _THREAD.join(timeout=3)
+
+
+def create_telegram_link(user_id: str) -> dict:
+    code = secrets.token_hex(4).upper()
+    expires_at = time.time() + TELEGRAM_LINK_MINUTES * 60
+    with _connect() as con:
+        con.execute(
+            "UPDATE user_monitoring_users SET telegram_link_code=?,telegram_link_expires_at=? WHERE id=?",
+            (code, expires_at, user_id),
+        )
+    bot_username = __import__("os").environ.get("TELEGRAM_BOT_USERNAME", "").strip().lstrip("@")
+    return {"code": code, "expires_in_minutes": TELEGRAM_LINK_MINUTES, "bot_username": bot_username or None}
+
+
+def disconnect_telegram(user_id: str):
+    with _connect() as con:
+        con.execute(
+            """UPDATE user_monitoring_users
+               SET telegram_chat_id=NULL,telegram_verified_at=NULL,telegram_link_code=NULL,telegram_link_expires_at=NULL
+               WHERE id=?""",
+            (user_id,),
+        )
+
+
+def handle_telegram_update(update: dict) -> bool:
+    message = update.get("message") or update.get("edited_message") or {}
+    chat = message.get("chat") or {}
+    chat_id = str(chat.get("id") or "")
+    text = str(message.get("text") or "").strip()
+    if not chat_id or not text:
+        return False
+    match = re.fullmatch(r"/start(?:@[A-Za-z0-9_]+)?\s+([A-Za-z0-9]+)", text)
+    if not match:
+        return False
+    code = match.group(1).upper()
+    with _connect() as con:
+        user = con.execute(
+            """SELECT id FROM user_monitoring_users
+               WHERE telegram_link_code=? AND telegram_link_expires_at>?""",
+            (code, time.time()),
+        ).fetchone()
+        if not user:
+            return False
+        con.execute(
+            """UPDATE user_monitoring_users
+               SET telegram_chat_id=?,telegram_verified_at=?,telegram_link_code=NULL,telegram_link_expires_at=NULL
+               WHERE id=?""",
+            (chat_id, _now_iso(), user["id"]),
+        )
+    return True
+
+
+def verify_telegram_webhook_secret(provided: str) -> bool:
+    expected = settings.telegram_webhook_secret.strip()
+    if not expected:
+        return True
+    return hmac.compare_digest(provided or "", expected)
+
+
+def register_telegram_webhook() -> bool:
+    token = settings.telegram_bot_token.strip()
+    base = (settings.frontend_origin or "").rstrip("/")
+    if not (token and base.startswith("https://")):
+        return False
+    payload = {"url": f"{base}/api/user-monitoring/telegram/webhook"}
+    secret = settings.telegram_webhook_secret.strip()
+    if secret:
+        payload["secret_token"] = secret
+    try:
+        response = httpx.post(f"https://api.telegram.org/bot{token}/setWebhook", json=payload, timeout=12)
+        response.raise_for_status()
+        return response.json().get("ok") is True
+    except Exception:
+        return False
