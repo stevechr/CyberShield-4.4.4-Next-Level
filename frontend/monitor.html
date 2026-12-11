@@ -135,7 +135,11 @@ const checksOf=j=>Array.isArray(j.checks)?j.checks:[];
 function showDashboard(user){currentUser=user;$('loginPanel').hidden=true;$('dashboard').hidden=false;$('userEmail').textContent=user.email;$('notificationChannel').value=user.notification_channel||'telegram';$('telegramStatus').textContent=user.telegram_connected?'Telegram connected.':'Telegram not connected yet.';}
 async function refresh(){
   if(!currentUser)return;
-  const [monitors,incidents]=await Promise.all([api('/monitors'),api('/incidents?limit=100')]);
+  const [me,monitors,incidents]=await Promise.all([api('/auth/me'),api('/monitors'),api('/incidents?limit=100')]);
+  currentUser=me.user;
+  $('userEmail').textContent=currentUser.email;
+  $('notificationChannel').value=currentUser.notification_channel||'telegram';
+  $('telegramStatus').textContent=currentUser.telegram_connected?'Telegram connected.':'Telegram not connected yet.';
   const jobs=monitors.monitors;
   $('jobs').innerHTML=jobs.length?'<div class="simple-list">'+jobs.map(j=>`<article class="monitor-card" style="margin:0"><div class="monitor-row" style="justify-content:space-between"><div><b>${esc(j.name)}</b><div class="muted small">${esc(j.hostname+(j.check_path||'/'))}</div></div><span class="pill">${j.enabled?'Active':'Paused'} · ${esc(j.status)}</span></div><p class="muted small" style="margin-top:10px">Checks: ${checksOf(j).map(esc).join(', ')} · every ${j.interval_minutes} min</p><p class="muted small">SSL: ${j.ssl_days_left==null?'not checked':esc(j.ssl_days_left+' days left')} ${j.ssl_expires_at?'· expires '+esc(j.ssl_expires_at):''}</p><p class="muted small">Last checked: ${fmt(j.last_checked_at)} · Next: ${fmt(j.next_check_at)} ${j.last_latency_ms==null?'':'· '+esc(j.last_latency_ms)+' ms'}</p>${j.last_error?'<p class="danger small">Last check problem: '+esc(j.last_error)+'</p>':''}<div class="monitor-row" style="margin-top:10px"><button class="monitor-btn secondary" data-run="${j.id}">Check now</button><button class="monitor-btn secondary" data-toggle="${j.id}" data-enabled="${j.enabled}">${j.enabled?'Pause':'Resume'}</button><button class="monitor-btn secondary" data-history="${j.id}">Incidents</button><button class="monitor-btn danger" data-delete="${j.id}">Remove</button></div></article>`).join('')+'</div>':'<p class="muted">No monitored websites yet.</p>';
   const list=incidents.incidents;
