@@ -25,7 +25,8 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlparse
 
-_PROJECT_ROOT = pathlib.Path(__file__).resolve().parents[1]
+_SCRIPT_DIR = pathlib.Path(__file__).resolve().parent
+_PROJECT_ROOT = _SCRIPT_DIR.parent if _SCRIPT_DIR.name.casefold() == "desktop" else _SCRIPT_DIR
 _BACKEND_PATH = str(_PROJECT_ROOT / "backend")
 if _BACKEND_PATH not in sys.path:
     sys.path.insert(0, _BACKEND_PATH)

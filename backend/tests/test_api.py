@@ -172,11 +172,8 @@ def test_desktop_downloads_and_version():
         assert script.status_code == 200 and f'APP_VERSION = "{v["version"]}"'.encode() in script.content
         linux = c.get("/api/desktop/download/linux")
         assert linux.status_code == 200
-        if DESKTOP_LINUX_BIN_PATH.is_file():
-            assert linux.content.startswith(b"\x7fELF")
-        else:
-            assert linux.headers["content-disposition"].endswith('.sh"')
-            assert linux.content.startswith(b"#!/usr/bin/env bash")
+        assert linux.content.startswith(b"\x7fELF")
+        assert v["linux_build_sha256"] == hashlib.sha256(linux.content).hexdigest()
         assert "macos" not in v["platforms"]
         assert c.get("/api/desktop/download/macos").status_code == 404
         assert c.get("/api/desktop/guard/macos").status_code == 404
@@ -198,6 +195,8 @@ def test_desktop_downloads_and_version():
             assert not any("4.4.4" in name for name in names)
         guard = c.get("/api/desktop/guard/windows")
         assert guard.status_code == 200 and guard.content[:2] == b"MZ"
+        linux_guard = c.get("/api/desktop/guard/linux")
+        assert linux_guard.status_code == 200 and linux_guard.content.startswith(b"\x7fELF")
         assert hashlib.sha256(guard.content).hexdigest() == hashlib.sha256(GUARD_WIN_EXE_PATH.read_bytes()).hexdigest()
         assert c.get("/api/desktop/guard/nope").status_code == 404
         assert c.get("/api/desktop/download/nope").status_code == 404

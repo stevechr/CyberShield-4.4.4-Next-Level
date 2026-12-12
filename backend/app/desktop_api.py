@@ -5,6 +5,7 @@ import hashlib
 import io
 import pathlib
 import re
+import tarfile
 import zipfile
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse, StreamingResponse
@@ -17,6 +18,10 @@ DESKTOP_SCRIPT_PATH = DESKTOP_DIR / DESKTOP_SCRIPT_PATH_NAME
 AGENT_SCRIPT_PATH = DESKTOP_DIR / "agent" / "cybersoft_shield_agent.py"
 GUARD_SCRIPT_PATH = DESKTOP_DIR / "shield_guard_desktop.py"
 DESKTOP_DIST_DIR = DESKTOP_DIR / "dist"
+LINUX_ARCHIVE_PATH = DESKTOP_DIR.parent / "frontend" / "downloads" / "CybersoftShield-Linux.tar.gz"
+LINUX_CHECKSUM_PATH = DESKTOP_DIR.parent / "frontend" / "downloads" / "SHA256SUMS-linux.txt"
+LINUX_VA_MEMBER = "CybersoftShieldVA-linux"
+LINUX_GUARD_MEMBER = "CybersoftShieldGuard-linux"
 
 
 def _agent_version() -> str:
@@ -64,6 +69,29 @@ def _sha256_file(path: pathlib.Path) -> str | None:
     return digest.hexdigest()
 
 
+def _sha256_from_manifest(path: pathlib.Path, filename: str) -> str | None:
+    """Read a checksum for a packaged release without expanding the archive in RAM."""
+    try:
+        for line in path.read_text(encoding="ascii").splitlines():
+            digest, _, listed_name = line.partition("  ")
+            if listed_name.strip() == filename and re.fullmatch(r"[a-fA-F0-9]{64}", digest.strip()):
+                return digest.strip().lower()
+    except OSError:
+        pass
+    return None
+
+
+def _stream_tar_member(path: pathlib.Path, member_name: str):
+    """Yield one archived executable in bounded chunks, keeping the API memory-light."""
+    with tarfile.open(path, mode="r:gz") as archive:
+        source = archive.extractfile(member_name)
+        if source is None:
+            raise FileNotFoundError(member_name)
+        with source:
+            while chunk := source.read(1024 * 1024):
+                yield chunk
+
+
 @router.get("/version")
 def desktop_version():
     """Return latest desktop VA tool version & build hash for the in-app 'Check for Updates' button."""
@@ -74,7 +102,8 @@ def desktop_version():
     return {
         "version": DESKTOP_VERSION,
         "build_sha256": exe_sha,
-        "linux_build_sha256": _sha256_file(DESKTOP_LINUX_BIN_PATH),
+        "linux_build_sha256": (_sha256_file(DESKTOP_LINUX_BIN_PATH)
+                               or _sha256_from_manifest(LINUX_CHECKSUM_PATH, LINUX_VA_MEMBER)),
         "script_sha256": script_sha,
         "agent_sha256": agent_sha,
         "download_urls": {
@@ -122,6 +151,12 @@ def download_guard_desktop(platform_name: str):
         return FileResponse(GUARD_WIN_EXE_PATH, media_type="application/vnd.microsoft.portable-executable", filename=f"CybersoftShieldGuard-{_guard_version()}-windows.exe")
     if plat == "linux" and GUARD_LINUX_BIN_PATH.is_file():
         return FileResponse(GUARD_LINUX_BIN_PATH, media_type="application/octet-stream", filename=f"CybersoftShieldGuard-{_guard_version()}-linux")
+    if plat == "linux" and LINUX_ARCHIVE_PATH.is_file():
+        return StreamingResponse(
+            _stream_tar_member(LINUX_ARCHIVE_PATH, LINUX_GUARD_MEMBER),
+            media_type="application/octet-stream",
+            headers={"Content-Disposition": f'attachment; filename="CybersoftShieldGuard-{_guard_version()}-linux"'},
+        )
     if not GUARD_SCRIPT_PATH.is_file() or not AGENT_SCRIPT_PATH.is_file():
         raise HTTPException(500, "Webroot Guard source package not found.")
     buf = io.BytesIO()
@@ -199,6 +234,17 @@ def download_desktop_tool(platform_name: str):
             media_type="application/octet-stream",
             filename=f"CybersoftShieldVA-{DESKTOP_VERSION}-linux",
         )
+    if plat == "linux" and LINUX_ARCHIVE_PATH.is_file():
+        expected = _sha256_from_manifest(LINUX_CHECKSUM_PATH, LINUX_VA_MEMBER)
+        if expected:
+            return StreamingResponse(
+                _stream_tar_member(LINUX_ARCHIVE_PATH, LINUX_VA_MEMBER),
+                media_type="application/octet-stream",
+                headers={
+                    "Content-Disposition": f'attachment; filename="CybersoftShieldVA-{DESKTOP_VERSION}-linux"',
+                    "X-Checksum-SHA256": expected,
+                },
+            )
     if not DESKTOP_SCRIPT_PATH.exists():
         raise HTTPException(500, "Desktop package source not found.")
 
