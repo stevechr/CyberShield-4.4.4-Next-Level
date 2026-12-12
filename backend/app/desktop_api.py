@@ -74,6 +74,7 @@ def desktop_version():
     return {
         "version": DESKTOP_VERSION,
         "build_sha256": exe_sha,
+        "linux_build_sha256": _sha256_file(DESKTOP_LINUX_BIN_PATH),
         "script_sha256": script_sha,
         "agent_sha256": agent_sha,
         "download_urls": {
@@ -158,12 +159,15 @@ def download_all_desktop_apps():
             DESKTOP_DIR / "build-desktop.sh": "build-desktop.sh",
             DESKTOP_DIR / "assets" / "cyber-soft-shield-logo.png": "assets/cyber-soft-shield-logo.png",
             DESKTOP_DIR / "assets" / "cybersoft-shield.ico": "assets/cybersoft-shield.ico",
+            DESKTOP_DIR.parent / "backend" / "app" / "__init__.py": "backend/app/__init__.py",
+            DESKTOP_DIR.parent / "backend" / "app" / "source_audit.py": "backend/app/source_audit.py",
+            DESKTOP_DIR.parent / "backend" / "app" / "resource_budget.py": "backend/app/resource_budget.py",
         }
         for source, dest in files.items():
             if source.is_file():
                 zf.write(source, dest)
         project_root = DESKTOP_DIR.parent
-        for rel in ("docs/RELEASE-NOTES-4.5.0.md",):
+        for rel in ("docs/RELEASE-NOTES-4.5.1.md",):
             source = project_root / rel
             if source.is_file():
                 zf.write(source, rel)
@@ -218,6 +222,9 @@ def download_desktop_tool(platform_name: str):
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
         zf.writestr("shield_va_desktop.py", script_bytes)
         zf.writestr("CybersoftShieldVA.bat", "@echo off\r\npython \"%~dp0shield_va_desktop.py\"\r\nif errorlevel 1 pause\r\n")
+        zf.write(DESKTOP_DIR.parent / "backend" / "app" / "__init__.py", "backend/app/__init__.py")
+        zf.write(DESKTOP_DIR.parent / "backend" / "app" / "source_audit.py", "backend/app/source_audit.py")
+        zf.write(DESKTOP_DIR.parent / "backend" / "app" / "resource_budget.py", "backend/app/resource_budget.py")
         logo = DESKTOP_DIR / "assets" / "cyber-soft-shield-logo.png"
         if logo.is_file():
             zf.write(logo, "assets/cyber-soft-shield-logo.png")

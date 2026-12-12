@@ -16,6 +16,8 @@ from pydantic import BaseModel, Field
 from app.config import settings
 from app.ratelimit import client_ip as _client_ip, enforce_rate_limit as _enforce_rate_limit
 from app.malware_engine import scan_with_clamav
+from app.resource_budget import acquire_scan_slot, release_scan_slot
+from starlette.concurrency import run_in_threadpool
 from app.scanner import UnsafeTarget, normalize_hostname, resolve_public
 
 router = APIRouter(prefix="/api/tools", tags=["free-security-tools"])
@@ -167,8 +169,12 @@ def check_url_spam(payload: UrlCheckIn, request: Request):
 @router.post("/file-scan")
 async def free_file_malware_scan(request: Request, file: UploadFile = File(...)):
     """Scan an uploaded file with static indicators and ClamAV when available."""
+    slot_acquired = False
     try:
         _enforce_rate_limit(_client_ip(request), limit=15, window_sec=60)
+        slot_acquired = acquire_scan_slot()
+        if not slot_acquired:
+            raise HTTPException(503, "The scanner is busy on this memory-limited instance. Please retry shortly.")
         name = (file.filename or "upload.bin").replace("\\", "/").split("/")[-1][:255]
         data = await file.read(MAX_UPLOAD + 1)
         if len(data) > MAX_UPLOAD:
@@ -226,7 +232,7 @@ async def free_file_malware_scan(request: Request, file: UploadFile = File(...))
             score += 20
             findings.append({"severity": "medium", "label": "High-entropy packed binary", "detail": f"Shannon entropy is {entropy:.2f}/8.0, common in packed or encrypted binaries."})
 
-        clamav = scan_with_clamav(data, settings.clamd_host, settings.clamd_port, timeout=3)
+        clamav = await run_in_threadpool(scan_with_clamav, data, settings.clamd_host, settings.clamd_port, timeout=3)
         if clamav.get("verdict") == "malicious":
             score = 100
             findings.append({"severity": "critical", "label": "ClamAV signature match", "detail": clamav.get("evidence")})
@@ -261,6 +267,8 @@ async def free_file_malware_scan(request: Request, file: UploadFile = File(...))
             "findings": findings,
         }
     finally:
+        if slot_acquired:
+            release_scan_slot()
         await file.close()
 
 

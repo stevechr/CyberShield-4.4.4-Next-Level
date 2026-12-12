@@ -1,6 +1,8 @@
-# CyberSoft Shield Desktop Applications — 4.5.0
+# CyberSoft Shield Desktop Applications — 4.5.1
 
-This release contains two desktop security tools with improved policy checks, more precise exposure validation, and higher-confidence local secret detection.
+This release contains two desktop security tools with improved policy checks, more precise exposure validation, higher-confidence local secret detection, and memory-aware scan concurrency.
+
+The scan engines adapt their network worker counts to available system memory. On 6–8 GB PCs they use a small bounded worker pool, and reduce concurrency further when other apps leave little memory available. Subnet discovery generates only the first 256 host addresses lazily, so a large CIDR range does not allocate millions of addresses at once. Online deep scans and file/source uploads share a process-wide memory-aware scan limit.
 
 ## Included applications
 

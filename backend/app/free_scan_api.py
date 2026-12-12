@@ -9,7 +9,6 @@ Scopes
 The caller must confirm they are authorised to test the target. Deep and full scopes send many more
 requests to the target, so they have a stricter per-IP limit and a global concurrency cap.
 """
-from threading import BoundedSemaphore
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field, SecretStr
 from app.config import settings
@@ -17,6 +16,7 @@ from app.ratelimit import client_ip, enforce, enforce_rate_limit
 from app.authenticated_scan import run_authenticated_page_check
 from app.scanner import UnsafeTarget, extract_hostname_from_target, run_safe_assessment
 from app.va_deep import run_deep_va
+from app.resource_budget import acquire_scan_slot, release_scan_slot
 
 router = APIRouter(prefix="/api/free-scan", tags=["free-scan"])
 
@@ -28,9 +28,6 @@ SCOPES = {
     "full": {"name": "Full", "deep_tier": "advanced-scan",
              "summary": "Deep plus TLS protocol/cipher audit and a bounded TCP port/banner inventory."},
 }
-
-_HEAVY_SLOTS = BoundedSemaphore(4)  # at most 4 deep/full scans running at once per process
-
 
 class LoginScanIn(BaseModel):
     login_url: str = Field(min_length=1, max_length=2000)
@@ -86,8 +83,8 @@ def run_free_scan(payload: FreeScanIn, request: Request):
     if tier:
         enforce(f"heavy:{ip}", settings.heavy_scan_per_hour, 3600,
                 "Deep and full scans are limited per hour. Try again later, or use the free desktop app for unlimited local scans.")
-        if not _HEAVY_SLOTS.acquire(blocking=False):
-            raise HTTPException(503, "The scanner is busy. Please retry in a minute.")
+        if not acquire_scan_slot():
+            raise HTTPException(503, "The scanner is at its memory-aware concurrency limit. Please retry shortly.")
     try:
         result = run_safe_assessment(host)
         if tier:
@@ -114,6 +111,6 @@ def run_free_scan(payload: FreeScanIn, request: Request):
         raise HTTPException(502, f"Assessment failed ({type(exc).__name__}).")
     finally:
         if tier:
-            _HEAVY_SLOTS.release()
+            release_scan_slot()
 
     return {"hostname": host, "scope": payload.scope, "result": result}

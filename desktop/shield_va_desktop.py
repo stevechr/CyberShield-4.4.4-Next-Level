@@ -6,6 +6,7 @@ Works 100% offline once installed. Zero third-party dependencies required.
 import hashlib
 import html
 import ipaddress
+from itertools import islice
 import json
 import os
 import pathlib
@@ -29,6 +30,7 @@ _BACKEND_PATH = str(_PROJECT_ROOT / "backend")
 if _BACKEND_PATH not in sys.path:
     sys.path.insert(0, _BACKEND_PATH)
 from app.source_audit import scan_source_folder, scan_source_zip
+from app.resource_budget import scan_workers
 
 
 def resource_path(relative: str) -> pathlib.Path:
@@ -46,7 +48,7 @@ def apply_app_icon(root: tk.Tk) -> None:
     except Exception:
         pass
 
-APP_VERSION = "4.5.0"
+APP_VERSION = "4.5.1"
 DEFAULT_SERVER_URL = os.environ.get("CS_SHIELD_URL", "http://127.0.0.1:3000")  # used only for "Check for Updates"
 CONFIG_DIR = pathlib.Path.home() / ".cybersoft-shield"
 SCHEDULES_FILE = CONFIG_DIR / "schedules.json"
@@ -475,7 +477,7 @@ def scan_host(target: str, advanced: bool = False, profile: str | None = None) -
                 s.close()
             return None
 
-        with ThreadPoolExecutor(max_workers=20) as pool:
+        with ThreadPoolExecutor(max_workers=scan_workers(len(port_list), ceiling=8)) as pool:
             for res_p in pool.map(_probe_port, port_list):
                 if res_p:
                     open_ports.append(res_p)
@@ -559,7 +561,9 @@ def scan_host(target: str, advanced: bool = False, profile: str | None = None) -
 def scan_cidr_subnet(cidr: str) -> dict:
     """Subnet host discovery and port audit (up to 256 hosts, 100% offline)."""
     net = ipaddress.ip_network(cidr.strip(), strict=False)
-    hosts = [str(ip) for ip in list(net.hosts())[:256]] or [str(net.network_address)]
+    # Slice the lazy host iterator before converting to a list. Materializing a /16 or
+    # larger first can allocate millions of addresses on the operator's workstation.
+    hosts = [str(ip) for ip in islice(net.hosts(), 256)] or [str(net.network_address)]
     probe_ports = [(22, "SSH"), (80, "HTTP"), (443, "HTTPS"), (445, "SMB"), (3389, "RDP"), (8080, "HTTP-Alt")]
     discovered: list[dict] = []
     findings: list[dict] = []
@@ -579,7 +583,7 @@ def scan_cidr_subnet(cidr: str) -> dict:
                 s.close()
         return (ip_str, open_p)
 
-    with ThreadPoolExecutor(max_workers=48) as pool:
+    with ThreadPoolExecutor(max_workers=scan_workers(len(hosts), ceiling=12)) as pool:
         for ip_str, open_p in pool.map(_check_host, hosts):
             if open_p:
                 discovered.append({"ip": ip_str, "open_ports": open_p})
@@ -1178,9 +1182,13 @@ def launch_gui() -> None:
     def _apply_downloaded_update(base_url: str, latest: str) -> None:
         import subprocess
         import tempfile
+        import shlex
 
         is_frozen_win = getattr(sys, "frozen", False) and platform.system() == "Windows"
-        dl_path = "/api/desktop/download/windows" if is_frozen_win else "/api/desktop/download/script"
+        is_frozen_linux = getattr(sys, "frozen", False) and platform.system() == "Linux"
+        dl_path = ("/api/desktop/download/windows" if is_frozen_win else
+                   "/api/desktop/download/linux" if is_frozen_linux else
+                   "/api/desktop/download/script")
         _require_secure_update_url(base_url)
         url = base_url + dl_path
         with urllib.request.urlopen(url, timeout=30) as resp:
@@ -1188,7 +1196,9 @@ def launch_gui() -> None:
         # Integrity: the file must match the hash advertised by /api/desktop/version.
         with urllib.request.urlopen(base_url + "/api/desktop/version", timeout=10) as vresp:
             vinfo = json.loads(vresp.read().decode("utf-8"))
-        expected = vinfo.get("build_sha256") if is_frozen_win else vinfo.get("script_sha256")
+        expected = (vinfo.get("build_sha256") if is_frozen_win else
+                    vinfo.get("linux_build_sha256") if is_frozen_linux else
+                    vinfo.get("script_sha256"))
         if not expected or hashlib.sha256(payload).hexdigest() != expected:
             raise RuntimeError("Downloaded update failed its SHA-256 integrity check; update aborted.")
         if is_frozen_win:
@@ -1207,6 +1217,25 @@ def launch_gui() -> None:
                 encoding="utf-8",
             )
             subprocess.Popen(["cmd", "/c", str(bat_path)], creationflags=0x08000000)
+            root.after(0, root.destroy)
+        elif is_frozen_linux:
+            if not payload.startswith(b"\x7fELF"):
+                raise RuntimeError("Downloaded file is not a valid Linux executable.")
+            exe_path = pathlib.Path(sys.executable).resolve()
+            new_path = exe_path.with_name(exe_path.name + ".new")
+            new_path.write_bytes(payload)
+            helper_path = pathlib.Path(tempfile.gettempdir()) / f"cs_shield_update_{os.getpid()}.sh"
+            helper_path.write_text(
+                "#!/bin/sh\n"
+                "sleep 2\n"
+                f"mv -f -- {shlex.quote(str(new_path))} {shlex.quote(str(exe_path))}\n"
+                f"chmod 755 {shlex.quote(str(exe_path))}\n"
+                f"nohup {shlex.quote(str(exe_path))} >/dev/null 2>&1 &\n"
+                'rm -f -- "$0"\n',
+                encoding="utf-8",
+            )
+            subprocess.Popen(["/bin/sh", str(helper_path)], start_new_session=True,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             root.after(0, root.destroy)
         else:
             script_path = pathlib.Path(__file__).resolve()

@@ -192,7 +192,9 @@ def test_desktop_downloads_and_version():
         assert all_apps.status_code == 200
         with zipfile.ZipFile(io.BytesIO(all_apps.content)) as bundle:
             names = bundle.namelist()
-            assert "docs/RELEASE-NOTES-4.5.0.md" in names
+            assert "docs/RELEASE-NOTES-4.5.1.md" in names
+            assert "backend/app/source_audit.py" in names
+            assert "backend/app/resource_budget.py" in names
             assert not any("4.4.4" in name for name in names)
         guard = c.get("/api/desktop/guard/windows")
         assert guard.status_code == 200 and guard.content[:2] == b"MZ"

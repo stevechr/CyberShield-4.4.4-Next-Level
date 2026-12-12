@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import os
 import pathlib
 import re
 import zipfile
@@ -244,50 +245,71 @@ def scan_source_folder(root_path: str | pathlib.Path, profile: str = "deep") -> 
     report = _base_report(str(root), selected)
     source_bytes = 0
     visited = 0
-    for path in sorted(root.rglob("*")):
-        if path.is_symlink() or not path.is_file():
-            continue
-        rel = path.relative_to(root).as_posix()
-        if _is_ignored(rel):
-            report["files_skipped"] += 1
-            continue
-        visited += 1
+    ignored_dirs = 0
+    for current, dirnames, filenames in os.walk(root, topdown=True, followlinks=False):
+        current_path = pathlib.Path(current)
+        kept_dirs = []
+        for dirname in dirnames:
+            child = current_path / dirname
+            if dirname.lower() in IGNORED_DIRS or child.is_symlink():
+                report["files_skipped"] += 1
+                ignored_dirs += 1
+                continue
+            kept_dirs.append(dirname)
+        dirnames[:] = kept_dirs
+
+        for filename in filenames:
+            path = current_path / filename
+            if path.is_symlink() or not path.is_file():
+                report["files_skipped"] += 1
+                continue
+            rel = path.relative_to(root).as_posix()
+            visited += 1
+            if visited > MAX_ARCHIVE_ENTRIES:
+                report["warnings"].append(f"Folder entry cap reached ({MAX_ARCHIVE_ENTRIES:,} files).")
+                report["files_skipped"] += 1
+                break
+            try:
+                resolved = path.resolve(strict=True)
+                if not resolved.is_relative_to(root):
+                    report["findings"].append(_finding("SRC-ARCHIVE-001", "high", "Source path escaped selected folder", rel, None, "", "Remove links that point outside the selected source folder."))
+                    report["files_skipped"] += 1
+                    continue
+                size = resolved.stat().st_size
+            except OSError as exc:
+                report["files_skipped"] += 1
+                report["warnings"].append(f"Could not inspect {rel[:180]} ({type(exc).__name__}).")
+                continue
+            if size > MAX_UNCOMPRESSED_BYTES:
+                report["files_skipped"] += 1
+                report["warnings"].append(f"Skipped oversized file: {rel[:180]}.")
+                continue
+            base = path.name.lower()
+            if base.startswith(".env") or base in {"id_rsa", "id_ed25519", "credentials", "secrets.yml"} or path.suffix.lower() in {".pem", ".key", ".p12", ".pfx", ".sqlite", ".sqlite3", ".db"}:
+                report["findings"].append(_finding("SEC-SECRET-FILE-001", "high", "Potential secret or private-key file included", rel, None, "", "Remove secrets and private keys from the source folder; rotate any real credentials."))
+            if not _is_source_file(rel):
+                report["files_skipped"] += 1
+                continue
+            report["source_files_found"] += 1
+            if size > MAX_SOURCE_FILE_BYTES or source_bytes + size > MAX_TOTAL_SOURCE_BYTES:
+                report["files_skipped"] += 1
+                report["warnings"].append(f"Skipped source file due to size limits: {rel[:180]}.")
+                continue
+            try:
+                data = resolved.read_bytes()
+            except OSError as exc:
+                report["files_skipped"] += 1
+                report["warnings"].append(f"Could not read {rel[:180]} ({type(exc).__name__}).")
+                continue
+            source_bytes += len(data)
+            report["bytes_scanned"] = source_bytes
+            report["files_scanned"] += 1
+            if base in SOURCE_FILENAMES or base.startswith(".env"):
+                report.setdefault("dependency_manifests", []).append(rel[:500])
+            _scan_text(rel, data.decode("utf-8-sig", "replace"), selected, report["findings"])
         if visited > MAX_ARCHIVE_ENTRIES:
-            report["warnings"].append(f"Folder entry cap reached ({MAX_ARCHIVE_ENTRIES:,} files).")
-            report["files_skipped"] += 1
             break
-        resolved = path.resolve(strict=True)
-        if not resolved.is_relative_to(root):
-            report["findings"].append(_finding("SRC-ARCHIVE-001", "high", "Source path escaped selected folder", rel, None, "", "Remove links that point outside the selected source folder."))
-            report["files_skipped"] += 1
-            continue
-        size = resolved.stat().st_size
-        if size > MAX_UNCOMPRESSED_BYTES:
-            report["files_skipped"] += 1
-            report["warnings"].append(f"Skipped oversized file: {rel[:180]}.")
-            continue
-        base = path.name.lower()
-        if base.startswith(".env") or base in {"id_rsa", "id_ed25519", "credentials", "secrets.yml"} or path.suffix.lower() in {".pem", ".key", ".p12", ".pfx", ".sqlite", ".sqlite3", ".db"}:
-            report["findings"].append(_finding("SEC-SECRET-FILE-001", "high", "Potential secret or private-key file included", rel, None, "", "Remove secrets and private keys from the source folder; rotate any real credentials."))
-        if not _is_source_file(rel):
-            report["files_skipped"] += 1
-            continue
-        report["source_files_found"] += 1
-        if size > MAX_SOURCE_FILE_BYTES or source_bytes + size > MAX_TOTAL_SOURCE_BYTES:
-            report["files_skipped"] += 1
-            report["warnings"].append(f"Skipped source file due to size limits: {rel[:180]}.")
-            continue
-        try:
-            data = resolved.read_bytes()
-        except OSError as exc:
-            report["files_skipped"] += 1
-            report["warnings"].append(f"Could not read {rel[:180]} ({type(exc).__name__}).")
-            continue
-        source_bytes += len(data)
-        report["bytes_scanned"] = source_bytes
-        report["files_scanned"] += 1
-        if base in SOURCE_FILENAMES or base.startswith(".env"):
-            report.setdefault("dependency_manifests", []).append(rel[:500])
-        _scan_text(rel, data.decode("utf-8-sig", "replace"), selected, report["findings"])
+    if ignored_dirs:
+        report["warnings"].append(f"{ignored_dirs} dependency, cache, version-control, or symlinked directories were excluded to keep the scan bounded.")
     report["dependency_manifests"] = sorted(set(report.get("dependency_manifests", [])))
     return _finish(report)

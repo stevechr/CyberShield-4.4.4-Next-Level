@@ -12,6 +12,7 @@ desktop/*.spec
 .vercel
 # PyInstaller desktop builds
 build/
+dist/
 *.spec
 desktop/dist/*
 !desktop/dist/.gitkeep
