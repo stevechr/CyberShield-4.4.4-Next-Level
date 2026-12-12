@@ -4,14 +4,9 @@
     {
       "src": "api/index.py",
       "use": "@vercel/python",
-      "config": {
-        "includeFiles": "desktop/**"
-      }
+      "config": {"includeFiles": "desktop/**"}
     },
-    {
-      "src": "frontend/**",
-      "use": "@vercel/static"
-    }
+    {"src": "frontend/**", "use": "@vercel/static"}
   ],
   "routes": [
     {
@@ -32,23 +27,22 @@
     {
       "src": "^/(?:pay-scan|pricing)(?:\\.html)?$",
       "status": 301,
-      "headers": {
-        "Location": "/scan-scopes.html"
-      }
+      "headers": {"Location": "/scan-scopes.html"}
     },
     {
       "src": "^/(?:contact|service-level-agreement|portal|workspace|admin)(?:\\.html)?$",
       "status": 301,
-      "headers": {
-        "Location": "/"
-      }
+      "headers": {"Location": "/"}
     },
     {
       "src": "^/free-security-tools/?$",
       "status": 301,
-      "headers": {
-        "Location": "/tools.html"
-      }
+      "headers": {"Location": "/tools.html"}
+    },
+    {
+      "src": "^/compare(?:\\.html)?/?$",
+      "status": 301,
+      "headers": {"Location": "/"}
     },
     {
       "src": "/api/(.*)",
