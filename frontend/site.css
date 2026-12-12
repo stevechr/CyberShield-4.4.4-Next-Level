@@ -294,3 +294,27 @@ code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;background:var(-
 
 @media(max-width:960px){.nav-links{display:none}.nav-menu-btn{display:inline-flex}.hero{grid-template-columns:1fr;padding-top:48px}.cards{grid-template-columns:repeat(2,1fr)}.split{grid-template-columns:1fr}.footer-grid{grid-template-columns:1fr 1fr}}
 @media(max-width:580px){.container{padding:0 16px}.nav{height:60px}.brand-mark{width:40px;height:40px}.brand{font-size:12.5px}}
+
+
+/* Shared UI alignment and responsive touch targets */
+.nav{height:auto;min-height:72px}
+.brand-mark{height:44px;width:44px;border-radius:12px}
+.btn,button[type="submit"],input[type="submit"]{min-height:44px}
+.home-page .cards .card{display:flex;flex-direction:column}
+.home-page .cards .card>.eyebrow{align-self:flex-start}
+.home-page .cards .card>div{margin-top:auto!important;padding-top:16px}
+.home-page .cards .card>div .btn{width:100%}
+@media(max-width:580px){
+    .nav{min-height:60px;gap:8px}
+    .brand-mark{width:40px;height:40px}
+    .brand{min-width:0;gap:8px;font-size:12.5px}
+    .brand small{font-size:8px!important;letter-spacing:.1em!important}
+    .nav-right{gap:6px}
+    .theme-toggle{padding:7px 9px}
+    .nav-menu-btn{width:34px}
+}
+@media(max-width:340px){
+    .brand small{display:none!important}
+    .brand{font-size:11px;letter-spacing:.02em}
+    .brand-mark{width:36px;height:36px}
+}
