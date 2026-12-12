@@ -1,6 +1,6 @@
-# CyberSoft Shield Desktop Applications — 4.4.4
+# CyberSoft Shield Desktop Applications — 4.5.0
 
-This release contains two desktop security tools with branded application icons and the 4.4.4 VAPT report export system.
+This release contains two desktop security tools with improved policy checks, more precise exposure validation, and higher-confidence local secret detection.
 
 ## Included applications
 
@@ -8,6 +8,7 @@ This release contains two desktop security tools with branded application icons 
 - Authorized web, LAN and subnet vulnerability assessment.
 - Basic, Advanced and Deep source/ZIP security audit workflows.
 - TLS, HTTP security, host/service and exposed-path checks.
+- HSTS and Content Security Policy quality checks, with stronger verification for exposed files.
 - Local scheduled scans and report export to PDF, HTML, CSV and JSON.
 - Report dropdown: each format offers Scan Only, With Recommendations and Without Recommendations.
 - HTML and PDF reports use the CyberSoft Shield logo, navy/blue styling and severity colour coding.
@@ -15,6 +16,7 @@ This release contains two desktop security tools with branded application icons 
 ### Webroot Guard (`shield_guard_desktop.py`)
 - Local webroot and application-directory inspection.
 - Suspicious PHP/JavaScript, webshell, exposed-secret and upload-folder indicators.
+- Credential-context and entropy checks for hard-coded secrets; secret values are never copied into findings.
 - SHA-256 trusted baselines, file-change comparison and continuous local monitoring.
 - Reports, baselines and event logs are stored outside the selected webroot under `~/.cybersoft-shield/`.
 

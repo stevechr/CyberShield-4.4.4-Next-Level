@@ -163,18 +163,10 @@ def download_all_desktop_apps():
             if source.is_file():
                 zf.write(source, dest)
         project_root = DESKTOP_DIR.parent
-        for rel in ("docs/VAPT-REPORT-4.4.4.md", "docs/RELEASE-NOTES-4.4.4.md"):
+        for rel in ("docs/RELEASE-NOTES-4.5.0.md",):
             source = project_root / rel
             if source.is_file():
                 zf.write(source, rel)
-        # Include the ready-to-extract portable source bundles for each OS.
-        downloads_dir = DESKTOP_DIR / "downloads"
-        if downloads_dir.is_dir():
-            for source in sorted(downloads_dir.glob("*.zip")):
-                zf.write(source, f"downloads/{source.name}")
-            manifest = downloads_dir / "SHA256SUMS-4.4.4.txt"
-            if manifest.is_file():
-                zf.write(manifest, "downloads/SHA256SUMS-4.4.4.txt")
     buf.seek(0)
     return StreamingResponse(buf, media_type="application/zip", headers={
         "Content-Disposition": f'attachment; filename="CyberSoftShield-Desktop-Apps-{DESKTOP_VERSION}-source.zip"'

@@ -8,8 +8,10 @@ reports are written only to paths explicitly selected by the operator.
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 import hashlib
 import json
+import math
 import os
 import re
 import stat
@@ -19,7 +21,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-AGENT_VERSION = "1.0.0"
+AGENT_VERSION = "1.1.0"
 MAX_FILES = 100_000
 MAX_FILE_BYTES = 50 * 1024 * 1024
 MAX_TOTAL_BYTES = 2 * 1024 * 1024 * 1024
@@ -28,8 +30,9 @@ HASH_CHUNK = 1024 * 1024
 SKIP_DIRS = {".git", ".svn", ".hg", ".venv", "__pycache__", ".cache", "node_modules"}
 TEXT_EXTENSIONS = {
     ".php", ".phtml", ".php5", ".pht", ".inc", ".js", ".mjs", ".cjs",
-    ".html", ".htm", ".py", ".sh", ".pl", ".asp", ".aspx", ".jsp", ".cgi",
-    ".txt", ".conf", ".ini", ".yaml", ".yml", ".json", ".xml",
+    ".jsx", ".ts", ".tsx", ".html", ".htm", ".py", ".sh", ".pl", ".asp", ".aspx", ".jsp", ".cgi",
+    ".rb", ".go", ".rs", ".java", ".kt", ".cs", ".tf", ".tfvars", ".toml", ".properties",
+    ".env", ".txt", ".conf", ".ini", ".yaml", ".yml", ".json", ".xml", ".gradle",
 }
 UPLOAD_DIR_NAMES = {"uploads", "upload", "media", "files", "attachments"}
 EXECUTABLE_WEB_EXTENSIONS = {".php", ".phtml", ".php5", ".pht", ".phar", ".asp", ".aspx", ".jsp", ".cgi"}
@@ -44,6 +47,34 @@ RULES = [
     ("critical", "Private key material in webroot", re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----"), "Remove the key from the webroot, rotate it, and store it outside the public document root."),
     ("high", "Cloud access key pattern", re.compile(r"\bAKIA[0-9A-Z]{16}\b"), "Revoke and rotate the exposed key; use a secret manager or workload identity."),
 ]
+
+SECRET_ASSIGNMENT = re.compile(
+    r"(?i)\b(?:api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret|"
+    r"password|passwd|secret|private[_-]?key|bearer)\b\s*[:=]\s*['\"]?"
+    r"([A-Za-z0-9_./+=:-]{20,})"
+)
+SECRET_PLACEHOLDERS = {
+    "changeme", "change-me", "example", "placeholder", "your-secret",
+    "your_api_key", "your-api-key", "replace-me", "redacted", "none", "null",
+}
+
+
+def _shannon_entropy(value: str) -> float:
+    if not value:
+        return 0.0
+    length = len(value)
+    return -sum((count / length) * math.log2(count / length) for count in Counter(value).values())
+
+
+def _looks_like_secret(value: str) -> bool:
+    candidate = value.strip().strip("'\"`;,)}]")
+    normalized = candidate.lower()
+    if len(candidate) < 24 or normalized in SECRET_PLACEHOLDERS:
+        return False
+    if any(marker in normalized for marker in ("${", "process.env", "getenv", "example", "placeholder", "redacted")):
+        return False
+    classes = sum((any(c.islower() for c in candidate), any(c.isupper() for c in candidate), any(c.isdigit() for c in candidate), any(not c.isalnum() for c in candidate)))
+    return classes >= 3 and _shannon_entropy(candidate) >= 3.5
 
 
 def utc_now() -> str:
@@ -110,6 +141,17 @@ def _scan_text(path: Path, relative: str, findings: list[dict], expected_info) -
         for severity, title, pattern, recommendation in RULES:
             if pattern.search(line):
                 _add_finding(findings, relative, severity, title, "A suspicious code pattern matched. Source content is intentionally not copied into the report.", recommendation, line_no)
+        match = SECRET_ASSIGNMENT.search(line)
+        if match and _looks_like_secret(match.group(1)):
+            _add_finding(
+                findings,
+                relative,
+                "high",
+                "High-entropy credential assignment",
+                "A credential-like variable contains a high-entropy hard-coded value. The value is not copied into the report.",
+                "Revoke and rotate the credential, remove it from source history where appropriate, and load it from a secret manager or environment variable.",
+                line_no,
+            )
     return True
 
 
@@ -176,7 +218,10 @@ def scan_root(root_value: str) -> dict:
                 lower_name = filename.lower()
                 in_uploads = any(part in UPLOAD_DIR_NAMES for part in parts_lower[:-1])
 
-                if lower_name in {".env", ".env.production", "id_rsa", "id_ed25519", "credentials.json"} or suffix in {".pem", ".p12", ".pfx", ".key"}:
+                if (lower_name == ".env" or lower_name.startswith(".env.") or lower_name in {
+                    "id_rsa", "id_ed25519", "credentials.json", ".npmrc", ".pypirc",
+                    "secrets.yml", "secrets.yaml", "secrets.json",
+                } or suffix in {".pem", ".p12", ".pfx", ".key", ".jks", ".keystore"}):
                     _add_finding(findings, relative, "high", "Potential secret or private-key file in webroot", "A sensitive configuration or key-like file is present under the selected webroot.", "Move secrets outside the document root, restrict permissions, and rotate exposed credentials.")
                 if in_uploads and suffix in EXECUTABLE_WEB_EXTENSIONS:
                     _add_finding(findings, relative, "critical", "Executable server-side script inside upload directory", "A server-executable file is present beneath an upload/media directory.", "Disable script execution in upload directories, quarantine the file, and investigate its origin.")
@@ -209,6 +254,7 @@ def scan_root(root_value: str) -> dict:
         "summary": {severity: sum(1 for item in findings if item["severity"] == severity) for severity in severity_order},
         "limitations": [
             "Static rules identify suspicious indicators and can produce false positives or miss novel threats.",
+            "High-entropy secret checks are limited to credential-like assignments; high entropy by itself is not reported as a secret.",
             "Files larger than 50 MiB are skipped entirely; binary files and text files larger than 2 MiB are hashed but not content-inspected.",
             "Version-control, dependency, virtual-environment and cache directories are excluded from deep scanning and reported as coverage gaps.",
             "This local agent does not execute files, contact external reputation services, or replace endpoint protection and incident response.",

@@ -30,7 +30,7 @@ def apply_app_icon(root: tk.Tk) -> None:
     except Exception:
         pass
 
-APP_VERSION = "1.1.0"
+APP_VERSION = "1.2.0"
 APP_HOME = Path.home() / ".cybersoft-shield"
 
 
@@ -193,6 +193,11 @@ class ShieldGuardApp:
         findings = report.get("findings", [])
         counts = {level: sum(1 for item in findings if item.get("severity") == level) for level in ("critical", "high", "medium", "low")}
         self._log(f"Scan complete · {report.get('files_scanned', 0)} files · {len(findings)} findings · " + ", ".join(f"{k.upper()} {v}" for k, v in counts.items()))
+        skipped = report.get("skipped", {})
+        skipped_total = sum(value for value in skipped.values() if isinstance(value, int))
+        if skipped_total:
+            self._log("Coverage note · " + ", ".join(f"{key}: {value}" for key, value in skipped.items() if value))
+        self._log("Credential checks use variable context and entropy; secret values are never printed in findings.")
         for item in findings[:250]:
             self._log(f"{item.get('severity', 'info').upper():8} {item.get('path', '')} — {item.get('title', '')}")
         if len(findings) > 250:

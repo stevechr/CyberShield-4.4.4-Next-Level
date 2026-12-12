@@ -62,7 +62,7 @@ def _http_probe_path(host: str, ip: str, port: int, method: str, path: str) -> d
 
 
 def _audit_headers_and_cookies(host: str, headers: dict, findings: list) -> dict:
-    """Inspect server banner disclosure, CORS, and Set-Cookie flags."""
+    """Inspect policy quality, server banner disclosure, CORS, and Set-Cookie flags."""
     summary = {}
     server = headers.get("server")
     powered = headers.get("x-powered-by")
@@ -81,14 +81,15 @@ def _audit_headers_and_cookies(host: str, headers: dict, findings: list) -> dict
     acao = headers.get("access-control-allow-origin")
     acac = headers.get("access-control-allow-credentials")
     if acao == "*":
-        sev = "high" if (acac or "").lower() == "true" else "low"
+        # Browsers reject credentialed CORS responses that use ACAO: *. Do not
+        # label this exploitable without a specific sensitive resource/behavior.
         findings.append(_make_finding(
             host,
             "Wildcard CORS policy (Access-Control-Allow-Origin: *)",
-            sev,
-            "The endpoint allows cross-origin requests from any origin.",
-            {"access_control_allow_origin": acao, "access_control_allow_credentials": acac},
-            "Restrict Access-Control-Allow-Origin to explicit trusted origins.",
+            "info",
+            "The response permits cross-origin reads of resources that browsers can access without credentials. This alone does not prove sensitive data exposure.",
+            {"access_control_allow_origin": acao, "access_control_allow_credentials": acac, "credentialed_wildcard_blocked_by_browsers": (acac or "").lower() == "true"},
+            "Keep wildcard CORS only for intentionally public resources; use an explicit origin allowlist for private data.",
         ))
     set_cookie = headers.get("set-cookie", "")
     if set_cookie:
@@ -104,6 +105,86 @@ def _audit_headers_and_cookies(host: str, headers: dict, findings: list) -> dict
                 {"missing_flags": missing_flags, "set_cookie_sample": set_cookie[:160]},
                 "Set Secure, HttpOnly, and SameSite=Lax/Strict on all session and sensitive cookies.",
             ))
+
+    # Validate policy strength, not just header presence. Values are summarized
+    # as directive names/counts so reports do not echo arbitrary policy text.
+    hsts = headers.get("strict-transport-security", "")
+    if hsts:
+        directives = {}
+        for item in hsts.split(";"):
+            key, sep, value = item.strip().partition("=")
+            if key:
+                directives[key.lower()] = value.strip() if sep else ""
+        age_raw = directives.get("max-age", "")
+        try:
+            age = int(age_raw)
+        except (TypeError, ValueError):
+            age = None
+        summary["hsts"] = {
+            "max_age_seconds": age,
+            "include_subdomains": "includesubdomains" in directives,
+            "preload": "preload" in directives,
+        }
+        if age is None:
+            findings.append(_make_finding(
+                host, "HSTS max-age is missing or invalid", "low",
+                "The Strict-Transport-Security header does not contain a valid max-age value.",
+                {"max_age": age_raw or None},
+                "Set a valid HSTS max-age after verifying HTTPS works for every intended hostname.",
+            ))
+        elif age < 15_552_000:
+            findings.append(_make_finding(
+                host, "HSTS max-age is shorter than six months", "low",
+                "The browser's HTTPS-only protection expires sooner than the commonly recommended six-month period.",
+                {"max_age_seconds": age},
+                "Consider a longer max-age after confirming all affected subdomains support HTTPS.",
+            ))
+
+    csp = headers.get("content-security-policy", "")
+    if csp:
+        directives = {}
+        for item in csp.split(";"):
+            tokens = item.strip().lower().split()
+            if tokens:
+                directives[tokens[0]] = tokens[1:]
+        summary["csp"] = {
+            "directive_count": len(directives),
+            "has_default_src": "default-src" in directives,
+            "has_frame_ancestors": "frame-ancestors" in directives,
+            "has_object_src_none": directives.get("object-src") == ["'none'"],
+        }
+        script_sources = directives.get("script-src", directives.get("default-src", []))
+        risky_script_sources = [v for v in script_sources if v in ("'unsafe-inline'", "'unsafe-eval'", "*")]
+        if risky_script_sources:
+            findings.append(_make_finding(
+                host, "CSP permits risky script sources", "medium",
+                "The Content-Security-Policy script source list includes one or more broad or unsafe script allowances.",
+                {"directive": "script-src" if "script-src" in directives else "default-src", "risky_sources": risky_script_sources},
+                "Remove unsafe-inline/unsafe-eval where possible and replace broad wildcards with explicit trusted sources or nonces/hashes.",
+            ))
+        if "default-src" not in directives:
+            findings.append(_make_finding(
+                host, "CSP has no default-src fallback", "info",
+                "The policy has no default-src directive, so unspecified resource types are not covered by a default rule.",
+                {"directives": sorted(directives)},
+                "Add a restrictive default-src directive and explicitly allow required resource types.",
+            ))
+        if "object-src" not in directives:
+            findings.append(_make_finding(
+                host, "CSP does not restrict plugin objects", "info",
+                "The Content-Security-Policy does not define object-src.",
+                {"directive_present": False},
+                "Set object-src 'none' unless the application intentionally requires embedded plugin content.",
+            ))
+
+    referrer = (headers.get("referrer-policy") or "").lower()
+    if any(token in {part.strip() for part in referrer.split(",")} for token in ("unsafe-url", "no-referrer-when-downgrade")):
+        findings.append(_make_finding(
+            host, "Referrer-Policy may disclose full URLs", "low",
+            "The response uses a policy that can send full URL paths or query strings as referrer data.",
+            {"referrer_policy": referrer},
+            "Use strict-origin-when-cross-origin, same-origin, or a stricter policy that matches product requirements.",
+        ))
     return summary
 
 
@@ -186,18 +267,33 @@ def _audit_dns_security(host: str, findings: list) -> dict:
 
 def _audit_sensitive_paths(host: str, ip: str, port: int, findings: list) -> list[dict]:
     """Check common sensitive/config paths passively with content verification."""
+    def looks_like_env(body: str) -> bool:
+        if "<html" in body[:500].lower() or "<!doctype" in body[:500].lower():
+            return False
+        assignments = re.findall(r"(?m)^[A-Z_][A-Z0-9_]{1,63}=.{1,}$", body)
+        return len(assignments) >= 2
+
+    def looks_like_backup_zip(body: str) -> bool:
+        return body.startswith("PK\x03\x04")
+
+    def looks_like_ds_store(body: str) -> bool:
+        return body.startswith("Bud1")
+
+    def looks_like_actuator_health(body: str) -> bool:
+        return bool(re.search(r'"status"\s*:\s*"(?:UP|DOWN|OUT_OF_SERVICE|UNKNOWN)"', body, re.I))
+
     targets = [
-        ("/.env", "critical", "Environment configuration file (/.env) accessible", lambda s: "=" in s),
+        ("/.env", "critical", "Environment configuration file (/.env) accessible", looks_like_env),
         ("/.git/HEAD", "high", "Git repository metadata (/.git/HEAD) exposed", lambda s: "ref:" in s.lower()),
         ("/.git/config", "high", "Git configuration (/.git/config) exposed", lambda s: "[core]" in s.lower()),
         ("/phpinfo.php", "medium", "PHP diagnostics page (/phpinfo.php) exposed", lambda s: "php version" in s.lower()),
         ("/server-status", "medium", "Server status page (/server-status) exposed", lambda s: "apache" in s.lower() or "scoreboard" in s.lower() or "uptime" in s.lower()),
         ("/actuator/env", "high", "Spring actuator environment endpoint exposed", lambda s: "property" in s.lower() or "activeprofiles" in s.lower()),
-        ("/actuator/health", "low", "Spring Boot Actuator endpoint (/actuator/health) exposed", lambda s: "status" in s.lower()),
+        ("/actuator/health", "low", "Spring Boot Actuator endpoint (/actuator/health) exposed", looks_like_actuator_health),
         ("/swagger.json", "low", "OpenAPI/Swagger specification (/swagger.json) exposed", lambda s: "swagger" in s.lower() or "openapi" in s.lower()),
         ("/wp-json/wp/v2/users", "low", "WordPress user enumeration endpoint exposed", lambda s: "[" in s and "slug" in s.lower()),
-        ("/.DS_Store", "medium", "macOS .DS_Store file exposed", lambda s: len(s) > 0),
-        ("/backup.zip", "high", "Backup archive exposed (/backup.zip)", lambda s: len(s) > 0),
+        ("/.DS_Store", "medium", "macOS .DS_Store file exposed", looks_like_ds_store),
+        ("/backup.zip", "high", "Backup archive exposed (/backup.zip)", looks_like_backup_zip),
         ("/.well-known/security.txt", "info", None, lambda s: True),
         ("/robots.txt", "info", None, lambda s: True),
     ]

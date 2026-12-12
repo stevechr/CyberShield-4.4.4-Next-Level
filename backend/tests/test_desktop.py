@@ -189,7 +189,7 @@ def test_webroot_guard_desktop_module_uses_local_agent_only(tmp_path):
     baseline = __import__("json").loads(baseline_path.read_text(encoding="utf-8"))
     delta = guard.compare_baseline(report, baseline)
     assert delta["modified_files"] == ["index.html"]
-    assert guard.APP_VERSION == "1.1.0"
+    assert guard.APP_VERSION == "1.2.0"
 
 
 
@@ -222,7 +222,7 @@ def test_branded_report_variants_and_current_desktop_version():
     assert "recommendation" not in scan_only.lower()
     assert "Configure a restrictive policy" in full
     assert "Configure a restrictive policy" not in no_recommendation
-    assert desk.APP_VERSION == "4.4.9"
+    assert desk.APP_VERSION == "4.5.0"
     assert b"CRITICAL" in desk.render_pdf_report(report, "scan_only")
 
 

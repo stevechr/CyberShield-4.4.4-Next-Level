@@ -46,7 +46,7 @@ def apply_app_icon(root: tk.Tk) -> None:
     except Exception:
         pass
 
-APP_VERSION = "4.4.9"
+APP_VERSION = "4.5.0"
 DEFAULT_SERVER_URL = os.environ.get("CS_SHIELD_URL", "http://127.0.0.1:3000")  # used only for "Check for Updates"
 CONFIG_DIR = pathlib.Path.home() / ".cybersoft-shield"
 SCHEDULES_FILE = CONFIG_DIR / "schedules.json"
@@ -172,6 +172,72 @@ def compute_risk_score(findings: list[dict]) -> int:
     weights = {"critical": 260, "high": 140, "medium": 65, "low": 25, "info": 5}
     raw = sum(weights.get((f.get("severity") or "info").lower(), 5) for f in findings)
     return min(1000, raw)
+
+
+def audit_header_policy(host: str, headers: dict) -> list[dict]:
+    """Check whether present browser policies are effective, not only present."""
+    findings: list[dict] = []
+    hsts = headers.get("strict-transport-security", "")
+    if hsts:
+        directives = {}
+        for part in hsts.split(";"):
+            key, sep, value = part.strip().partition("=")
+            if key:
+                directives[key.lower()] = value.strip() if sep else ""
+        try:
+            max_age = int(directives.get("max-age", ""))
+        except ValueError:
+            max_age = None
+        if max_age is None:
+            findings.append({
+                "severity": "low", "title": "HSTS max-age missing or invalid",
+                "evidence": {"header": "strict-transport-security", "max_age": directives.get("max-age")},
+                "recommendation": "Set a valid HSTS max-age after confirming HTTPS works for all intended hostnames.",
+            })
+        elif max_age < 15_552_000:
+            findings.append({
+                "severity": "low", "title": "HSTS max-age shorter than six months",
+                "evidence": {"max_age_seconds": max_age},
+                "recommendation": "Consider a longer max-age after verifying all affected subdomains support HTTPS.",
+            })
+
+    csp = headers.get("content-security-policy", "")
+    if csp:
+        directives = {}
+        for part in csp.split(";"):
+            values = part.strip().lower().split()
+            if values:
+                directives[values[0]] = values[1:]
+        scripts = directives.get("script-src", directives.get("default-src", []))
+        risky = [item for item in scripts if item in ("'unsafe-inline'", "'unsafe-eval'", "*")]
+        if risky:
+            findings.append({
+                "severity": "medium", "title": "CSP permits risky script sources",
+                "evidence": {"directive": "script-src" if "script-src" in directives else "default-src", "risky_sources": risky},
+                "recommendation": "Replace unsafe script allowances and broad wildcards with explicit sources, nonces, or hashes.",
+            })
+        if "default-src" not in directives:
+            findings.append({
+                "severity": "info", "title": "CSP has no default-src fallback",
+                "evidence": {"directives": sorted(directives)},
+                "recommendation": "Add a restrictive default-src and explicitly allow required resource types.",
+            })
+        if "object-src" not in directives:
+            findings.append({
+                "severity": "info", "title": "CSP does not restrict plugin objects",
+                "evidence": {"directive_present": False},
+                "recommendation": "Set object-src 'none' unless embedded plugin content is required.",
+            })
+
+    referrer = (headers.get("referrer-policy") or "").lower()
+    policies = {item.strip() for item in referrer.split(",")}
+    if policies.intersection({"unsafe-url", "no-referrer-when-downgrade"}):
+        findings.append({
+            "severity": "low", "title": "Referrer-Policy may disclose full URLs",
+            "evidence": {"referrer_policy": referrer},
+            "recommendation": "Use a stricter policy such as strict-origin-when-cross-origin if compatible with the application.",
+        })
+    return findings
 
 
 def _parse_target(raw: str) -> tuple[str | None, str, int | None, str]:
@@ -333,6 +399,7 @@ def scan_host(target: str, advanced: bool = False, profile: str | None = None) -
 
     if web_res:
         hdrs = web_res.get("headers", {})
+        findings.extend(audit_header_policy(host, hdrs))
         header_rules = [
             ("content-security-policy", "Content Security Policy missing", "low", "Define a restrictive Content-Security-Policy appropriate for the application."),
             ("x-frame-options", "X-Frame-Options missing", "low", "Set X-Frame-Options: DENY or SAMEORIGIN (or CSP frame-ancestors) to prevent clickjacking."),
@@ -343,7 +410,8 @@ def scan_host(target: str, advanced: bool = False, profile: str | None = None) -
         if https_res:
             header_rules.insert(0, ("strict-transport-security", "HTTP Strict Transport Security missing", "medium", "After confirming HTTPS is deployed correctly, configure an appropriate HSTS policy."))
         for h, title, sev, rec in header_rules:
-            if h not in hdrs:
+            csp_frame_protection = h == "x-frame-options" and "frame-ancestors" in (hdrs.get("content-security-policy", "").lower())
+            if h not in hdrs and not csp_frame_protection:
                 findings.append({"severity": sev, "title": title, "evidence": {"missing_header": h, "port": web_res["port"]}, "recommendation": rec})
 
         if is_adv:
@@ -357,10 +425,10 @@ def scan_host(target: str, advanced: bool = False, profile: str | None = None) -
                     })
             if hdrs.get("access-control-allow-origin") == "*":
                 findings.append({
-                    "severity": "medium",
-                    "title": "Permissive Wildcard CORS (Access-Control-Allow-Origin: *)",
-                    "evidence": {"header": "access-control-allow-origin", "value": "*"},
-                    "recommendation": "Restrict CORS origins to trusted domains.",
+                    "severity": "info",
+                    "title": "Wildcard CORS policy observed",
+                    "evidence": {"header": "access-control-allow-origin", "value": "*", "credentials": hdrs.get("access-control-allow-credentials", "false")},
+                    "recommendation": "Use wildcard CORS only for intentionally public resources; allowlist origins for private data. A wildcard alone does not prove sensitive data exposure.",
                 })
             for ck in web_res.get("set_cookies", []):
                 low_ck = ck.lower()
@@ -447,7 +515,20 @@ def scan_host(target: str, advanced: bool = False, profile: str | None = None) -
                 try:
                     pr = _http_probe(host, ip, probe_port, path=path, use_tls=probe_tls)
                     body_low = pr["body"].lower()
-                    if pr["status_code"] == 200 and any(tok in body_low for tok in ("ref:", "=", "php", "swagger", "openapi", "propertysources", "uptime")):
+                    body = pr["body"]
+                    if path == "/.env":
+                        valid_content = "<html" not in body[:500].lower() and len(re.findall(r"(?m)^[A-Z_][A-Z0-9_]{1,63}=.{1,}$", body)) >= 2
+                    elif path == "/.git/HEAD":
+                        valid_content = bool(re.match(r"^ref: refs/(?:heads|tags)/[A-Za-z0-9._/-]+\s*$", body.strip(), re.I))
+                    elif path == "/phpinfo.php":
+                        valid_content = "php version" in body_low and "phpinfo()" in body_low
+                    elif path == "/server-status":
+                        valid_content = "server version" in body_low and "server uptime" in body_low
+                    elif path == "/actuator/env":
+                        valid_content = "propertysources" in body_low and "activeprofiles" in body_low
+                    else:
+                        valid_content = "swagger" in body_low or "openapi" in body_low
+                    if pr["status_code"] == 200 and valid_content:
                         findings.append({"severity": sev, "title": title, "evidence": {"path": path, "status": 200, "port": probe_port}, "recommendation": f"Block public access to {path}."})
                 except Exception:
                     pass

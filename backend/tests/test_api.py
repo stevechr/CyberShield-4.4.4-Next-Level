@@ -158,7 +158,7 @@ def test_url_checker_file_scanner_and_email_security(monkeypatch):
 
 def test_desktop_downloads_and_version():
     import hashlib
-    from app.desktop_api import DESKTOP_SCRIPT_PATH, DESKTOP_SETUP_PATH, DESKTOP_WIN_EXE_PATH, GUARD_WIN_EXE_PATH
+    from app.desktop_api import DESKTOP_LINUX_BIN_PATH, DESKTOP_SCRIPT_PATH, DESKTOP_SETUP_PATH, DESKTOP_WIN_EXE_PATH, GUARD_WIN_EXE_PATH
     with client() as c:
         v = c.get("/api/desktop/version").json()
         assert v["free"] is True
@@ -166,14 +166,17 @@ def test_desktop_downloads_and_version():
         agent = c.get("/api/desktop/agent")
         assert agent.status_code == 200 and b"makes no network requests" in agent.content
         assert v["agent_sha256"] == hashlib.sha256(agent.content).hexdigest()
-        assert v["agent"]["version"] == "1.0.0"
-        assert v["guard"]["version"] == "1.1.0"
+        assert v["agent"]["version"] == "1.1.0"
+        assert v["guard"]["version"] == "1.2.0"
         script = c.get("/api/desktop/download/script")
         assert script.status_code == 200 and f'APP_VERSION = "{v["version"]}"'.encode() in script.content
-        for plat, ext in (("linux", ".sh"),):
-            d = c.get(f"/api/desktop/download/{plat}")
-            assert d.status_code == 200 and ext in d.headers["content-disposition"]
-            assert d.content.startswith(b"#!/usr/bin/env bash")
+        linux = c.get("/api/desktop/download/linux")
+        assert linux.status_code == 200
+        if DESKTOP_LINUX_BIN_PATH.is_file():
+            assert linux.content.startswith(b"\x7fELF")
+        else:
+            assert linux.headers["content-disposition"].endswith('.sh"')
+            assert linux.content.startswith(b"#!/usr/bin/env bash")
         assert "macos" not in v["platforms"]
         assert c.get("/api/desktop/download/macos").status_code == 404
         assert c.get("/api/desktop/guard/macos").status_code == 404
@@ -189,8 +192,8 @@ def test_desktop_downloads_and_version():
         assert all_apps.status_code == 200
         with zipfile.ZipFile(io.BytesIO(all_apps.content)) as bundle:
             names = bundle.namelist()
-            assert any("CyberSoftShieldVA-4.4.4-windows.zip" in name for name in names)
-            assert any("VAPT-REPORT-4.4.4.md" in name for name in names)
+            assert "docs/RELEASE-NOTES-4.5.0.md" in names
+            assert not any("4.4.4" in name for name in names)
         guard = c.get("/api/desktop/guard/windows")
         assert guard.status_code == 200 and guard.content[:2] == b"MZ"
         assert hashlib.sha256(guard.content).hexdigest() == hashlib.sha256(GUARD_WIN_EXE_PATH.read_bytes()).hexdigest()

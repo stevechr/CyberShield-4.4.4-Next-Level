@@ -263,6 +263,10 @@ def run_safe_assessment(hostname):
             ("cross-origin-opener-policy","Cross-Origin-Opener-Policy missing","info","Set Cross-Origin-Opener-Policy to isolate browsing context where appropriate."),
             ("cross-origin-resource-policy","Cross-Origin-Resource-Policy missing","info","Set Cross-Origin-Resource-Policy to control cross-origin resource loading.")]:
             if header not in headers:
+                # CSP frame-ancestors is the modern clickjacking control and
+                # makes a separate X-Frame-Options finding redundant.
+                if header == "x-frame-options" and "frame-ancestors" in (headers.get("content-security-policy", "").lower()):
+                    continue
                 add(title,sev,f"HTTPS response did not include {header}.",{"observed_headers":sorted(headers)} ,rec)
     if http and https and http.get("status_code") in (200,301,302,307,308):
         loc=http.get("headers",{}).get("location","")
