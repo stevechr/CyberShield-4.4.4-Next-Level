@@ -48,11 +48,41 @@
     .rp-high{background:var(--sev-high-bg);color:var(--sev-high-ink)}
     .rp-med{background:var(--sev-med-bg);color:var(--sev-med-ink)}
     .rp-ok{background:var(--badge-up-bg);color:var(--badge-up-ink)}
-    @media(max-width:640px){.trust-strip{grid-template-columns:1fr}}
+    @media(max-width:640px){
+      .hero{padding-top:32px;padding-bottom:36px;gap:28px}
+      .home-page .nav-right{gap:5px}
+      .hero-check{display:grid;grid-template-columns:minmax(0,1fr);max-width:100%}
+      .hero-check input{min-width:0;width:100%}
+      .hero-check .btn{width:100%}
+      .home-actions{display:grid!important;grid-template-columns:minmax(0,1fr);gap:10px!important}
+      .home-actions .btn{width:100%;white-space:normal;text-align:center}
+      .trust-strip{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:18px}
+      .trust-stat{min-width:0;padding:12px}
+      .trust-stat:last-child{grid-column:1/-1}
+      .risk-panel{min-width:0;padding:18px 14px}
+      .risk-panel>div:first-child{flex-wrap:wrap}
+      .risk-row{min-width:0;align-items:flex-start;gap:8px;padding:10px}
+      .risk-row>div{min-width:0;overflow-wrap:anywhere}
+      .risk-row small{display:block;line-height:1.45}
+      .cards{grid-template-columns:minmax(0,1fr)}
+      .card{min-width:0;padding:20px}
+      .home-cta{flex-direction:column;align-items:stretch;padding:24px 18px}
+      .home-cta-actions{display:grid!important;grid-template-columns:minmax(0,1fr);width:100%;gap:10px!important}
+      .home-cta-actions .btn{width:100%;white-space:normal;text-align:center}
+    }
+    @media(max-width:360px){
+      .home-page .nav{gap:6px}
+      .home-page .brand{gap:6px;font-size:11px;letter-spacing:.02em}
+      .home-page .brand small{font-size:7px!important;letter-spacing:.08em!important}
+      .home-page .brand-mark{width:34px;height:34px}
+      .home-page .nav-right{gap:4px}
+      .home-page .theme-toggle{gap:4px;padding:6px 8px;font-size:11px}
+      .home-page .nav-menu-btn{width:32px}
+    }
   </style>
 </head>
 
-<body>
+<body class="home-page">
   <header class="site-header">
     <div class="container nav">
       <a class="brand" href="/"><span class="brand-mark"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3z"/></svg></span><span>CYBERSOFT SHIELD<small style="display:block;color:var(--muted);font-size:9px;letter-spacing:.12em;font-weight:600">STAY AWARE. DEFEND WITH CARE.</small></span></a>
@@ -71,7 +101,7 @@
           <input id="heroHost" type="text" placeholder="Enter your domain (e.g. yoursite.com)" aria-label="Target domain">
           <button class="btn primary" type="submit">Check Now — Free</button>
         </form>
-        <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:12px">
+        <div class="home-actions" style="display:flex;gap:12px;flex-wrap:wrap;margin-top:12px">
           <a class="btn primary" href="/free-scan.html">Run Free Scan</a> <a class="btn secondary" href="/ai-assessment.html">AI Assessment</a>
           <a class="btn secondary" href="/download.html">Download Desktop VA</a>
         </div>
@@ -158,13 +188,13 @@
 
     <section class="section">
       <div class="container">
-        <div class="cta">
+        <div class="cta home-cta">
           <div>
             <span class="eyebrow">ARE YOU SURE YOUR SITE IS SAFE TODAY?</span>
             <h2 style="margin:10px 0 6px">Don't wait for a breach notice to find out.</h2>
             <p class="muted" style="margin:0">Run your first security baseline check in seconds — no login, account, or payment required.</p>
           </div>
-          <div style="display:flex;gap:10px;flex-wrap:wrap;flex-shrink:0">
+          <div class="home-cta-actions" style="display:flex;gap:10px;flex-wrap:wrap;flex-shrink:0">
             <a class="btn primary" href="/free-scan.html">Check My Website Free</a>
             <a class="btn secondary" href="/download.html">Download Desktop VA</a>
           </div>
