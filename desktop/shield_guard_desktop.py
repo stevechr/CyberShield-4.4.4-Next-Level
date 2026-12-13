@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 import tkinter as tk
 from datetime import datetime
 from pathlib import Path
@@ -17,6 +18,11 @@ from tkinter import filedialog, messagebox, ttk
 from agent.cybersoft_shield_agent import (
     AGENT_VERSION, compare_baseline, create_baseline, scan_root, write_json,
 )
+
+try:
+    import updater as update_support
+except ImportError:  # source bundle without the updater module
+    update_support = None
 
 
 def apply_app_icon(root: tk.Tk) -> None:
@@ -48,6 +54,7 @@ class ShieldGuardApp:
         self.interval = tk.IntVar(value=300)
         self.status = tk.StringVar(value="Ready · Local-only analysis")
         self._build()
+        self.root.after(3500, lambda: self.check_updates(silent=True))
 
     def _build(self):
         style = ttk.Style()
@@ -63,7 +70,9 @@ class ShieldGuardApp:
         titlebar = tk.Frame(self.root, bg="#0a1422", padx=14, pady=8)
         titlebar.pack(fill="x")
         tk.Label(titlebar, text="Cybersoft Shield  |  Webroot Guard", bg="#0a1422", fg="#e7eefb", font=("Segoe UI", 10, "bold")).pack(side="left")
-        tk.Label(titlebar, text=f"v{APP_VERSION}  ?  offline", bg="#0a1422", fg="#69d6b0", font=("Segoe UI", 9)).pack(side="right")
+        tk.Label(titlebar, text=f"v{APP_VERSION}  ·  offline", bg="#0a1422", fg="#69d6b0", font=("Segoe UI", 9)).pack(side="right")
+        self.update_btn = self._button(titlebar, "Check for updates", self.check_updates, "#235eaa")
+        self.update_btn.pack(side="right", padx=(0, 10))
         header = tk.Frame(self.root, bg="#101c30", padx=22, pady=18)
         header.pack(fill="x")
         tk.Label(header, text="CYBERSOFT SHIELD", bg="#101c30", fg="#f5f8ff", font=("Segoe UI", 18, "bold")).pack(anchor="w")
@@ -125,6 +134,7 @@ class ShieldGuardApp:
         scanm.add_command(label="Compare with baseline", command=self.compare)
         menubar.add_cascade(label="Scan", menu=scanm)
         helpm = tk.Menu(menubar, tearoff=0)
+        helpm.add_command(label="Check for updates", command=self.check_updates)
         helpm.add_command(label="About", command=self._about)
         menubar.add_cascade(label="Help", menu=helpm)
         self.root.config(menu=menubar)
@@ -146,6 +156,78 @@ class ShieldGuardApp:
 
     def _about(self):
         messagebox.showinfo("About", f"Cybersoft Shield Webroot Guard v{APP_VERSION}\n\nLocal-only webroot integrity and suspicious-file scan.\nNo files are changed. No data leaves this computer.")
+
+    def _set_update_busy(self, busy: bool, text: str = "Check for updates") -> None:
+        def apply():
+            try:
+                self.update_btn.configure(state="disabled" if busy else "normal", text=text)
+            except tk.TclError:
+                pass
+        self.root.after(0, apply)
+
+    def check_updates(self, silent: bool = False):
+        if update_support is None:
+            if not silent:
+                messagebox.showinfo("Updates", "Updates are not available in this source build.\n\nDownload the latest app from cybersoftshield.com/download.html.")
+            return
+        if silent:
+            last_check = int(update_support.load_state("guard").get("last_check") or 0)
+            if time.time() - last_check < 86400:
+                return
+        self._set_update_busy(True, "Checking...")
+
+        def worker():
+            try:
+                info = update_support.fetch_version_info(update_support.DEFAULT_UPDATE_BASE)
+                latest = update_support.app_version(info, "guard")
+                has_update = update_support.is_newer(latest, APP_VERSION)
+                update_support.save_state("guard", last_check=int(time.time()))
+
+                def on_result():
+                    self._set_update_busy(False)
+                    if not has_update:
+                        if not silent:
+                            messagebox.showinfo("Up to Date", f"You are running the latest build (v{APP_VERSION}).")
+                        return
+                    if silent and update_support.load_state("guard").get("skipped_version") == latest:
+                        return
+                    if not messagebox.askyesno("Update Available", f"New version v{latest} is available (you have v{APP_VERSION}).\n\nDownload and install now?"):
+                        update_support.save_state("guard", skipped_version=latest)
+                        return
+                    self._set_update_busy(True, "Updating...")
+
+                    def download_worker():
+                        try:
+                            selection = update_support.asset_for(info, "guard")
+                            if not selection:
+                                raise RuntimeError("No update is available for this platform. Download the latest app from cybersoftshield.com/download.html.")
+                            path, expected, filename = selection
+
+                            def progress(done, total):
+                                text = f"Downloading {int(done * 100 / total)}%" if total else "Downloading..."
+                                self.root.after(0, lambda t=text: (self.update_btn.configure(text=t), self.status.set(t)))
+
+                            downloaded = update_support.download(update_support.DEFAULT_UPDATE_BASE, path, expected, progress)
+                            message = update_support.install(downloaded, info, "guard", filename)
+                            self.root.after(0, lambda: (messagebox.showinfo("Update Ready", f"v{latest}: {message}"), self._close()))
+                        except Exception as exc:
+                            err = str(exc)
+                            self.root.after(0, lambda: (self._set_update_busy(False), messagebox.showerror("Update Failed", err)))
+
+                    threading.Thread(target=download_worker, daemon=True).start()
+
+                self.root.after(0, on_result)
+            except Exception as exc:
+                err = str(exc)
+
+                def on_error():
+                    self._set_update_busy(False)
+                    if not silent:
+                        messagebox.showwarning("Update Check Failed", f"Could not reach the update server.\n\n{err}")
+
+                self.root.after(0, on_error)
+
+        threading.Thread(target=worker, daemon=True).start()
 
     def _path_row(self, parent, label, variable, command):
         frame = tk.Frame(parent, bg="#0b1220")

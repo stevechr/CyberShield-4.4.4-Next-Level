@@ -27,6 +27,11 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlparse
 
+try:
+    import updater as update_support
+except ImportError:  # single-file source download without the updater module
+    update_support = None
+
 _SCRIPT_DIR = pathlib.Path(__file__).resolve().parent
 _PROJECT_ROOT = _SCRIPT_DIR.parent if _SCRIPT_DIR.name.casefold() == "desktop" else _SCRIPT_DIR
 _BACKEND_PATH = str(_PROJECT_ROOT / "backend")
@@ -63,7 +68,7 @@ def apply_app_icon(root: tk.Tk) -> None:
         pass
 
 APP_VERSION = "4.6.0"
-DEFAULT_SERVER_URL = os.environ.get("CS_SHIELD_URL", "http://127.0.0.1:3000")  # used only for "Check for Updates"
+DEFAULT_SERVER_URL = os.environ.get("CS_SHIELD_URL", "https://cybersoftshield.com")  # used only for "Check for Updates"
 CONFIG_DIR = pathlib.Path.home() / ".cybersoft-shield"
 SCHEDULES_FILE = CONFIG_DIR / "schedules.json"
 ASSETS_FILE = CONFIG_DIR / "assets.json"
@@ -1193,16 +1198,6 @@ def render_pdf_report(report: dict, variant: str = "with_recommendations") -> by
     return bytes(out)
 
 
-def _require_secure_update_url(base_url: str) -> None:
-    """Updates replace the running program, so refuse plain-HTTP servers (except loopback)."""
-    u = urlparse(base_url)
-    if u.scheme == "https":
-        return
-    if u.scheme == "http" and (u.hostname or "") in ("127.0.0.1", "localhost", "::1"):
-        return
-    raise RuntimeError("Update server must use https:// (http:// is allowed only for localhost).")
-
-
 def launch_gui() -> None:
     if platform.system() == "Windows":
         try:
@@ -1386,107 +1381,75 @@ def launch_gui() -> None:
     side_dev_lbl = tk.Label(side_status_card, text=f"Host: {get_device_name()}", font=("Segoe UI", 8), anchor="w")
     side_dev_lbl.pack(fill="x", pady=(2, 0))
 
-    def _apply_downloaded_update(base_url: str, latest: str) -> None:
-        import subprocess
-        import tempfile
-        import shlex
+    def _apply_downloaded_update(base_url: str, latest: str, info: dict) -> None:
+        selection = update_support.asset_for(info, "va")
+        if not selection:
+            raise RuntimeError("No update is available for this platform. Download the latest app from cybersoftshield.com/download.html.")
+        path, expected, filename = selection
 
-        is_frozen_win = getattr(sys, "frozen", False) and platform.system() == "Windows"
-        is_frozen_linux = getattr(sys, "frozen", False) and platform.system() == "Linux"
-        dl_path = ("/api/desktop/download/windows" if is_frozen_win else
-                   "/api/desktop/download/linux" if is_frozen_linux else
-                   "/api/desktop/download/script")
-        _require_secure_update_url(base_url)
-        url = base_url + dl_path
-        with urllib.request.urlopen(url, timeout=30) as resp:
-            payload = resp.read()
-        # Integrity: the file must match the hash advertised by /api/desktop/version.
-        with urllib.request.urlopen(base_url + "/api/desktop/version", timeout=10) as vresp:
-            vinfo = json.loads(vresp.read().decode("utf-8"))
-        expected = (vinfo.get("build_sha256") if is_frozen_win else
-                    vinfo.get("linux_build_sha256") if is_frozen_linux else
-                    vinfo.get("script_sha256"))
-        if not expected or hashlib.sha256(payload).hexdigest() != expected:
-            raise RuntimeError("Downloaded update failed its SHA-256 integrity check; update aborted.")
-        if is_frozen_win:
-            if not payload.startswith(b"MZ"):
-                raise RuntimeError("Downloaded file is not a valid Windows executable.")
-            exe_path = pathlib.Path(sys.executable).resolve()
-            new_path = exe_path.with_suffix(".exe.new")
-            new_path.write_bytes(payload)
-            bat_path = pathlib.Path(tempfile.gettempdir()) / "cs_shield_update.bat"
-            bat_path.write_text(
-                "@echo off\r\n"
-                "timeout /t 2 /nobreak >nul\r\n"
-                f'move /y "{new_path}" "{exe_path}" >nul\r\n'
-                f'start "" "{exe_path}"\r\n'
-                f'del "%~f0"\r\n',
-                encoding="utf-8",
-            )
-            subprocess.Popen(["cmd", "/c", str(bat_path)], creationflags=0x08000000)
-            root.after(0, root.destroy)
-        elif is_frozen_linux:
-            if not payload.startswith(b"\x7fELF"):
-                raise RuntimeError("Downloaded file is not a valid Linux executable.")
-            exe_path = pathlib.Path(sys.executable).resolve()
-            new_path = exe_path.with_name(exe_path.name + ".new")
-            new_path.write_bytes(payload)
-            helper_path = pathlib.Path(tempfile.gettempdir()) / f"cs_shield_update_{os.getpid()}.sh"
-            helper_path.write_text(
-                "#!/bin/sh\n"
-                "sleep 2\n"
-                f"mv -f -- {shlex.quote(str(new_path))} {shlex.quote(str(exe_path))}\n"
-                f"chmod 755 {shlex.quote(str(exe_path))}\n"
-                f"nohup {shlex.quote(str(exe_path))} >/dev/null 2>&1 &\n"
-                'rm -f -- "$0"\n',
-                encoding="utf-8",
-            )
-            subprocess.Popen(["/bin/sh", str(helper_path)], start_new_session=True,
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            root.after(0, root.destroy)
-        else:
-            script_path = pathlib.Path(__file__).resolve()
-            script_path.write_bytes(payload)
-            root.after(0, lambda: messagebox.showinfo("Updated", f"Updated to v{latest}. Restarting application..."))
-            subprocess.Popen([sys.executable, str(script_path)])
-            root.after(150, root.destroy)
+        def progress(done: int, total: int) -> None:
+            text = f"Downloading {int(done * 100 / total)}%" if total else f"Downloaded {done // (1024 * 1024)} MB"
+            root.after(0, lambda t=text: (upd_btn.configure(text=t), summary_var.set(f"Downloading update v{latest}...")))
 
-    def check_updates() -> None:
+        downloaded = update_support.download(base_url, path, expected, progress)
+        message = update_support.install(downloaded, info, "va", filename)
+        root.after(0, lambda: (messagebox.showinfo("Update Ready", f"v{latest}: {message}"), root.destroy()))
+
+    def check_updates(silent: bool = False) -> None:
+        if update_support is None:
+            if not silent:
+                messagebox.showinfo("Updates", "Updates are not available in this source build.\n\nDownload the latest app from cybersoftshield.com/download.html.")
+            return
+        if silent:
+            last_check = int(update_support.load_state("va").get("last_check") or 0)
+            if time.time() - last_check < 86400:
+                return
         upd_btn.configure(state="disabled", text="Checking...")
-        base_url = server_var.get().rstrip("/")
+        base_url = server_var.get().strip().rstrip("/")
 
         def worker():
             try:
-                with urllib.request.urlopen(base_url + "/api/desktop/version", timeout=6) as r:
-                    info = json.loads(r.read().decode("utf-8"))
-                latest = info.get("version", APP_VERSION)
-                has_update = latest != APP_VERSION
+                info = update_support.fetch_version_info(base_url)
+                latest = update_support.app_version(info, "va")
+                has_update = update_support.is_newer(latest, APP_VERSION)
+                update_support.save_state("va", last_check=int(time.time()))
 
                 def on_result():
                     upd_btn.configure(state="normal", text="↻   Check for Updates")
                     if not has_update:
-                        messagebox.showinfo("Up to Date", f"You are running the latest build (v{APP_VERSION}).")
+                        if not silent:
+                            messagebox.showinfo("Up to Date", f"You are running the latest build (v{APP_VERSION}).")
+                        return
+                    if silent and update_support.load_state("va").get("skipped_version") == latest:
                         return
                     notes = info.get("notes", "")
-                    if messagebox.askyesno("Update Available", f"New version v{latest} is available!\n\n{notes}\n\nDownload and install now?"):
-                        upd_btn.configure(state="disabled", text="Updating...")
-                        summary_var.set(f"Downloading update v{latest}...")
+                    if not messagebox.askyesno("Update Available", f"New version v{latest} is available (you have v{APP_VERSION}).\n\n{notes}\n\nDownload and install now?"):
+                        update_support.save_state("va", skipped_version=latest)
+                        return
+                    upd_btn.configure(state="disabled", text="Updating...")
+                    summary_var.set(f"Downloading update v{latest}...")
 
-                        def dl_worker():
-                            try:
-                                _apply_downloaded_update(base_url, latest)
-                            except Exception as exc:
-                                err_msg = str(exc)
-                                root.after(0, lambda: (upd_btn.configure(state="normal", text="↻   Check for Updates"), summary_var.set("Update failed."), messagebox.showerror("Update Failed", err_msg)))
+                    def dl_worker():
+                        try:
+                            _apply_downloaded_update(base_url, latest, info)
+                        except Exception as exc:
+                            err_msg = str(exc)
+                            root.after(0, lambda: (upd_btn.configure(state="normal", text="↻   Check for Updates"), summary_var.set("Update failed."), messagebox.showerror("Update Failed", err_msg)))
 
-                        threading.Thread(target=dl_worker, daemon=True).start()
+                    threading.Thread(target=dl_worker, daemon=True).start()
 
                 root.after(0, on_result)
-            except Exception:
-                root.after(0, lambda: (upd_btn.configure(state="normal", text="↻   Check for Updates"), messagebox.showwarning("Offline / Unreachable", "Could not reach the update server. Connect to the internet to check for updates.")))
+            except Exception as exc:
+                err = str(exc)
+
+                def on_error():
+                    upd_btn.configure(state="normal", text="↻   Check for Updates")
+                    if not silent:
+                        messagebox.showwarning("Update Check Failed", f"Could not reach the update server at {base_url}.\n\n{err}")
+
+                root.after(0, on_error)
 
         threading.Thread(target=worker, daemon=True).start()
-
     upd_btn = tk.Button(side_foot, text="↻   Check for Updates", relief="flat", bd=0, font=("Segoe UI", 9, "bold"), pady=8, cursor="hand2", command=check_updates)
     upd_btn.pack(fill="x")
     side_ver = tk.Label(side_foot, text=f"v{APP_VERSION} · Free · Offline Engine", font=("Segoe UI", 8), anchor="center")
@@ -2075,6 +2038,8 @@ def launch_gui() -> None:
     _refresh_sched_tree()
     apply_desktop_theme()
     root.after(5000, _tick_scheduler)
+    # Ask about a new build shortly after launch, at most once a day, never offline.
+    root.after(3500, lambda: check_updates(silent=True))
     root.mainloop()
 
 

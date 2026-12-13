@@ -136,10 +136,10 @@ def test_schedule_helpers():
 
 
 def test_updater_refuses_plain_http_to_remote_hosts():
-    desk._require_secure_update_url("https://scan.example.com")
-    desk._require_secure_update_url("http://127.0.0.1:3000")
-    with pytest.raises(RuntimeError):
-        desk._require_secure_update_url("http://scan.example.com")
+    desk.update_support.require_secure_url("https://scan.example.com")
+    desk.update_support.require_secure_url("http://127.0.0.1:3000")
+    with pytest.raises(ValueError):
+        desk.update_support.require_secure_url("http://scan.example.com")
 
 
 def test_zip_audit_flags_posix_windows_and_mixed_path_traversal(tmp_path):

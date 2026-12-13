@@ -106,12 +106,14 @@ def _stream_tar_member(path: pathlib.Path, member_name: str):
 def desktop_version():
     """Return latest desktop VA tool version & build hash for the in-app 'Check for Updates' button."""
     exe_sha = _sha256_from_manifest(WINDOWS_CHECKSUM_PATH, "CybersoftShieldVA-windows.exe")
+    setup_sha = _sha256_from_manifest(WINDOWS_CHECKSUM_PATH, "CybersoftShield-Setup.exe")
     script_sha = _sha256_file(DESKTOP_SCRIPT_PATH)
     agent_sha = _sha256_file(AGENT_SCRIPT_PATH)
     guard_sha = _sha256_file(GUARD_SCRIPT_PATH)
     return {
         "version": DESKTOP_VERSION,
         "build_sha256": exe_sha,
+        "setup_sha256": setup_sha,
         "linux_build_sha256": _sha256_from_manifest(LINUX_CHECKSUM_PATH, LINUX_VA_MEMBER),
         "script_sha256": script_sha,
         "agent_sha256": agent_sha,
@@ -126,7 +128,7 @@ def desktop_version():
         "free": True,
         "platforms": ["windows", "linux"],
         "agent": {"version": _agent_version(), "download_url": "/api/desktop/agent", "sha256": agent_sha},
-        "guard": {"version": _guard_version(), "script_sha256": guard_sha, "download_urls": {"windows": "/api/desktop/guard/windows", "linux": "/api/desktop/guard/linux"}},
+        "guard": {"version": _guard_version(), "script_sha256": guard_sha, "windows_sha256": _sha256_from_manifest(WINDOWS_CHECKSUM_PATH, "CybersoftShieldGuard-windows.exe"), "linux_sha256": _sha256_from_manifest(LINUX_CHECKSUM_PATH, LINUX_GUARD_MEMBER), "download_urls": {"windows": "/api/desktop/guard/windows", "linux": "/api/desktop/guard/linux"}},
     }
 
 
@@ -165,6 +167,8 @@ def download_guard_desktop(platform_name: str):
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
         zf.write(GUARD_SCRIPT_PATH, "shield_guard_desktop.py")
+        if (DESKTOP_DIR / "updater.py").is_file():
+            zf.write(DESKTOP_DIR / "updater.py", "updater.py")
         zf.write(AGENT_SCRIPT_PATH, "agent/cybersoft_shield_agent.py")
         zf.writestr("agent/__init__.py", '"""Cybersoft Shield agent."""\n')
         logo = DESKTOP_DIR / "assets" / "cyber-soft-shield-logo.png"
@@ -190,6 +194,7 @@ def download_all_desktop_apps():
             DESKTOP_SCRIPT_PATH: "desktop/shield_va_desktop.py",
             GUARD_SCRIPT_PATH: "desktop/shield_guard_desktop.py",
             AGENT_SCRIPT_PATH: "desktop/agent/cybersoft_shield_agent.py",
+            DESKTOP_DIR / "updater.py": "desktop/updater.py",
             DESKTOP_DIR / "agent" / "__init__.py": "desktop/agent/__init__.py",
             DESKTOP_DIR / "README-DESKTOP.md": "README-DESKTOP.md",
             DESKTOP_DIR / "launch-va-windows.bat": "launch-va-windows.bat",
@@ -267,6 +272,8 @@ def download_desktop_tool(platform_name: str):
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
         zf.writestr("shield_va_desktop.py", script_bytes)
+        if (DESKTOP_DIR / "updater.py").is_file():
+            zf.write(DESKTOP_DIR / "updater.py", "updater.py")
         zf.writestr("CybersoftShieldVA.bat", "@echo off\r\npython \"%~dp0shield_va_desktop.py\"\r\nif errorlevel 1 pause\r\n")
         zf.write(DESKTOP_DIR.parent / "backend" / "app" / "__init__.py", "backend/app/__init__.py")
         zf.write(DESKTOP_DIR.parent / "backend" / "app" / "source_audit.py", "backend/app/source_audit.py")

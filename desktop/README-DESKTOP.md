@@ -36,6 +36,19 @@ Python 3.12+ and Tk support are recommended. The desktop apps have no third-part
 
 The installer terms are in [`EULA.txt`](EULA.txt). Check the release's platform-specific SHA-256 manifest before running a downloaded file.
 
+## Updates
+
+Both desktop apps check for a newer build shortly after launch, at most once a day, and ask before downloading anything. The same check is available from the update button (Desktop VA sidebar, Webroot Guard title bar, or Help menu). A check that fails while offline stays silent; a manual check explains the error.
+
+- The update server is `https://cybersoftshield.com` and can be overridden with `CS_SHIELD_URL` (plain HTTP is accepted only for localhost).
+- Downloads are streamed with progress and checked against the SHA-256 hash published by `/api/desktop/version` before they run.
+- On Windows the guided setup installer performs the update, so Windows may ask for administrator approval when the app is installed under Program Files. The installer reopens the app when it finishes.
+- Portable builds replace their own executable after exit; a build installed in a protected folder should use the setup instead.
+- A declined version is remembered and is not offered again automatically; the update button still offers it.
+
+**Publishing an update (maintainers):** bump `APP_VERSION` in both desktop apps and `AppVersion` in `installer.iss`, rebuild with `build-desktop.ps1`, refresh the SHA-256 manifests, publish the new release assets (the download endpoints use `releases/latest`), and deploy the backend so `/api/desktop/version` reports the same version.
+
+
 ## Run from source
 
 Python 3.12+ and Tk support are required. The desktop apps have no third-party runtime dependencies. Use the launch scripts:
