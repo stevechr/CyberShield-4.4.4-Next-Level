@@ -3,7 +3,7 @@
 
 a = Analysis(
     ['desktop/shield_va_desktop.py'],
-    pathex=[],
+    pathex=['backend'],
     binaries=[],
     datas=[('desktop/assets/cyber-soft-shield-logo.png', 'assets'), ('desktop/assets/cybersoft-shield-emblem.png', 'assets')],
     hiddenimports=[],

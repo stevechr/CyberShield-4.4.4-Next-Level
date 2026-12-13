@@ -4,7 +4,8 @@ cd "$(dirname "$0")/.."
 python -m pip install --upgrade pyinstaller
 mkdir -p desktop/dist
 pyinstaller --noconfirm --clean --onefile --windowed --name CybersoftShieldVA \
-  --add-data "desktop/assets/cyber-soft-shield-logo.png:assets" desktop/shield_va_desktop.py
+  --paths backend \
+  --add-data "desktop/assets/cyber-soft-shield-logo.png:assets" --add-data "desktop/assets/cybersoft-shield-emblem.png:assets" desktop/shield_va_desktop.py
 pyinstaller --noconfirm --clean --onefile --windowed --name CybersoftShieldGuard \
   --paths desktop --collect-submodules agent \
   --add-data "desktop/assets/cyber-soft-shield-logo.png:assets" desktop/shield_guard_desktop.py
