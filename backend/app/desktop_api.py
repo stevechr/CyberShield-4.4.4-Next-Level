@@ -215,7 +215,7 @@ def download_all_desktop_apps():
             if source.is_file():
                 zf.write(source, dest)
         project_root = DESKTOP_DIR.parent
-        for rel in ("docs/RELEASE-NOTES-4.6.0.md",):
+        for rel in ("docs/RELEASE-NOTES-4.7.0.md",):
             source = project_root / rel
             if source.is_file():
                 zf.write(source, rel)

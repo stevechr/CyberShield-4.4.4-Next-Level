@@ -1,5 +1,5 @@
 #define AppName "Cybersoft Shield"
-#define AppVersion "4.6.0"
+#define AppVersion "4.7.0"
 #define Publisher "Cybersoft Shield"
 
 [Setup]
