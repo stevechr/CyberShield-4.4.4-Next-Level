@@ -158,7 +158,7 @@ def test_url_checker_file_scanner_and_email_security(monkeypatch):
 
 def test_desktop_downloads_and_version():
     import hashlib
-    from app.desktop_api import DESKTOP_LINUX_BIN_PATH, DESKTOP_SCRIPT_PATH, DESKTOP_SETUP_PATH, DESKTOP_WIN_EXE_PATH, GUARD_WIN_EXE_PATH
+    from app.desktop_api import DESKTOP_LINUX_BIN_PATH, DESKTOP_SCRIPT_PATH, DESKTOP_WIN_EXE_PATH, GUARD_WIN_EXE_PATH, SETUP_RELEASE_URL
     with client() as c:
         v = c.get("/api/desktop/version").json()
         assert v["free"] is True
@@ -181,10 +181,9 @@ def test_desktop_downloads_and_version():
         assert windows.status_code == 200 and windows.content[:2] == b"MZ"
         assert windows.headers["content-disposition"] == f'attachment; filename="CybersoftShieldVA-{v["version"]}.exe"'
         assert hashlib.sha256(windows.content).hexdigest() == hashlib.sha256(DESKTOP_WIN_EXE_PATH.read_bytes()).hexdigest()
-        setup = c.get("/api/desktop/setup")
-        assert setup.status_code == 200 and setup.content[:2] == b"MZ"
-        assert setup.headers["content-disposition"] == 'attachment; filename="CybersoftShield-Setup.exe"'
-        assert hashlib.sha256(setup.content).hexdigest() == hashlib.sha256(DESKTOP_SETUP_PATH.read_bytes()).hexdigest()
+        setup = c.get("/api/desktop/setup", follow_redirects=False)
+        assert setup.status_code == 307
+        assert setup.headers["location"] == SETUP_RELEASE_URL
         all_apps = c.get("/api/desktop/download/all")
         assert all_apps.status_code == 200
         with zipfile.ZipFile(io.BytesIO(all_apps.content)) as bundle:
