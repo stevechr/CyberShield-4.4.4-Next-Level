@@ -138,10 +138,10 @@ main{animation:csFadeUp .35s cubic-bezier(.22,1,.36,1)}
   color:var(--accent);font-size:11px;font-weight:700;cursor:pointer;
 }
 .copy-chip:hover{background:var(--panel2)}
-.nav{height:84px;display:flex;align-items:center;justify-content:space-between;gap:18px}
+.nav{min-height:72px;display:flex;align-items:center;justify-content:space-between;gap:18px}
 .brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:14px;letter-spacing:.06em;color:var(--heading);white-space:nowrap}
 .brand-mark{
-  height:72px;width:72px;border-radius:14px;
+  height:44px;width:44px;border-radius:12px;
   background:transparent;color:#ffffff;
   display:grid;place-items:center;flex-shrink:0;
   box-shadow:0 4px 12px rgba(29,78,216,.28);overflow:hidden;
@@ -202,11 +202,12 @@ main{animation:csFadeUp .35s cubic-bezier(.22,1,.36,1)}
 .btn{
   display:inline-flex;align-items:center;justify-content:center;gap:7px;
   border:1px solid var(--line);border-radius:8px;
-  padding:10px 16px;font-weight:600;font-size:13.5px;
+  min-height:44px;padding:10px 16px;font-weight:600;font-size:13.5px;
   background:var(--panel2);color:var(--heading);
   cursor:pointer;transition:background .15s,border-color .15s,opacity .15s;
 }
 .btn:hover{border-color:var(--line-hover);filter:brightness(.97)}
+button[type="submit"],input[type="submit"]{min-height:44px}
 .btn.primary{
   background:linear-gradient(135deg,#2563eb,#1d4ed8);
   border-color:#1d4ed8;color:#ffffff;
@@ -243,6 +244,10 @@ h3{font-size:16px;font-weight:600;margin:0 0 8px;color:var(--heading)}
 }
 .card:hover{border-color:var(--line-hover);transform:translateY(-3px);box-shadow:var(--shadow-lg),var(--inner-glow)}
 .card p{color:var(--muted);font-size:13.5px;margin-bottom:0}
+.home-page .cards .card{display:flex;flex-direction:column}
+.home-page .cards .card>.eyebrow{align-self:flex-start}
+.home-page .cards .card>div{margin-top:auto!important;padding-top:16px}
+.home-page .cards .card>div .btn{width:100%}
 .feature-list{padding:0;list-style:none;color:var(--text)}
 .feature-list li{padding:5px 0;font-size:13.5px}
 .feature-list li:before{content:"—";color:var(--muted);margin-right:10px}
@@ -293,28 +298,5 @@ code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;background:var(-
 .sev.info{background:var(--sev-info-bg);color:var(--sev-info-ink)}
 
 @media(max-width:960px){.nav-links{display:none}.nav-menu-btn{display:inline-flex}.hero{grid-template-columns:1fr;padding-top:48px}.cards{grid-template-columns:repeat(2,1fr)}.split{grid-template-columns:1fr}.footer-grid{grid-template-columns:1fr 1fr}}
-@media(max-width:580px){.container{padding:0 16px}.nav{height:60px}.brand-mark{width:40px;height:40px}.brand{font-size:12.5px}}
-
-
-/* Shared UI alignment and responsive touch targets */
-.nav{height:auto;min-height:72px}
-.brand-mark{height:44px;width:44px;border-radius:12px}
-.btn,button[type="submit"],input[type="submit"]{min-height:44px}
-.home-page .cards .card{display:flex;flex-direction:column}
-.home-page .cards .card>.eyebrow{align-self:flex-start}
-.home-page .cards .card>div{margin-top:auto!important;padding-top:16px}
-.home-page .cards .card>div .btn{width:100%}
-@media(max-width:580px){
-    .nav{min-height:60px;gap:8px}
-    .brand-mark{width:40px;height:40px}
-    .brand{min-width:0;gap:8px;font-size:12.5px}
-    .brand small{font-size:8px!important;letter-spacing:.1em!important}
-    .nav-right{gap:6px}
-    .theme-toggle{padding:7px 9px}
-    .nav-menu-btn{width:34px}
-}
-@media(max-width:340px){
-    .brand small{display:none!important}
-    .brand{font-size:11px;letter-spacing:.02em}
-    .brand-mark{width:36px;height:36px}
-}
+@media(max-width:580px){.container{padding:0 16px}.nav{min-height:60px;gap:8px}.brand-mark{width:40px;height:40px}.brand{min-width:0;gap:8px;font-size:12.5px}.brand small{font-size:8px!important;letter-spacing:.1em!important}.nav-right{gap:6px}.theme-toggle{padding:7px 9px;min-height:34px;height:34px}.nav-menu-btn{width:34px;height:34px}}
+@media(max-width:340px){.brand small{display:none!important}.brand{font-size:11px;letter-spacing:.02em}.brand-mark{width:36px;height:36px}}
