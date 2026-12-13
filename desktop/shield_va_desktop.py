@@ -34,6 +34,7 @@ if _BACKEND_PATH not in sys.path:
     sys.path.insert(0, _BACKEND_PATH)
 from app.source_audit import scan_source_folder, scan_source_zip
 from app.resource_budget import scan_workers
+from app.active_engine import run_active_assessment
 
 
 def resource_path(relative: str) -> pathlib.Path:
@@ -44,15 +45,10 @@ def resource_path(relative: str) -> pathlib.Path:
 def _report_logo_data_uri(max_px: int = 320) -> str:
     """Return the genuine shield emblem as a compact PNG data URI for reports."""
     try:
-        from PIL import Image
         path = resource_path("assets/cybersoft-shield-emblem.png")
         if not path.is_file():
             path = resource_path("assets/cyber-soft-shield-logo.png")
-        image = Image.open(path).convert("RGBA")
-        image.thumbnail((max_px, max_px))
-        buf = io.BytesIO()
-        image.save(buf, format="PNG", optimize=True)
-        return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+        return "data:image/png;base64," + base64.b64encode(path.read_bytes()).decode("ascii")
     except Exception:
         return ""
 
@@ -66,7 +62,7 @@ def apply_app_icon(root: tk.Tk) -> None:
     except Exception:
         pass
 
-APP_VERSION = "4.5.1"
+APP_VERSION = "4.6.0"
 DEFAULT_SERVER_URL = os.environ.get("CS_SHIELD_URL", "http://127.0.0.1:3000")  # used only for "Check for Updates"
 CONFIG_DIR = pathlib.Path.home() / ".cybersoft-shield"
 SCHEDULES_FILE = CONFIG_DIR / "schedules.json"
@@ -327,7 +323,9 @@ def _parse_target(raw: str) -> tuple[str | None, str, int | None, str]:
     return (None, host_part.strip("[]").lower().rstrip("."), None, base_path)
 
 
-def _http_probe(host: str, ip: str, port: int, path: str = "/", method: str = "GET", use_tls: bool | None = None) -> dict:
+def _http_probe(host: str, ip: str, port: int, path: str = "/", method: str = "GET",
+                use_tls: bool | None = None, body: bytes | None = None,
+                extra_headers: dict | None = None) -> dict:
     started = time.monotonic()
     if use_tls is None:
         use_tls = port in (443, 8443)
@@ -360,7 +358,22 @@ def _http_probe(host: str, ip: str, port: int, path: str = "/", method: str = "G
             cert_info["tls_cipher"] = cipher[0] if cipher else None
 
         host_hdr = host if port in (80, 443) else f"{host}:{port}"
-        req = f"{method} {path} HTTP/1.1\r\nHost: {host_hdr}\r\nUser-Agent: CybersoftShield-DesktopVA/{APP_VERSION}\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n".encode("ascii")
+        safe_path = (path or "/").replace("\r", "").replace("\n", "")
+        request_headers = {
+            "Host": host_hdr,
+            "User-Agent": f"CybersoftShield-DesktopVA/{APP_VERSION}",
+            "Accept-Encoding": "identity",
+            "Connection": "close",
+        }
+        for key, value in (extra_headers or {}).items():
+            clean_key = str(key).replace("\r", "").replace("\n", "").strip()
+            clean_value = str(value).replace("\r", "").replace("\n", "").strip()
+            if clean_key and clean_key.lower() not in ("host", "content-length"):
+                request_headers[clean_key] = clean_value
+        if body is not None:
+            request_headers["Content-Length"] = str(len(body))
+        head = "\r\n".join(f"{key}: {value}" for key, value in request_headers.items())
+        req = (f"{method} {safe_path} HTTP/1.1\r\n{head}\r\n\r\n").encode("ascii", "replace") + (body or b"")
         sock.sendall(req)
         data = b""
         while len(data) < 32768:
@@ -544,6 +557,7 @@ def scan_host(target: str, advanced: bool = False, profile: str | None = None) -
                 })
 
     open_ports = []
+    active_scan = None
     if is_adv:
         port_list = list(COMMON_PORTS)
         if explicit_port and all(p != explicit_port for p, _ in port_list):
@@ -640,6 +654,35 @@ def scan_host(target: str, advanced: bool = False, profile: str | None = None) -
                 except Exception:
                     pass
 
+            # Bounded active engine: crawl the scanned origin, match evidence templates,
+            # import API documents, and diff GET parameters with benign markers.
+            try:
+                active_scheme = "https" if probe_tls else "http"
+                active_netloc = host if probe_port in (80, 443) else f"{host}:{probe_port}"
+                active_base = f"{active_scheme}://{active_netloc}{base_path or '/'}"
+
+                def _active_fetch(url: str, method: str = "GET", headers: dict | None = None,
+                                  body: bytes | None = None) -> dict:
+                    parsed_url = urlparse(url)
+                    req_path = parsed_url.path or "/"
+                    if parsed_url.query:
+                        req_path += "?" + parsed_url.query
+                    probe_res = _http_probe(host, ip, probe_port, path=req_path, method=method,
+                                            use_tls=probe_tls, body=body, extra_headers=headers)
+                    return {"status": probe_res.get("status_code"), "headers": probe_res.get("headers", {}),
+                            "body": probe_res.get("body", ""), "error": None}
+
+                active = run_active_assessment(_active_fetch, active_base, max_pages=20, max_params=8,
+                                               max_requests=140)
+                findings.extend(active["findings"])
+                active_scan = active["summary"]
+                checks.append({"check": "active_web_assessment", "status": "passed",
+                               "detail": f"{active_scan['pages_crawled']} pages, "
+                                         f"{active_scan['parameters_tested']} parameters, "
+                                         f"{active_scan['requests_made']} requests"})
+            except Exception as exc:
+                checks.append({"check": "active_web_assessment", "status": "failed", "detail": type(exc).__name__})
+
     if not web_res and not open_ports:
         findings.append({
             "severity": "info",
@@ -656,6 +699,7 @@ def scan_host(target: str, advanced: bool = False, profile: str | None = None) -
         "tls_expires_at": (https_res or {}).get("tls_expires_at"),
         "tls_protocol": (https_res or {}).get("tls_protocol"),
         "open_ports": open_ports,
+        "active_scan": active_scan,
         "checks": checks,
         "risk_score": compute_risk_score(sorted_f),
         "findings": sorted_f,
