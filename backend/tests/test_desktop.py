@@ -77,6 +77,48 @@ def test_basic_and_advanced_scans_work_without_any_key(local_server):
     assert any(p["port"] == port for p in adv["open_ports"])
 
 
+@pytest.fixture()
+def reflecting_server():
+    from urllib.parse import parse_qs, urlsplit
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            parsed = urlsplit(self.path)
+            if parsed.path == "/":
+                body = '<html><body><a href="/page?q=hello">page</a></body></html>'
+            elif parsed.path == "/page":
+                value = (parse_qs(parsed.query).get("q") or [""])[0]
+                body = f"<html><body>You searched: {value}</body></html>"
+            else:
+                self.send_response(404)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            raw = body.encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+
+        def log_message(self, *a):
+            return
+
+    srv = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    yield srv.server_address[1]
+    srv.shutdown()
+    srv.server_close()
+
+
+def test_advanced_scan_runs_active_engine(reflecting_server):
+    report = desk.scan_host(f"http://127.0.0.1:{reflecting_server}", advanced=True)
+    titles = [finding["title"] for finding in report["findings"]]
+    assert "Reflected input (possible XSS)" in titles
+    assert report["active_scan"]["pages_crawled"] >= 2
+    assert report["active_scan"]["parameters_tested"] >= 1
+
+
 def test_scheduled_advanced_and_zip_scans_no_longer_need_a_license(local_server, tmp_path):
     rep = desk.execute_scheduled_scan({"id": "T1", "target": f"http://127.0.0.1:{local_server}", "scan_type": "advanced"}, save_report=False)
     assert rep["findings"]
@@ -235,7 +277,7 @@ def test_branded_report_variants_and_current_desktop_version():
     assert "recommendation" not in scan_only.lower()
     assert "Configure a restrictive policy" in full
     assert "Configure a restrictive policy" not in no_recommendation
-    assert desk.APP_VERSION == "4.5.1"
+    assert desk.APP_VERSION == "4.6.0"
     assert b"CRITICAL" in desk.render_pdf_report(report, "scan_only")
 
 
