@@ -8,8 +8,10 @@ import hashlib
 import re
 import socket
 import ssl
+from urllib.parse import urlsplit
 import dns.resolver
 from app.config import settings
+from app.active_engine import run_active_assessment
 
 
 def _make_finding(host: str, title: str, severity: str, description: str, evidence: dict, recommendation: str) -> dict:
@@ -25,15 +27,25 @@ def _make_finding(host: str, title: str, severity: str, description: str, eviden
     }
 
 
-def _http_probe_path(host: str, ip: str, port: int, method: str, path: str) -> dict:
+def _http_probe_path(host: str, ip: str, port: int, method: str, path: str,
+                     body: bytes | None = None, extra_headers: dict | None = None) -> dict:
     """Send a bounded HTTP/HTTPS request for a single path and return status, headers, and snippet."""
-    req = (
-        f"{method} {path} HTTP/1.1\r\n"
-        f"Host: {host}\r\n"
-        f"User-Agent: CybersoftShield-VA/3.0\r\n"
-        f"Accept-Encoding: identity\r\n"
-        f"Connection: close\r\n\r\n"
-    ).encode("ascii")
+    safe_path = (path or "/").replace("\r", "").replace("\n", "")
+    request_headers = {
+        "Host": host if port in (80, 443) else f"{host}:{port}",
+        "User-Agent": "CybersoftShield-VA/3.0",
+        "Accept-Encoding": "identity",
+        "Connection": "close",
+    }
+    for key, value in (extra_headers or {}).items():
+        clean_key = str(key).replace("\r", "").replace("\n", "").strip()
+        clean_value = str(value).replace("\r", "").replace("\n", "").strip()
+        if clean_key and clean_key.lower() not in ("host", "content-length"):
+            request_headers[clean_key] = clean_value
+    if body is not None:
+        request_headers["Content-Length"] = str(len(body))
+    head = "\r\n".join(f"{key}: {value}" for key, value in request_headers.items())
+    req = f"{method} {safe_path} HTTP/1.1\r\n{head}\r\n\r\n".encode("ascii", "replace") + (body or b"")
     raw = socket.create_connection((ip, port), timeout=min(settings.scan_connect_timeout, 3))
     try:
         raw.settimeout(min(settings.scan_total_timeout, 5))
@@ -534,6 +546,34 @@ def run_deep_va(host: str, tier: str, base_result: dict) -> dict:
         base_result["tls_cipher"] = infra["tls_cipher"]
         base_result["open_ports"] = infra["open_ports"]
         checks.append({"type": "tls_cipher_and_ports", "status": "passed", "evidence": {"open_ports": len(infra["open_ports"]), "tls": infra["tls_cipher"].get("protocol")}})
+
+    # Advanced: bounded active engine (crawl, templates, API import, GET parameter diffs).
+    # The request budget keeps this within a serverless time limit; the desktop app
+    # runs the same engine with a much larger budget.
+    if tier == "advanced-scan" and ip and probe_port:
+        try:
+            active_base = f"{'https' if probe_port == 443 else 'http'}://{host}" + ("" if probe_port in (80, 443) else f":{probe_port}")
+
+            def _active_fetch(url: str, method: str = "GET", headers: dict | None = None,
+                              body: bytes | None = None) -> dict:
+                parts = urlsplit(url)
+                path = parts.path or "/"
+                if parts.query:
+                    path += "?" + parts.query
+                res = _http_probe_path(host, ip, probe_port, method, path, body=body, extra_headers=headers)
+                return {"status": res.get("status_code"), "headers": res.get("headers", {}),
+                        "body": res.get("body_snippet", ""), "error": None}
+
+            active = run_active_assessment(_active_fetch, active_base, max_pages=4, max_params=2,
+                                           max_requests=30, max_template_probes=6)
+            findings.extend(active["findings"])
+            base_result["active_scan"] = active["summary"]
+            checks.append({"type": "active_web_assessment", "status": "passed",
+                           "evidence": {"pages": active["summary"]["pages_crawled"],
+                                        "parameters": active["summary"]["parameters_tested"],
+                                        "requests": active["summary"]["requests_made"]}})
+        except Exception as exc:
+            checks.append({"type": "active_web_assessment", "status": "failed", "evidence": {"reason": type(exc).__name__}})
 
     base_result["checks"] = checks
     base_result["findings"] = findings

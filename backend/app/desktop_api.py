@@ -199,12 +199,13 @@ def download_all_desktop_apps():
             DESKTOP_DIR.parent / "backend" / "app" / "__init__.py": "backend/app/__init__.py",
             DESKTOP_DIR.parent / "backend" / "app" / "source_audit.py": "backend/app/source_audit.py",
             DESKTOP_DIR.parent / "backend" / "app" / "resource_budget.py": "backend/app/resource_budget.py",
+            DESKTOP_DIR.parent / "backend" / "app" / "active_engine.py": "backend/app/active_engine.py",
         }
         for source, dest in files.items():
             if source.is_file():
                 zf.write(source, dest)
         project_root = DESKTOP_DIR.parent
-        for rel in ("docs/RELEASE-NOTES-4.5.1.md",):
+        for rel in ("docs/RELEASE-NOTES-4.6.0.md",):
             source = project_root / rel
             if source.is_file():
                 zf.write(source, rel)
@@ -273,6 +274,7 @@ def download_desktop_tool(platform_name: str):
         zf.write(DESKTOP_DIR.parent / "backend" / "app" / "__init__.py", "backend/app/__init__.py")
         zf.write(DESKTOP_DIR.parent / "backend" / "app" / "source_audit.py", "backend/app/source_audit.py")
         zf.write(DESKTOP_DIR.parent / "backend" / "app" / "resource_budget.py", "backend/app/resource_budget.py")
+        zf.write(DESKTOP_DIR.parent / "backend" / "app" / "active_engine.py", "backend/app/active_engine.py")
         logo = DESKTOP_DIR / "assets" / "cyber-soft-shield-logo.png"
         if logo.is_file():
             zf.write(logo, "assets/cyber-soft-shield-logo.png")
