@@ -21,6 +21,7 @@ Both desktop apps can now update themselves from inside the app:
 
 - Version 4.7.0 bundles the update support in the Windows and Linux builds.
 - The Windows guided setup installs both Desktop VA and Webroot Guard.
+- The Linux Desktop VA build now includes the backend modules it needs, fixing a startup error in earlier Linux builds.
 
 ## Limits
 
