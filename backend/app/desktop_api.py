@@ -8,7 +8,7 @@ import re
 import tarfile
 import zipfile
 from fastapi import APIRouter, HTTPException
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, RedirectResponse, StreamingResponse
 
 router = APIRouter(prefix="/api/desktop", tags=["desktop-va-tool"])
 
@@ -56,6 +56,10 @@ DESKTOP_LINUX_BIN_PATH = DESKTOP_DIR / "dist" / "CybersoftShieldVA-linux"
 GUARD_WIN_EXE_PATH = DESKTOP_DIST_DIR / "CybersoftShieldGuard-windows.exe"
 GUARD_LINUX_BIN_PATH = DESKTOP_DIST_DIR / "CybersoftShieldGuard-linux"
 DESKTOP_SETUP_PATH = DESKTOP_DIST_DIR / "CybersoftShield-Setup.exe"
+# The setup wizard is larger than GitHub's browser upload limit, so the current
+# build is published as a release asset and served from there.
+SETUP_RELEASE_URL = ("https://github.com/stevechr/CyberShield-4.4.4-Next-Level"
+                     "/releases/latest/download/CybersoftShield-Setup.exe")
 
 
 def _sha256_file(path: pathlib.Path) -> str | None:
@@ -131,14 +135,8 @@ def download_webroot_agent():
 
 @router.get("/setup")
 def download_windows_setup():
-    """Download the current Windows setup wizard and its license agreement."""
-    if not DESKTOP_SETUP_PATH.is_file():
-        raise HTTPException(404, "Windows setup package is not available in this deployment.")
-    return FileResponse(
-        DESKTOP_SETUP_PATH,
-        media_type="application/vnd.microsoft.portable-executable",
-        filename="CybersoftShield-Setup.exe",
-    )
+    """Redirect to the current Windows setup wizard published as a release asset."""
+    return RedirectResponse(SETUP_RELEASE_URL, status_code=307)
 
 
 @router.get("/guard/{platform_name}")
