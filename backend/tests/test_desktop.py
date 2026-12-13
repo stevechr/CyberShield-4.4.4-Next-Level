@@ -11,6 +11,19 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "desktop"))
 import shield_va_desktop as desk  # noqa: E402
 
 
+def test_advanced_header_policy_checks():
+    findings = desk.audit_header_policy("example.test", {
+        "permissions-policy": "camera=*, geolocation=*",
+        "cross-origin-opener-policy": "unsafe-none",
+        "cross-origin-resource-policy": "cross-origin",
+    })
+    titles = {f["title"] for f in findings}
+    assert "Permissions-Policy allows sensitive features broadly" in titles
+    assert "Cross-Origin-Opener-Policy is permissive" in titles
+    assert "Cross-Origin-Resource-Policy allows cross-origin reads" in titles
+    assert "X-Permitted-Cross-Domain-Policies missing" in titles
+
+
 def test_no_licensing_code_left():
     src = (Path(desk.__file__)).read_text(encoding="utf-8").lower()
     for word in ("license_key", "load_local_license", "activate", "csva-", "/licenses/"):

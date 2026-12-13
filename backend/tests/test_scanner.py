@@ -42,6 +42,26 @@ def test_tls_validation_failure_is_reported_without_crashing(monkeypatch):
     assert calls["count"]==3  # failed verified TLS, fallback TLS metadata, HTTP
     assert result["checks"][0]["status"]=="failed"
 
+def test_header_quality_findings_use_fetched_headers_only(monkeypatch):
+    import app.scanner as scanner
+    monkeypatch.setattr(scanner,"resolve_public",lambda host:["8.8.8.8"])
+    def probe(host,ip,port,verify_tls=True):
+        return {"port":port,"status_code":200,"headers":{
+            "strict-transport-security":"max-age=300",
+            "content-security-policy":"default-src 'self' 'unsafe-inline'",
+            "set-cookie":"sid=abc; Path=/",
+        },"tls":True,"tls_days_left":100,"latency_ms":10}
+    monkeypatch.setattr(scanner,"_probe",probe)
+    monkeypatch.setattr(scanner,"_probe_get",lambda *a,**k:{"headers":{},"body":""})
+    result=scanner.run_safe_assessment("example.com")
+    titles={f["title"] for f in result["findings"]}
+    assert "Weak HSTS max-age" in titles
+    assert "Permissive CSP script sources" in titles
+    assert "Cookies missing protective flags" in titles
+    # Evidence must not leak the raw cookie value.
+    assert all("abc" not in str(f["evidence"]) for f in result["findings"])
+
+
 def test_http_probe_sends_real_crlf_request_lines():
     from app.scanner import _read_head
     class FakeSocket:
