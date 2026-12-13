@@ -167,6 +167,9 @@ def download_guard_desktop(platform_name: str):
         logo = DESKTOP_DIR / "assets" / "cyber-soft-shield-logo.png"
         if logo.is_file():
             zf.write(logo, "assets/cyber-soft-shield-logo.png")
+        emblem = DESKTOP_DIR / "assets" / "cybersoft-shield-emblem.png"
+        if emblem.is_file():
+            zf.write(emblem, "assets/cybersoft-shield-emblem.png")
         zf.writestr("README.txt", "Run with Python 3.12+ and Tk support: python shield_guard_desktop.py\n")
     buf.seek(0)
     return StreamingResponse(buf, media_type="application/zip", headers={"Content-Disposition": f'attachment; filename="CybersoftShieldGuard-{_guard_version()}-{plat}-source.zip"'})
@@ -193,6 +196,7 @@ def download_all_desktop_apps():
             DESKTOP_DIR / "build-desktop.ps1": "build-desktop.ps1",
             DESKTOP_DIR / "build-desktop.sh": "build-desktop.sh",
             DESKTOP_DIR / "assets" / "cyber-soft-shield-logo.png": "assets/cyber-soft-shield-logo.png",
+            DESKTOP_DIR / "assets" / "cybersoft-shield-emblem.png": "assets/cybersoft-shield-emblem.png",
             DESKTOP_DIR / "assets" / "cybersoft-shield.ico": "assets/cybersoft-shield.ico",
             DESKTOP_DIR.parent / "backend" / "app" / "__init__.py": "backend/app/__init__.py",
             DESKTOP_DIR.parent / "backend" / "app" / "source_audit.py": "backend/app/source_audit.py",
@@ -274,6 +278,9 @@ def download_desktop_tool(platform_name: str):
         logo = DESKTOP_DIR / "assets" / "cyber-soft-shield-logo.png"
         if logo.is_file():
             zf.write(logo, "assets/cyber-soft-shield-logo.png")
+        emblem = DESKTOP_DIR / "assets" / "cybersoft-shield-emblem.png"
+        if emblem.is_file():
+            zf.write(emblem, "assets/cybersoft-shield-emblem.png")
     buf.seek(0)
     filename = f"cybersoft-shield-va-{plat}-{DESKTOP_VERSION}.zip"
     return StreamingResponse(

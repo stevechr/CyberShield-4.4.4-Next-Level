@@ -262,6 +262,37 @@ def _audit_dns_security(host: str, findings: list) -> dict:
             {"caa_records": []},
             "Publish a CAA DNS record specifying authorized Certificate Authorities.",
         ))
+
+    # Correlation checks from data already fetched: no new DNS/network I/O.
+    for spf in spf_records[:2]:
+        includes = len(re.findall(r"\binclude\s*:", spf, re.I))
+        if includes >= 5:
+            findings.append(_make_finding(
+                host, "SPF include chain is large", "low",
+                "The SPF record includes many external domains, which can approach the 10-DNS-lookup limit and weaken validation.",
+                {"spf_include_count": includes, "spf_record_count": len(spf_records)},
+                "Flatten or simplify the SPF record and keep total DNS lookups below 10.",
+            ))
+            break
+    for dmarc in [t for t in records["DMARC"] if "v=dmarc1" in t.lower()][:2]:
+        pct_match = re.search(r"\bpct\s*=\s*(\d{1,3})", dmarc, re.I)
+        pct = int(pct_match.group(1)) if pct_match else None
+        if pct is not None and pct < 100:
+            findings.append(_make_finding(
+                host, "DMARC applies to a subset of mail", "low",
+                "The DMARC pct tag applies the policy to less than 100 percent of messages.",
+                {"pct": pct},
+                "Set pct=100 once reporting and alignment are verified.",
+            ))
+            break
+    caa_valid = any("issue " in c.lower() or "issuewild " in c.lower() for c in records["CAA"])
+    if records["CAA"] and not caa_valid:
+        findings.append(_make_finding(
+            host, "CAA record has no issue directive", "info",
+            "CAA records exist but none contain an issue or issuewild directive that restricts certificate issuance.",
+            {"caa_record_count": len(records["CAA"])},
+            "Add an issue directive naming the authorized Certificate Authority.",
+        ))
     return records
 
 

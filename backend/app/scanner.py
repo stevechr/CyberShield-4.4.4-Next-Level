@@ -268,6 +268,36 @@ def run_safe_assessment(hostname):
                 if header == "x-frame-options" and "frame-ancestors" in (headers.get("content-security-policy", "").lower()):
                     continue
                 add(title,sev,f"HTTPS response did not include {header}.",{"observed_headers":sorted(headers)} ,rec)
+        # Correlation checks: inspect the quality of headers we already fetched,
+        # with no additional network requests. Only directive names and bounded
+        # token summaries are reported, never raw cookie or header values.
+        hsts=(headers.get("strict-transport-security") or "").lower()
+        if hsts:
+            age_match=re.search(r"max-age\s*=\s*(\d+)",hsts)
+            age=int(age_match.group(1)) if age_match else None
+            if age is None or age < 15768000:
+                add("Weak HSTS max-age","low",
+                    "The HSTS max-age is absent or shorter than the recommended 180 days.",
+                    {"max_age_seconds":age,"has_include_subdomains":"includesubdomains" in hsts},
+                    "Set max-age to at least 15768000 (180 days) and add includeSubDomains after verifying all subdomains support HTTPS.")
+        csp=(headers.get("content-security-policy") or "").lower()
+        if csp and ("unsafe-inline" in csp or "unsafe-eval" in csp):
+            add("Permissive CSP script sources","medium",
+                "Content-Security-Policy allows unsafe-inline or unsafe-eval script execution.",
+                {"unsafe_inline":"unsafe-inline" in csp,"unsafe_eval":"unsafe-eval" in csp},
+                "Use nonces or hashes instead of unsafe-inline/unsafe-eval, then re-test application functionality.")
+        cookie_flags=[]
+        raw_cookie=(headers.get("set-cookie") or "").lower()
+        if raw_cookie:
+            cookie_flags.append({"secure":"secure" in raw_cookie,"httponly":"httponly" in raw_cookie,"samesite":"samesite" in raw_cookie})
+        if cookie_flags and any(not c["secure"] or not c["httponly"] or not c["samesite"] for c in cookie_flags):
+            add("Cookies missing protective flags","medium",
+                "One or more cookies were observed without Secure, HttpOnly or SameSite attributes.",
+                {"cookies_checked":len(cookie_flags),
+                 "missing_secure":sum(1 for c in cookie_flags if not c["secure"]),
+                 "missing_httponly":sum(1 for c in cookie_flags if not c["httponly"]),
+                 "missing_samesite":sum(1 for c in cookie_flags if not c["samesite"])},
+                "Set Secure, HttpOnly and an appropriate SameSite value on session cookies.")
     if http and https and http.get("status_code") in (200,301,302,307,308):
         loc=http.get("headers",{}).get("location","")
         if not loc.lower().startswith("https://"):
