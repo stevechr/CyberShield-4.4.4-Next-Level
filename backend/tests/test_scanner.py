@@ -76,3 +76,40 @@ def test_http_probe_sends_real_crlf_request_lines():
     assert code==200
     assert b"\r\n" in sock.sent
     assert b"\\r" not in sock.sent
+
+
+def test_redirect_scope_stays_inside_scanned_site():
+    from app.scanner import _same_scope_redirect
+    assert _same_scope_redirect("example.com", "https://evil.com/") is None
+    assert _same_scope_redirect("example.com", "http://example.com/") is None
+    assert _same_scope_redirect("example.com", "https://www.example.com/x")[0] == "www.example.com"
+    assert _same_scope_redirect("www.example.com", "https://example.com/x")[0] == "example.com"
+
+
+def test_https_redirect_is_followed_before_header_checks(monkeypatch):
+    import app.scanner as scanner
+    monkeypatch.setattr(scanner, "resolve_public", lambda host: ["8.8.8.8"])
+    final_headers = {
+        "strict-transport-security": "max-age=63072000",
+        "content-security-policy": "default-src 'self'",
+        "x-frame-options": "DENY",
+        "x-content-type-options": "nosniff",
+        "permissions-policy": "camera=()",
+        "referrer-policy": "no-referrer",
+        "cross-origin-opener-policy": "same-origin",
+        "cross-origin-resource-policy": "same-origin",
+    }
+    def probe(host, ip, port, verify_tls=True, request_path="/"):
+        if host == "example.com" and port == 443:
+            return {"port": 443, "status_code": 308, "headers": {"location": "https://www.example.com/"},
+                    "tls": True, "tls_days_left": 90, "latency_ms": 5}
+        return {"port": port, "status_code": 200, "headers": final_headers,
+                "tls": port == 443, "tls_days_left": 90, "latency_ms": 5}
+    monkeypatch.setattr(scanner, "_probe", probe)
+    monkeypatch.setattr(scanner, "_probe_get", lambda *a, **k: {"headers": {}, "body": ""})
+    result = scanner.run_safe_assessment("example.com")
+    titles = {f["title"] for f in result["findings"]}
+    assert "Content Security Policy missing" not in titles
+    assert "X-Frame-Options missing" not in titles
+    assert result["checks"][0]["evidence"]["redirects_followed"] == 1
+    assert result["hostname"] == "example.com"

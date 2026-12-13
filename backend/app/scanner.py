@@ -212,6 +212,52 @@ def _probe(host, ip, port, verify_tls=True, request_path="/"):
 def _probe_get(host, ip, port, verify_tls=False, request_path="/"):
     return _probe_impl(host, ip, port, verify_tls=verify_tls, method="GET", request_path=request_path)
 
+def _same_scope_redirect(host, location):
+    """Return (host, port, path) only for an HTTPS redirect inside the scanned
+    site: the same host or its www. variant. Anything else stays untouched."""
+    if not location:
+        return None
+    try:
+        target = urlparse(location)
+        port = target.port or (443 if target.scheme == "https" else 80)
+    except ValueError:
+        return None
+    if target.scheme != "https" or port != 443:
+        return None
+    base = host.lower().rstrip(".")
+    redir = (target.hostname or "").lower().rstrip(".")
+    allowed = {base, base[4:] if base.startswith("www.") else "www." + base}
+    if redir not in allowed:
+        return None
+    path = target.path or "/"
+    if target.query:
+        path += "?" + target.query
+    return redir, port, path
+
+def _follow_https_redirects(host, ip, res, max_hops=3):
+    """Follow same-site HTTPS redirects so header checks judge the final page
+    instead of a 3xx hop. Returns (response, final_host, final_ip)."""
+    final_host, final_ip, hops = host, ip, 0
+    seen = {host.lower()}
+    while hops < max_hops and res and res.get("status_code") in (301, 302, 303, 307, 308):
+        nxt = _same_scope_redirect(final_host, (res.get("headers") or {}).get("location", ""))
+        if not nxt or nxt[0] in seen:
+            break
+        redir_host, _port, path = nxt
+        seen.add(redir_host)
+        try:
+            redir_ip = resolve_public(redir_host)[0]
+            res = _probe(redir_host, redir_ip, 443, request_path=path)
+        except (UnsafeTarget, OSError, ssl.SSLError, TimeoutError):
+            break
+        final_host, final_ip = redir_host, redir_ip
+        hops += 1
+    if hops:
+        res = dict(res)
+        res["redirects_followed"] = hops
+        res["final_host"] = final_host
+    return res, final_host, final_ip
+
 def run_safe_assessment(hostname):
     host=normalize_hostname(hostname)
     addresses=resolve_public(host)
@@ -221,8 +267,11 @@ def run_safe_assessment(hostname):
         fp=hashlib.sha256((host+"|"+title).encode()).hexdigest()
         findings.append({"fingerprint":fp,"title":title,"severity":severity,"confidence":"high",
                          "description":description,"evidence":evidence,"recommendation":recommendation})
+    final_host, final_ip = host, ip
     try:
-        https=_probe(host,ip,443); checks.append({"type":"https_head","status":"passed","evidence":https})
+        https=_probe(host,ip,443)
+        https, final_host, final_ip = _follow_https_redirects(host, ip, https)
+        checks.append({"type":"https_head","status":"passed","evidence":https})
     except ssl.SSLCertVerificationError as exc:
         try:
             https=_probe(host,ip,443,verify_tls=False)
@@ -313,7 +362,7 @@ def run_safe_assessment(hostname):
     if https or http:
         try:
             probe_port=443 if https else 80
-            get_res=_probe_get(host,ip,probe_port,verify_tls=False)
+            get_res=_probe_get(final_host,final_ip,probe_port,verify_tls=False)
             hdrs=get_res.get("headers",{}) or hdrs
             body=get_res.get("body","")
         except (OSError,ssl.SSLError,TimeoutError):

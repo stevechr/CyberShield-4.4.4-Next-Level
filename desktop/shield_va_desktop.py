@@ -305,6 +305,52 @@ def audit_header_policy(host: str, headers: dict) -> list[dict]:
     return findings
 
 
+def _redirect_target(host: str, location: str):
+    """Scope an HTTPS redirect to the scanned site (same host or its www.
+    variant). Returns (host, path) or None for anything out of scope."""
+    if not location:
+        return None
+    try:
+        parts = urlparse(location)
+        port = parts.port or (443 if parts.scheme == "https" else 80)
+    except ValueError:
+        return None
+    if parts.scheme != "https" or port != 443:
+        return None
+    base = host.lower().rstrip(".")
+    redir = (parts.hostname or "").lower().rstrip(".")
+    allowed = {base, base[4:] if base.startswith("www.") else "www." + base}
+    if redir not in allowed:
+        return None
+    path = parts.path or "/"
+    if parts.query:
+        path += "?" + parts.query
+    return redir, path
+
+
+def _follow_web_redirects(host: str, res: dict, max_hops: int = 3) -> dict:
+    """Follow same-site HTTPS redirects so header checks judge the final page."""
+    seen = {host.lower()}
+    hops = 0
+    while hops < max_hops and res and res.get("status_code") in (301, 302, 303, 307, 308):
+        nxt = _redirect_target(host, (res.get("headers") or {}).get("location", ""))
+        if not nxt or nxt[0] in seen:
+            break
+        redir_host, path = nxt
+        seen.add(redir_host)
+        try:
+            ip = next(r[4][0] for r in socket.getaddrinfo(redir_host, 443, type=socket.SOCK_STREAM))
+            res = _http_probe(redir_host, ip, 443, path=path, use_tls=True)
+        except Exception:
+            break
+        host = redir_host
+        hops += 1
+    if hops:
+        res = dict(res)
+        res["redirects_followed"] = hops
+    return res
+
+
 def _parse_target(raw: str) -> tuple[str | None, str, int | None, str]:
     val = (raw or "").strip()
     if not val:
@@ -462,6 +508,10 @@ def scan_host(target: str, advanced: bool = False, profile: str | None = None) -
             checks.append({"check": f"{label}_probe:{port}", "status": "failed", "detail": type(exc).__name__})
 
     web_res = https_res or http_res
+    if web_res:
+        web_res = _follow_web_redirects(host, web_res)
+        if https_res:
+            https_res = web_res
     if http_res and https_res and http_res.get("status_code") in (200, 301, 302, 307, 308):
         loc = http_res.get("headers", {}).get("location", "")
         if not loc.lower().startswith("https://"):
