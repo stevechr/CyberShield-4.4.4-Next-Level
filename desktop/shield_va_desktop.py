@@ -77,12 +77,31 @@ SEV_ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
 CVSS_BY_SEV = {"critical": 9.8, "high": 7.5, "medium": 5.3, "low": 3.1, "info": 0.0}
 
 COMMON_PORTS = [
-    (21, "FTP"), (22, "SSH"), (23, "Telnet"), (25, "SMTP"), (53, "DNS"),
-    (80, "HTTP"), (110, "POP3"), (135, "MSRPC"), (139, "NetBIOS"), (143, "IMAP"),
-    (443, "HTTPS"), (445, "SMB"), (1433, "MSSQL"), (3306, "MySQL"), (3389, "RDP"),
-    (5432, "PostgreSQL"), (6379, "Redis"), (8080, "HTTP-Alt"), (8443, "HTTPS-Alt"), (27017, "MongoDB"),
+    (20, "FTP-Data"), (21, "FTP"), (22, "SSH"), (23, "Telnet"), (25, "SMTP"),
+    (53, "DNS"), (67, "DHCP"), (69, "TFTP"), (80, "HTTP"), (88, "Kerberos"),
+    (110, "POP3"), (111, "RPCBind"), (123, "NTP"), (135, "MSRPC"), (137, "NetBIOS-NS"),
+    (139, "NetBIOS"), (143, "IMAP"), (161, "SNMP"), (389, "LDAP"), (443, "HTTPS"),
+    (445, "SMB"), (465, "SMTPS"), (500, "IKE"), (512, "rexec"), (513, "rlogin"),
+    (514, "rsh"), (587, "SMTP-Submission"), (593, "HTTP-RPC"), (623, "IPMI"),
+    (636, "LDAPS"), (873, "rsync"), (990, "FTPS"), (993, "IMAPS"), (995, "POP3S"),
+    (1025, "NFS-or-IIS"), (1080, "SOCKS"), (1433, "MSSQL"), (1434, "MSSQL-UDP"),
+    (1521, "Oracle"), (1723, "PPTP"), (1883, "MQTT"), (2049, "NFS"), (2181, "ZooKeeper"),
+    (2375, "Docker"), (2376, "Docker-TLS"), (3000, "HTTP-Dev"), (3128, "Squid"),
+    (3268, "LDAP-GC"), (3306, "MySQL"), (3389, "RDP"), (4444, "Metasploit"),
+    (4505, "SaltStack"), (4506, "SaltStack-Pub"), (5000, "HTTP-Alt"), (5432, "PostgreSQL"),
+    (5555, "ADB"), (5601, "Kibana"), (5672, "AMQP"), (5900, "VNC"), (5985, "WinRM-HTTP"),
+    (5986, "WinRM-HTTPS"), (6000, "X11"), (6379, "Redis"), (6443, "K8s-API"),
+    (7001, "WebLogic"), (7002, "WebLogic-SSL"), (8000, "HTTP-Alt"), (8008, "HTTP-Alt"),
+    (8009, "AJP"), (8080, "HTTP-Alt"), (8081, "HTTP-Alt"), (8161, "ActiveMQ"),
+    (8443, "HTTPS-Alt"), (8888, "HTTP-Alt"), (9000, "HTTP-Alt"), (9042, "Cassandra"),
+    (9090, "HTTP-Alt"), (9092, "Kafka"), (9200, "Elasticsearch"), (9300, "Elasticsearch"),
+    (10000, "Webmin"), (11211, "Memcached"), (15672, "RabbitMQ-Mgmt"), (27017, "MongoDB"),
+    (27018, "MongoDB"), (50000, "SAP"), (50070, "Hadoop"),
 ]
-RISKY_PORTS = {21, 23, 135, 139, 445, 1433, 3306, 3389, 5432, 6379, 27017}
+RISKY_PORTS = {21, 23, 69, 111, 135, 137, 139, 161, 445, 512, 513, 514, 623, 873,
+               1433, 1434, 2049, 2375, 3306, 3389, 4444, 5432, 5555, 5900, 5985, 6379,
+               9200, 11211, 27017, 27018}
+BANNER_PORTS = {21, 22, 23, 25, 110, 143, 3306, 5432, 6379, 5900, 9200, 11211}
 
 CODE_RULES = [
     ("critical", "Hardcoded AWS Access Key", re.compile(r"AKIA[0-9A-Z]{16}"), "Move AWS credentials to IAM roles or environment variables and rotate the key."),
@@ -482,14 +501,30 @@ def scan_host(target: str, advanced: bool = False, profile: str | None = None) -
                 })
             for ck in web_res.get("set_cookies", []):
                 low_ck = ck.lower()
-                if "httponly" not in low_ck or (https_res and "secure" not in low_ck):
+                missing = []
+                if "httponly" not in low_ck:
+                    missing.append("HttpOnly")
+                if https_res and "secure" not in low_ck:
+                    missing.append("Secure")
+                if "samesite" not in low_ck:
+                    missing.append("SameSite")
+                if missing:
                     findings.append({
                         "severity": "medium",
-                        "title": "Cookie Missing Security Flags (HttpOnly / Secure)",
-                        "evidence": {"cookie": ck.split(";", 1)[0]},
-                        "recommendation": "Set HttpOnly, Secure, and SameSite attributes on session cookies.",
+                        "title": "Cookie Missing Security Flags",
+                        "evidence": {"cookie_name": ck.split("=", 1)[0].strip(), "missing": missing},
+                        "recommendation": "Set HttpOnly, Secure, and SameSite (Lax or Strict) attributes on session cookies.",
                     })
                     break
+            acao = hdrs.get("access-control-allow-origin", "")
+            acac = (hdrs.get("access-control-allow-credentials", "") or "").lower()
+            if acao and acao != "*" and acac == "true":
+                findings.append({
+                    "severity": "medium",
+                    "title": "CORS allows credentials from a specific origin",
+                    "evidence": {"allow_origin": acao, "allow_credentials": acac},
+                    "recommendation": "Confirm the allowed origin is trusted; combine credentialed CORS only with strict origin allowlists.",
+                })
             if https_res and https_res.get("tls_protocol") in ("TLSv1", "TLSv1.1", "SSLv3"):
                 findings.append({
                     "severity": "high",
@@ -522,7 +557,7 @@ def scan_host(target: str, advanced: bool = False, profile: str | None = None) -
             try:
                 if s.connect_ex((ip, port)) == 0:
                     banner = ""
-                    if port in (21, 22, 25, 110, 143):
+                    if port in BANNER_PORTS:
                         try:
                             s.settimeout(0.5)
                             banner = s.recv(128).decode("utf-8", "replace").strip()
@@ -535,7 +570,7 @@ def scan_host(target: str, advanced: bool = False, profile: str | None = None) -
                 s.close()
             return None
 
-        with ThreadPoolExecutor(max_workers=scan_workers(len(port_list), ceiling=8)) as pool:
+        with ThreadPoolExecutor(max_workers=scan_workers(len(port_list), ceiling=16)) as pool:
             for res_p in pool.map(_probe_port, port_list):
                 if res_p:
                     open_ports.append(res_p)
@@ -566,10 +601,14 @@ def scan_host(target: str, advanced: bool = False, profile: str | None = None) -
             was_paths = [
                 ("/.env", "critical", "Exposed .env Configuration File"),
                 ("/.git/HEAD", "high", "Exposed .git/HEAD Metadata"),
+                ("/.git/config", "high", "Exposed .git/config Metadata"),
                 ("/phpinfo.php", "medium", "Exposed phpinfo.php Diagnostics"),
                 ("/server-status", "medium", "Exposed Apache /server-status Endpoint"),
                 ("/actuator/env", "high", "Exposed Spring Boot /actuator/env Endpoint"),
+                ("/actuator/health", "info", "Public Spring Boot /actuator/health"),
                 ("/swagger.json", "info", "Public OpenAPI /swagger.json Specification"),
+                ("/.DS_Store", "low", "Exposed macOS .DS_Store"),
+                ("/wp-json/wp/v2/users", "medium", "WordPress REST API User Enumeration"),
             ]
             for path, sev, title in was_paths:
                 try:
@@ -580,12 +619,20 @@ def scan_host(target: str, advanced: bool = False, profile: str | None = None) -
                         valid_content = "<html" not in body[:500].lower() and len(re.findall(r"(?m)^[A-Z_][A-Z0-9_]{1,63}=.{1,}$", body)) >= 2
                     elif path == "/.git/HEAD":
                         valid_content = bool(re.match(r"^ref: refs/(?:heads|tags)/[A-Za-z0-9._/-]+\s*$", body.strip(), re.I))
+                    elif path == "/.git/config":
+                        valid_content = "[core]" in body_low and "repositoryformatversion" in body_low
                     elif path == "/phpinfo.php":
                         valid_content = "php version" in body_low and "phpinfo()" in body_low
                     elif path == "/server-status":
                         valid_content = "server version" in body_low and "server uptime" in body_low
                     elif path == "/actuator/env":
                         valid_content = "propertysources" in body_low and "activeprofiles" in body_low
+                    elif path == "/actuator/health":
+                        valid_content = '"status"' in body_low and any(k in body_low for k in ('"up"', '"down"', '"out_of_service"'))
+                    elif path == "/.DS_Store":
+                        valid_content = body[:8] == "\x00\x00\x00\x01Bud1"
+                    elif path == "/wp-json/wp/v2/users":
+                        valid_content = body.strip().startswith("[") and '"id"' in body_low and '"slug"' in body_low
                     else:
                         valid_content = "swagger" in body_low or "openapi" in body_low
                     if pr["status_code"] == 200 and valid_content:
@@ -622,7 +669,10 @@ def scan_cidr_subnet(cidr: str) -> dict:
     # Slice the lazy host iterator before converting to a list. Materializing a /16 or
     # larger first can allocate millions of addresses on the operator's workstation.
     hosts = [str(ip) for ip in islice(net.hosts(), 256)] or [str(net.network_address)]
-    probe_ports = [(22, "SSH"), (80, "HTTP"), (443, "HTTPS"), (445, "SMB"), (3389, "RDP"), (8080, "HTTP-Alt")]
+    probe_ports = [(21, "FTP"), (22, "SSH"), (23, "Telnet"), (80, "HTTP"), (139, "NetBIOS"),
+                   (443, "HTTPS"), (445, "SMB"), (1433, "MSSQL"), (3306, "MySQL"),
+                   (3389, "RDP"), (5432, "PostgreSQL"), (5900, "VNC"), (6379, "Redis"),
+                   (8080, "HTTP-Alt"), (27017, "MongoDB")]
     discovered: list[dict] = []
     findings: list[dict] = []
 
@@ -641,7 +691,7 @@ def scan_cidr_subnet(cidr: str) -> dict:
                 s.close()
         return (ip_str, open_p)
 
-    with ThreadPoolExecutor(max_workers=scan_workers(len(hosts), ceiling=12)) as pool:
+    with ThreadPoolExecutor(max_workers=scan_workers(len(hosts), ceiling=24)) as pool:
         for ip_str, open_p in pool.map(_check_host, hosts):
             if open_p:
                 discovered.append({"ip": ip_str, "open_ports": open_p})

@@ -5,10 +5,10 @@ New-Item -ItemType Directory -Force desktop/dist | Out-Null
 pyinstaller --noconfirm --clean --onefile --windowed --name CybersoftShieldVA `
   --paths backend `
   --icon desktop/assets/cybersoft-shield.ico `
-  --add-data "desktop/assets/cyber-soft-shield-logo.png;assets" desktop/shield_va_desktop.py
+  --add-data "desktop/assets/cyber-soft-shield-logo.png;assets" --add-data "desktop/assets/cybersoft-shield-emblem.png;assets" desktop/shield_va_desktop.py
 pyinstaller --noconfirm --clean --onefile --windowed --name CybersoftShieldGuard `
   --icon desktop/assets/cybersoft-shield.ico --paths desktop --collect-submodules agent `
-  --add-data "desktop/assets/cyber-soft-shield-logo.png;assets" desktop/shield_guard_desktop.py
+  --add-data "desktop/assets/cyber-soft-shield-logo.png;assets" --add-data "desktop/assets/cybersoft-shield-emblem.png;assets" desktop/shield_guard_desktop.py
 Copy-Item dist/CybersoftShieldVA.exe desktop/dist/CybersoftShieldVA-windows.exe -Force
 Copy-Item dist/CybersoftShieldGuard.exe desktop/dist/CybersoftShieldGuard-windows.exe -Force
 $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe", "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1

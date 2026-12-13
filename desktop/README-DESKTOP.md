@@ -2,7 +2,9 @@
 
 This release contains two desktop security tools with improved policy checks, more precise exposure validation, higher-confidence local secret detection, and memory-aware scan concurrency.
 
-The scan engines adapt their network worker counts to available system memory. On 6–8 GB PCs they use a small bounded worker pool, and reduce concurrency further when other apps leave little memory available. Subnet discovery generates only the first 256 host addresses lazily, so a large CIDR range does not allocate millions of addresses at once. Online deep scans and file/source uploads share a process-wide memory-aware scan limit.
+**Recommended system:** Windows 10/11 (64-bit), at least 8 GB RAM (16 GB is comfortable for subnet sweeps), about 1 GB of free disk for the apps and reports, and no GPU. More CPU cores make port and subnet scans faster, since those run in parallel.
+
+The desktop apps run on your own PC, so they scan a much wider surface than the shared web service: an 87-port inventory with service banners, 30 risky-port classifications, 15-port subnet discovery, and in-memory archive inspection for hidden executables and Office macros. The scan engines adapt their network worker counts to available system memory. On 6–8 GB PCs they use a bounded worker pool scaled to your machine, and reduce concurrency when other apps leave little memory available. Subnet discovery generates only the first 256 host addresses lazily, so a large CIDR range does not allocate millions of addresses at once.
 
 ## Included applications
 
