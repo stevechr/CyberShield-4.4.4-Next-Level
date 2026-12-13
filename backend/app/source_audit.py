@@ -197,6 +197,13 @@ def scan_source_zip(source: str | pathlib.Path | BinaryIO | bytes, archive_name:
                 report["findings"].append(_finding("SEC-SECRET-FILE-001", "high", "Potential secret or private-key file included", name, None, "", "Remove secrets and private keys from the archive; rotate any real credentials."))
             if pathlib.PurePosixPath(base).suffix.lower() in {".zip", ".7z", ".rar", ".tar", ".gz"}:
                 report["warnings"].append(f"Nested archive not opened: {name[:180]}.")
+            # Namelist-only indicators: no extraction or execution. Office macro
+            # parts and executable payloads hidden inside an archive are flagged
+            # for human review because a plain .zip can disguise them.
+            if base == "vbaproject.bin":
+                report["findings"].append(_finding("SRC-ARCHIVE-MACRO-001", "high", "Office macro project inside archive", name, None, "", "Inspect the document offline; strip macros unless the source is trusted."))
+            elif pathlib.PurePosixPath(base).suffix.lower() in {".exe", ".dll", ".scr", ".bat", ".cmd", ".ps1", ".vbs", ".js"} and not _is_source_file(name):
+                report["findings"].append(_finding("SRC-ARCHIVE-BIN-001", "medium", "Executable content inside archive", name, None, "", "Confirm the executable is expected; scan it before running."))
             if total_uncompressed > MAX_UNCOMPRESSED_BYTES:
                 report["warnings"].append("Archive uncompressed-size cap reached; remaining entries were not inspected.")
                 report["files_skipped"] += 1
