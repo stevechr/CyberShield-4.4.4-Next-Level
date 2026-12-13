@@ -2,11 +2,13 @@
 Free scan API: public, no account, no payment, nothing stored.
 
 Scopes
-  baseline  web + TLS baseline (HTTP/HTTPS reachability, TLS certificate, security headers, redirect)
-  deep      baseline + cookie/CORS audit, SPF/DMARC/CAA, HTTP methods, sensitive paths, HTML checks
-  full      deep + TLS protocol/cipher audit and a bounded TCP port/banner inventory
+  basic     web + TLS baseline (HTTP/HTTPS reachability, TLS certificate, security headers, redirect)
+  standard  basic + cookie/CORS audit, SPF/DMARC/CAA, HTTP methods, sensitive paths, HTML checks
+  advanced  standard + TLS protocol/cipher audit and a bounded TCP port/banner inventory
 
-The caller must confirm they are authorised to test the target. Deep and full scopes send many more
+The old names (baseline, deep, full) are still accepted as aliases for compatibility.
+
+The caller must confirm they are authorised to test the target. Standard and advanced scopes send many more
 requests to the target, so they have a stricter per-IP limit and a global concurrency cap.
 """
 from fastapi import APIRouter, HTTPException, Request
@@ -21,13 +23,15 @@ from app.resource_budget import acquire_scan_slot, release_scan_slot
 router = APIRouter(prefix="/api/free-scan", tags=["free-scan"])
 
 SCOPES = {
-    "baseline": {"name": "Baseline", "deep_tier": None,
-                 "summary": "IP/CMS detection, TLS certificate, HTTP security headers, HTTPS redirect."},
-    "deep": {"name": "Deep", "deep_tier": "standard-scan",
-             "summary": "Baseline plus cookie/CORS audit, SPF/DMARC/CAA, HTTP methods, sensitive path exposure."},
-    "full": {"name": "Full", "deep_tier": "advanced-scan",
-             "summary": "Deep plus TLS protocol/cipher audit and a bounded TCP port/banner inventory."},
+    "basic": {"name": "Basic", "deep_tier": None,
+              "summary": "IP/CMS detection, TLS certificate, HTTP security headers, HTTPS redirect."},
+    "standard": {"name": "Standard", "deep_tier": "standard-scan",
+                 "summary": "Basic plus cookie/CORS audit, SPF/DMARC/CAA, HTTP methods, sensitive path exposure."},
+    "advanced": {"name": "Advanced", "deep_tier": "advanced-scan",
+                 "summary": "Standard plus TLS protocol/cipher audit and a bounded TCP port/banner inventory."},
 }
+
+SCOPE_ALIASES = {"baseline": "basic", "deep": "standard", "full": "advanced"}
 
 class LoginScanIn(BaseModel):
     login_url: str = Field(min_length=1, max_length=2000)
@@ -41,7 +45,7 @@ class LoginScanIn(BaseModel):
 
 class FreeScanIn(BaseModel):
     hostname: str = Field(min_length=4, max_length=500)
-    scope: str = Field(default="baseline", pattern="^(baseline|deep|full)$")
+    scope: str = Field(default="basic", pattern="^(basic|standard|advanced|baseline|deep|full)$")
     confirmed_authorised: bool = Field(default=False)
     login: LoginScanIn | None = None
 
@@ -74,15 +78,16 @@ def run_free_scan(payload: FreeScanIn, request: Request):
 
     ip = client_ip(request)
     enforce_rate_limit(ip)
+    scope = SCOPE_ALIASES.get(payload.scope, payload.scope)
     if payload.login:
         enforce(f"authenticated:{ip}", 3, 60,
                 "Login-aware scans are limited to three per minute to protect the target and its credentials.")
         if len(payload.login.password.get_secret_value()) > 1024:
             raise HTTPException(422, "Password must be at most 1,024 characters.")
-    tier = SCOPES[payload.scope]["deep_tier"]
+    tier = SCOPES[scope]["deep_tier"]
     if tier:
         enforce(f"heavy:{ip}", settings.heavy_scan_per_hour, 3600,
-                "Deep and full scans are limited per hour. Try again later, or use the free desktop app for unlimited local scans.")
+                "Standard and advanced scans are limited per hour. Try again later, or use the free desktop app for unlimited local scans.")
         if not acquire_scan_slot():
             raise HTTPException(503, "The scanner is at its memory-aware concurrency limit. Please retry shortly.")
     try:
@@ -113,4 +118,4 @@ def run_free_scan(payload: FreeScanIn, request: Request):
         if tier:
             release_scan_slot()
 
-    return {"hostname": host, "scope": payload.scope, "result": result}
+    return {"hostname": host, "scope": scope, "result": result}

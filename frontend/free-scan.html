@@ -310,17 +310,17 @@
     <div class="scan-hero">
       <span class="eyebrow">FREE · NO ACCOUNT · NO PAYMENT</span>
       <h1>Instant Website Security Check</h1>
-      <p class="lead muted">Enter any public domain and get an immediate baseline security report — TLS certificate
-        health, HTTPS redirect, and critical security headers. <strong style="color:var(--text)">Limited to web-baseline
+      <p class="lead muted">Enter any public domain and get an immediate basic security report — TLS certificate
+        health, HTTPS redirect, and critical security headers. <strong style="color:var(--text)">Limited to web-basic
           scope.</strong></p>
     </div>
 
     <!-- Scan card -->
     <div class="scan-card">
       <div id="quotaBlock" style="margin-bottom:20px">
-        <div style="display:flex;justify-content:space-between;font-size:13px"><span class="muted">Free web-baseline VA
+        <div style="display:flex;justify-content:space-between;font-size:13px"><span class="muted">Free web-basic VA
             scan</span><span id="quotaLabel" style="font-weight:700;color:var(--blue)">Available</span></div>
-        <div class="muted small" id="quotaNote">Web-only baseline scope (HTTP/HTTPS, TLS &amp; security headers). No
+        <div class="muted small" id="quotaNote">Web-only basic scope (HTTP/HTTPS, TLS &amp; security headers). No
           login, account, or payment required.</div>
       </div>
 
@@ -405,8 +405,8 @@
     <!-- DEEPER SCANS CTA -->
     <div class="upgrade-cta">
       <span class="eyebrow" style="margin-bottom:12px;display:inline-block">GO DEEPER · ALSO FREE</span>
-      <h2 style="font-size:clamp(22px,3vw,30px);margin:0 0 10px">Need more than the baseline?</h2>
-      <p class="muted" style="max-width:560px;margin:0 auto 24px">Deep and Full scopes add cookie/CORS, SPF/DMARC, sensitive-path, TLS cipher and port checks. No account and no payment.</p>
+      <h2 style="font-size:clamp(22px,3vw,30px);margin:0 0 10px">Need more than the basics?</h2>
+      <p class="muted" style="max-width:560px;margin:0 auto 24px">Standard and Advanced scopes add cookie/CORS, SPF/DMARC, sensitive-path, TLS cipher and port checks. No account and no payment.</p>
       <a class="btn primary" href="/scan-scopes.html" style="margin-right:10px">Choose a scan scope</a>
       <a class="btn secondary" href="/download.html">Free desktop app</a>
     </div>
@@ -549,7 +549,7 @@
         }
         document.getElementById("resultsHost").textContent = r.hostname;
         document.getElementById("resultsTime").textContent =
-          `Completed ${new Date(res.completed_at).toLocaleString()} · Web baseline scope`;
+          `Completed ${new Date(res.completed_at).toLocaleString()} · Web basic scope`;
 
         // Score ring
         const scoreRisk = res.risk_summary || {};

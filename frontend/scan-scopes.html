@@ -3,11 +3,11 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Cybersoft Shield">
 <meta property="og:title" content="Free Scan Scopes | Cybersoft Shield">
-<meta property="og:description" content="Choose a Baseline, Deep or Full free scan. no login, no account, no payment required.">
+<meta property="og:description" content="Choose a Basic, Standard or Advanced free scan. no login, no account, no payment required.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Free Scan Scopes | Cybersoft Shield">
-<meta name="twitter:description" content="Choose a Baseline, Deep or Full free scan. no login, no account, no payment required.">
-<meta name="description" content="Choose a Baseline, Deep or Full free scan. no login, no account, no payment required.">
+<meta name="twitter:description" content="Choose a Basic, Standard or Advanced free scan. no login, no account, no payment required.">
+<meta name="description" content="Choose a Basic, Standard or Advanced free scan. no login, no account, no payment required.">
 <meta name="theme-color" content="#f6f8fb">
 <link rel="stylesheet" href="/site.css?v=5">
 <script>try{document.documentElement.setAttribute("data-theme",localStorage.getItem("cs_theme")==="dark"?"dark":"light");}catch(_){}</script>
@@ -48,6 +48,12 @@
   </div>
 
   <div class="tier-grid" id="tierGrid">Loading scan scopes…</div>
+  <div class="box" style="margin-bottom:20px">
+    <span class="eyebrow">NEED THE FULL VA REPORT?</span>
+    <h2 style="font-size:20px;margin:8px 0 8px">Go deeper with the desktop apps.</h2>
+    <p class="muted small" style="margin:0 0 14px">The Advanced tier is the deepest scan that runs on the web. For a full VA report with recommendations, PDF/HTML export, authenticated crawling, port inventory and unlimited local scans, download the desktop apps - they use your own PC, so there are no web timeouts or hourly limits.</p>
+    <a class="btn primary" href="/download.html">Download the desktop apps</a>
+  </div>
 
   <div class="scan-card">
     <div class="ps-form-row">
@@ -119,11 +125,11 @@ function selectTier(slug){
 async function loadTiers(){
   // All scopes are free - no payment, no pricing
   plans=[
-    {slug:"baseline-scan",name:"Baseline",label:"WEB & TLS BASELINE",description:"Automated Web & TLS VA baseline: IP/CMS detection, SSL/TLS expiry, HTTPS redirect and security headers.",features:{"IP and CMS detection":true,"TLS certificate audit":true,"HTTP security headers":true,"HTTPS redirect check":true,"Evidence summary":true}},
-    {slug:"deep-scan",name:"Deep",label:"WEB & DNS DEEP SCAN",description:"Deep automated Web & DNS VA: everything in Baseline plus cookie/CORS audit, SPF/DMARC DNS check and sensitive path exposure.",features:{"IP and CMS detection":true,"TLS certificate audit":true,"HTTP security headers":true,"Cookie and CORS audit":true,"DNS SPF/DMARC audit":true,"Sensitive path exposure":true}},
-    {slug:"full-scan",name:"Full",label:"INFRASTRUCTURE & WEB FULL SCAN",description:"Full automated Infrastructure & Web VA: everything in Deep plus TCP port/banner scan, TLS cipher audit and full JSON evidence.",features:{"IP and CMS detection":true,"TLS certificate audit":true,"Cookie and CORS audit":true,"DNS SPF/DMARC audit":true,"Sensitive path exposure":true,"TCP port/banner scan":true,"TLS cipher audit":true,"Full JSON evidence":true}}
+    {slug:"basic-scan",name:"Basic",label:"WEB & TLS BASIC",description:"Automated Web & TLS VA basic: IP/CMS detection, SSL/TLS expiry, HTTPS redirect and security headers.",features:{"IP and CMS detection":true,"TLS certificate audit":true,"HTTP security headers":true,"HTTPS redirect check":true,"Evidence summary":true}},
+    {slug:"standard-scan",name:"Standard",label:"WEB & DNS STANDARD",description:"Standard automated Web & DNS VA: everything in Basic plus cookie/CORS audit, SPF/DMARC DNS check and sensitive path exposure.",features:{"IP and CMS detection":true,"TLS certificate audit":true,"HTTP security headers":true,"Cookie and CORS audit":true,"DNS SPF/DMARC audit":true,"Sensitive path exposure":true}},
+    {slug:"advanced-scan",name:"Advanced",label:"INFRASTRUCTURE & WEB ADVANCED",description:"Advanced automated Infrastructure & Web VA: everything in Standard plus TCP port/banner scan, TLS cipher audit and full JSON evidence.",features:{"IP and CMS detection":true,"TLS certificate audit":true,"Cookie and CORS audit":true,"DNS SPF/DMARC audit":true,"Sensitive path exposure":true,"TCP port/banner scan":true,"TLS cipher audit":true,"Full JSON evidence":true}}
   ];
-  const alias={"basic-scan":"baseline-scan","standard-scan":"deep-scan","advanced-scan":"full-scan"};
+  const alias={"baseline-scan":"basic-scan","deep-scan":"standard-scan","full-scan":"advanced-scan"};
   if(alias[selectedSlug]) selectedSlug=alias[selectedSlug];
   if(!plans.some(p=>p.slug===selectedSlug) && plans.length) selectedSlug=plans[0].slug;
   document.getElementById("tierGrid").innerHTML=plans.map(p=>{
@@ -151,7 +157,7 @@ document.getElementById("psBtn").onclick=async()=>{
   const btn=document.getElementById("psBtn"); btn.disabled=true; btn.textContent="Scanning...";
   msg.innerHTML='<div class="notice">Running free scan. This may take a moment?</div>';
   try{
-    const scope={"baseline-scan":"baseline","deep-scan":"deep","full-scan":"full"}[selectedSlug]||"baseline";
+    const scope={"basic-scan":"basic","standard-scan":"standard","advanced-scan":"advanced"}[selectedSlug]||"basic";
     const payload={hostname:host,scope,confirmed_authorised:true};if(login)payload.login=login;
     const r=await fetch(API+"/free-scan",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
     const body=await r.json().catch(()=>({}));

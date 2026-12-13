@@ -93,7 +93,7 @@ def test_free_scan_requires_confirmation_and_sorts_findings(monkeypatch):
         r = c.post("/api/free-scan", json={"hostname": "https://example.com", "confirmed_authorised": True})
         assert r.status_code == 200
         assert [f["severity"] for f in r.json()["result"]["findings"]] == ["critical", "high", "medium", "low", "info"]
-        assert r.json()["scope"] == "baseline"
+        assert r.json()["scope"] == "basic"
 
 
 def test_free_scan_scopes_map_to_deep_tiers(monkeypatch):
@@ -102,11 +102,15 @@ def test_free_scan_scopes_map_to_deep_tiers(monkeypatch):
     monkeypatch.setattr(fsa, "run_safe_assessment", lambda host: _fake_result())
     monkeypatch.setattr(fsa, "run_deep_va", lambda host, tier, res: (seen.append(tier), res)[1])
     with client() as c:
+        for scope in ("basic", "standard", "advanced"):
+            r = c.post("/api/free-scan", json={"hostname": "example.com", "scope": scope, "confirmed_authorised": True})
+            assert r.status_code == 200, r.text
+        # The old scope names stay accepted as aliases.
         for scope in ("baseline", "deep", "full"):
             r = c.post("/api/free-scan", json={"hostname": "example.com", "scope": scope, "confirmed_authorised": True})
             assert r.status_code == 200, r.text
         assert c.post("/api/free-scan", json={"hostname": "example.com", "scope": "bogus", "confirmed_authorised": True}).status_code == 422
-    assert seen == ["standard-scan", "advanced-scan"]
+    assert seen == ["standard-scan", "advanced-scan", "standard-scan", "advanced-scan"]
 
 
 def test_private_targets_are_rejected():
