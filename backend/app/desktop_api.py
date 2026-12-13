@@ -56,10 +56,16 @@ DESKTOP_LINUX_BIN_PATH = DESKTOP_DIR / "dist" / "CybersoftShieldVA-linux"
 GUARD_WIN_EXE_PATH = DESKTOP_DIST_DIR / "CybersoftShieldGuard-windows.exe"
 GUARD_LINUX_BIN_PATH = DESKTOP_DIST_DIR / "CybersoftShieldGuard-linux"
 DESKTOP_SETUP_PATH = DESKTOP_DIST_DIR / "CybersoftShield-Setup.exe"
-# The setup wizard is larger than GitHub's browser upload limit, so the current
-# build is published as a release asset and served from there.
-SETUP_RELEASE_URL = ("https://github.com/stevechr/CyberShield-4.4.4-Next-Level"
-                     "/releases/latest/download/CybersoftShield-Setup.exe")
+WINDOWS_CHECKSUM_PATH = DESKTOP_DIR.parent / "frontend" / "downloads" / "SHA256SUMS-windows.txt"
+# Native builds are published as release assets: GitHub's browser uploader
+# rejects the larger binaries, while releases accept them and stay versioned.
+RELEASE_ASSET_BASE = ("https://github.com/stevechr/CyberShield-4.4.4-Next-Level"
+                      "/releases/latest/download")
+SETUP_RELEASE_URL = f"{RELEASE_ASSET_BASE}/CybersoftShield-Setup.exe"
+VA_WINDOWS_RELEASE_URL = f"{RELEASE_ASSET_BASE}/CybersoftShieldVA-windows.exe"
+VA_LINUX_RELEASE_URL = f"{RELEASE_ASSET_BASE}/CybersoftShieldVA-linux"
+GUARD_WINDOWS_RELEASE_URL = f"{RELEASE_ASSET_BASE}/CybersoftShieldGuard-windows.exe"
+GUARD_LINUX_RELEASE_URL = f"{RELEASE_ASSET_BASE}/CybersoftShieldGuard-linux"
 
 
 def _sha256_file(path: pathlib.Path) -> str | None:
@@ -77,9 +83,9 @@ def _sha256_from_manifest(path: pathlib.Path, filename: str) -> str | None:
     """Read a checksum for a packaged release without expanding the archive in RAM."""
     try:
         for line in path.read_text(encoding="ascii").splitlines():
-            digest, _, listed_name = line.partition("  ")
-            if listed_name.strip() == filename and re.fullmatch(r"[a-fA-F0-9]{64}", digest.strip()):
-                return digest.strip().lower()
+            match = re.match(r"([a-fA-F0-9]{64})\s+\*?(.+?)\s*$", line)
+            if match and match.group(2) == filename:
+                return match.group(1).lower()
     except OSError:
         pass
     return None
@@ -99,15 +105,14 @@ def _stream_tar_member(path: pathlib.Path, member_name: str):
 @router.get("/version")
 def desktop_version():
     """Return latest desktop VA tool version & build hash for the in-app 'Check for Updates' button."""
-    exe_sha = _sha256_file(DESKTOP_WIN_EXE_PATH)
+    exe_sha = _sha256_from_manifest(WINDOWS_CHECKSUM_PATH, "CybersoftShieldVA-windows.exe")
     script_sha = _sha256_file(DESKTOP_SCRIPT_PATH)
     agent_sha = _sha256_file(AGENT_SCRIPT_PATH)
     guard_sha = _sha256_file(GUARD_SCRIPT_PATH)
     return {
         "version": DESKTOP_VERSION,
         "build_sha256": exe_sha,
-        "linux_build_sha256": (_sha256_file(DESKTOP_LINUX_BIN_PATH)
-                               or _sha256_from_manifest(LINUX_CHECKSUM_PATH, LINUX_VA_MEMBER)),
+        "linux_build_sha256": _sha256_from_manifest(LINUX_CHECKSUM_PATH, LINUX_VA_MEMBER),
         "script_sha256": script_sha,
         "agent_sha256": agent_sha,
         "download_urls": {
@@ -145,10 +150,10 @@ def download_guard_desktop(platform_name: str):
     plat = platform_name.lower().strip()
     if plat not in ("windows", "linux", "source"):
         raise HTTPException(404, "Supported platforms: windows, linux, source.")
-    if plat == "windows" and GUARD_WIN_EXE_PATH.is_file():
-        return FileResponse(GUARD_WIN_EXE_PATH, media_type="application/vnd.microsoft.portable-executable", filename=f"CybersoftShieldGuard-{_guard_version()}-windows.exe")
-    if plat == "linux" and GUARD_LINUX_BIN_PATH.is_file():
-        return FileResponse(GUARD_LINUX_BIN_PATH, media_type="application/octet-stream", filename=f"CybersoftShieldGuard-{_guard_version()}-linux")
+    if plat == "windows":
+        return RedirectResponse(GUARD_WINDOWS_RELEASE_URL, status_code=307)
+    if plat == "linux":
+        return RedirectResponse(GUARD_LINUX_RELEASE_URL, status_code=307)
     if plat == "linux" and LINUX_ARCHIVE_PATH.is_file():
         return StreamingResponse(
             _stream_tar_member(LINUX_ARCHIVE_PATH, LINUX_GUARD_MEMBER),
@@ -225,18 +230,10 @@ def download_desktop_tool(platform_name: str):
         if not DESKTOP_SCRIPT_PATH.exists():
             raise HTTPException(500, "Desktop package source not found.")
         return FileResponse(DESKTOP_SCRIPT_PATH, media_type="text/x-python", filename="shield_va_desktop.py")
-    if plat == "windows" and DESKTOP_WIN_EXE_PATH.exists():
-        return FileResponse(
-            DESKTOP_WIN_EXE_PATH,
-            media_type="application/vnd.microsoft.portable-executable",
-            filename=f"CybersoftShieldVA-{DESKTOP_VERSION}.exe",
-        )
-    if plat == "linux" and DESKTOP_LINUX_BIN_PATH.exists():
-        return FileResponse(
-            DESKTOP_LINUX_BIN_PATH,
-            media_type="application/octet-stream",
-            filename=f"CybersoftShieldVA-{DESKTOP_VERSION}-linux",
-        )
+    if plat == "windows":
+        return RedirectResponse(VA_WINDOWS_RELEASE_URL, status_code=307)
+    if plat == "linux":
+        return RedirectResponse(VA_LINUX_RELEASE_URL, status_code=307)
     if plat == "linux" and LINUX_ARCHIVE_PATH.is_file():
         expected = _sha256_from_manifest(LINUX_CHECKSUM_PATH, LINUX_VA_MEMBER)
         if expected:
