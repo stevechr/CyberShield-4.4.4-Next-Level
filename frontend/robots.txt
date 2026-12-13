@@ -1,3 +1,7 @@
+# Search engines and AI crawlers are welcome.
 User-agent: *
 Allow: /
-Sitemap: /sitemap.xml
+Disallow: /api/
+Disallow: /downloads/
+
+Sitemap: https://cybersoftshield.com/sitemap.xml

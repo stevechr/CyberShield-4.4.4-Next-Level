@@ -25,6 +25,21 @@
       "continue": true
     },
     {
+      "src": "/assets/(.*)",
+      "headers": {"Cache-Control": "public, max-age=86400, stale-while-revalidate=604800"},
+      "continue": true
+    },
+    {
+      "src": "/downloads/(.*)",
+      "headers": {"Cache-Control": "public, max-age=604800", "X-Robots-Tag": "noindex"},
+      "continue": true
+    },
+    {
+      "src": "/(.*)\\.html",
+      "headers": {"Cache-Control": "public, max-age=0, must-revalidate"},
+      "continue": true
+    },
+    {
       "src": "^/(?:pay-scan|pricing)(?:\\.html)?$",
       "status": 301,
       "headers": {"Location": "/scan-scopes.html"}

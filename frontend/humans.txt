@@ -1,0 +1,7 @@
+/* TEAM */
+  Organization: Cybersoft Shield Solutions
+  Site: https://cybersoftshield.com
+
+/* SITE */
+  Standards: HTML5, CSS3, JavaScript, JSON-LD, Open Graph
+  Software: Vercel, Python, GitHub

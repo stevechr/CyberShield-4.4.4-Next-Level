@@ -1,13 +1,19 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url><loc>https://cybersoft-shield-zero-touch-enterpr.vercel.app/</loc></url>
-  <url><loc>https://cybersoft-shield-zero-touch-enterpr.vercel.app/free-scan.html</loc></url>
-  <url><loc>https://cybersoft-shield-zero-touch-enterpr.vercel.app/scan-scopes.html</loc></url>
-  <url><loc>https://cybersoft-shield-zero-touch-enterpr.vercel.app/tools.html</loc></url>
-  <url><loc>https://cybersoft-shield-zero-touch-enterpr.vercel.app/download.html</loc></url>
-  <url><loc>https://cybersoft-shield-zero-touch-enterpr.vercel.app/about.html</loc></url>
-  <url><loc>https://cybersoft-shield-zero-touch-enterpr.vercel.app/privacy-policy.html</loc></url>
-  <url><loc>https://cybersoft-shield-zero-touch-enterpr.vercel.app/terms-of-service.html</loc></url>
-  <url><loc>https://cybersoft-shield-zero-touch-enterpr.vercel.app/responsible-disclosure.html</loc></url>
-  <url><loc>/ai-assessment.html</loc></url>
+  <url><loc>https://cybersoftshield.com/</loc><lastmod>2026-12-13</lastmod><changefreq>weekly</changefreq><priority>1.0</priority></url>
+  <url><loc>https://cybersoftshield.com/free-scan.html</loc><lastmod>2026-12-13</lastmod><changefreq>weekly</changefreq><priority>0.9</priority></url>
+  <url><loc>https://cybersoftshield.com/scan-scopes.html</loc><lastmod>2026-12-13</lastmod><changefreq>monthly</changefreq><priority>0.8</priority></url>
+  <url><loc>https://cybersoftshield.com/tools.html</loc><lastmod>2026-12-13</lastmod><changefreq>monthly</changefreq><priority>0.8</priority></url>
+  <url><loc>https://cybersoftshield.com/download.html</loc><lastmod>2026-12-13</lastmod><changefreq>weekly</changefreq><priority>0.9</priority></url>
+  <url><loc>https://cybersoftshield.com/about.html</loc><lastmod>2026-12-13</lastmod><changefreq>yearly</changefreq><priority>0.5</priority></url>
+  <url><loc>https://cybersoftshield.com/privacy-policy.html</loc><lastmod>2026-12-13</lastmod><changefreq>yearly</changefreq><priority>0.3</priority></url>
+  <url><loc>https://cybersoftshield.com/terms-of-service.html</loc><lastmod>2026-12-13</lastmod><changefreq>yearly</changefreq><priority>0.3</priority></url>
+  <url><loc>https://cybersoftshield.com/responsible-disclosure.html</loc><lastmod>2026-12-13</lastmod><changefreq>yearly</changefreq><priority>0.3</priority></url>
+  <url><loc>https://cybersoftshield.com/website-security-scanner/</loc><lastmod>2026-12-13</lastmod><changefreq>monthly</changefreq><priority>0.8</priority></url>
+  <url><loc>https://cybersoftshield.com/api-security-testing/</loc><lastmod>2026-12-13</lastmod><changefreq>monthly</changefreq><priority>0.8</priority></url>
+  <url><loc>https://cybersoftshield.com/vulnerability-assessment-scanner/</loc><lastmod>2026-12-13</lastmod><changefreq>monthly</changefreq><priority>0.8</priority></url>
+  <url><loc>https://cybersoftshield.com/source-code-security-scanner/</loc><lastmod>2026-12-13</lastmod><changefreq>monthly</changefreq><priority>0.8</priority></url>
+  <url><loc>https://cybersoftshield.com/offline-vulnerability-scanner/</loc><lastmod>2026-12-13</lastmod><changefreq>monthly</changefreq><priority>0.8</priority></url>
+  <url><loc>https://cybersoftshield.com/vapt-reporting/</loc><lastmod>2026-12-13</lastmod><changefreq>monthly</changefreq><priority>0.8</priority></url>
+  <url><loc>https://cybersoftshield.com/enterprise-security-platform/</loc><lastmod>2026-12-13</lastmod><changefreq>monthly</changefreq><priority>0.8</priority></url>
 </urlset>
