@@ -160,6 +160,80 @@ def test_url_checker_file_scanner_and_email_security(monkeypatch):
         assert r.status_code == 200 and "spf" in r.json() and "dmarc" in r.json()
 
 
+def test_breach_check_reports_breaches_without_echoing_email(monkeypatch):
+    import app.tools_api as tools
+    from app.ratelimit import _BUCKETS
+    _BUCKETS.clear()
+    seen = {}
+
+    def fake_json(url):
+        seen["url"] = url
+        return {"breaches": [["Adobe", "LinkedIn"], ["Adobe"]], "status": "success"}
+
+    monkeypatch.setattr(tools, "_fetch_json", fake_json)
+    with client() as c:
+        r = c.post("/api/tools/breach-check", json={"email": "User@Example.com"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["found"] is True and body["breach_count"] == 2
+    assert body["breaches"] == ["Adobe", "LinkedIn"]
+    assert "user@example.com" not in r.text.lower()
+    assert seen["url"].endswith("user%40example.com")
+    _BUCKETS.clear()
+
+
+def test_breach_check_not_found_and_invalid_email(monkeypatch):
+    import app.tools_api as tools
+    from app.ratelimit import _BUCKETS
+    _BUCKETS.clear()
+    monkeypatch.setattr(tools, "_fetch_json", lambda url: {"Error": "Not found"})
+    with client() as c:
+        body = c.post("/api/tools/breach-check", json={"email": "nobody@example.org"}).json()
+        assert body["found"] is False and body["breach_count"] == 0 and body["verdict"] == "not_found"
+        assert c.post("/api/tools/breach-check", json={"email": "not-an-email"}).status_code == 422
+        assert c.post("/api/tools/breach-check", json={"email": "a@b"}).status_code == 422
+    _BUCKETS.clear()
+
+
+def test_breach_check_fails_closed_when_lookup_is_unavailable(monkeypatch):
+    import app.tools_api as tools
+    from app.ratelimit import _BUCKETS
+    _BUCKETS.clear()
+
+    def boom(url):
+        raise OSError("no route")
+
+    monkeypatch.setattr(tools, "_fetch_json", boom)
+    with client() as c:
+        r = c.post("/api/tools/breach-check", json={"email": "user@example.com"})
+        assert r.status_code == 502
+        assert "example.com" not in r.text
+    _BUCKETS.clear()
+
+
+def test_pwned_password_range_only_accepts_sha1_prefix(monkeypatch):
+    import app.tools_api as tools
+    from app.ratelimit import _BUCKETS
+    _BUCKETS.clear()
+    seen = {}
+
+    def fake_text(url):
+        seen["url"] = url
+        return "0018A45C4D1DEF81644B54AB7F969B88D65:1\r\n003D68EB55068C33ACE09247EE4C639306B:42\r\nnot-a-line"
+
+    monkeypatch.setattr(tools, "_fetch_text", fake_text)
+    with client() as c:
+        r = c.get("/api/tools/pwned-password/21bd1")
+        assert r.status_code == 200
+        body = r.json()
+        assert body["prefix"] == "21BD1"
+        assert body["suffixes"]["003D68EB55068C33ACE09247EE4C639306B"] == 42
+        assert seen["url"].endswith("/21BD1")
+        for bad in ("XY", "GGGGG", "21BD12"):
+            assert c.get(f"/api/tools/pwned-password/{bad}").status_code == 422
+    _BUCKETS.clear()
+
+
 def test_desktop_downloads_and_version():
     import hashlib
     from app.desktop_api import (

@@ -5,12 +5,14 @@ No login required; uploads are not retained by the application. Multipart handli
 import hashlib
 import http.client
 import ipaddress
+import json
 import math
 import re
 import socket
 import ssl
+import urllib.request
 from collections import Counter
-from urllib.parse import urljoin, urlparse
+from urllib.parse import quote, urljoin, urlparse
 from fastapi import APIRouter, File, HTTPException, Request, UploadFile
 from pydantic import BaseModel, Field
 from app.config import settings
@@ -585,3 +587,110 @@ def redirect_check(payload: RedirectIn, request: Request):
         current = next_url
     return {"input": raw, "chain": chain, "final_url": current, "complete": False,
             "error": "max_redirects", "note": "Stopped after 8 redirects to bound network activity."}
+
+
+# --- Breach exposure checks (free, no API key) --------------------------------
+
+_EMAIL_RE = re.compile(
+    r"^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+    r"(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$"
+)
+_BREACH_LOOKUP = "https://api.xposedornot.com/v1/check-email/"
+_PWNED_RANGE = "https://api.pwnedpasswords.com/range/"
+_EXTERNAL_TIMEOUT = 6.0
+_EXTERNAL_UA = "CybersoftShield-FreeTools/1.0"
+_EXTERNAL_MAX_BYTES = 512 * 1024
+
+
+def _fetch_external(url: str, timeout: float = _EXTERNAL_TIMEOUT) -> bytes:
+    """Bounded GET to a fixed public service; never called with user-supplied hosts."""
+    request = urllib.request.Request(
+        url, headers={"User-Agent": _EXTERNAL_UA, "Accept": "application/json, text/plain"}
+    )
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        return response.read(_EXTERNAL_MAX_BYTES)
+
+
+def _fetch_json(url: str) -> dict:
+    data = json.loads(_fetch_external(url).decode("utf-8", "replace"))
+    if not isinstance(data, dict):
+        raise ValueError("Unexpected breach service response.")
+    return data
+
+
+def _fetch_text(url: str) -> str:
+    return _fetch_external(url).decode("utf-8", "replace")
+
+
+class BreachCheckIn(BaseModel):
+    email: str = Field(min_length=5, max_length=254)
+
+
+@router.post("/breach-check")
+def breach_check(payload: BreachCheckIn, request: Request):
+    """Check whether an email address appears in known data breaches.
+
+    The address is sent to the public XposedOrNot breach index for the lookup
+    and is never stored by this application or echoed in the response.
+    """
+    _enforce_rate_limit(_client_ip(request), limit=10, window_sec=60)
+    email = payload.email.strip().lower()
+    if not _EMAIL_RE.match(email) or len(email) > 254:
+        raise HTTPException(422, "Enter a valid email address.")
+    try:
+        data = _fetch_json(_BREACH_LOOKUP + quote(email, safe=""))
+    except Exception:
+        raise HTTPException(502, "The breach lookup service is unavailable. Please try again shortly.")
+
+    names: set[str] = set()
+    groups = data.get("breaches") or []
+    if isinstance(groups, list):
+        for group in groups:
+            if isinstance(group, list):
+                names.update(str(item)[:120] for item in group if item)
+    breaches = sorted(names, key=str.lower)
+    found = bool(breaches)
+    return {
+        "checked": True,
+        "found": found,
+        "breach_count": len(breaches),
+        "breaches": breaches[:40],
+        "breaches_truncated": max(0, len(breaches) - 40),
+        "source": "XposedOrNot public breach index",
+        "verdict": "exposed" if found else "not_found",
+        "risk_note": (
+            "Change the password on every account that uses this address, especially where it was reused, and turn on two-step verification."
+            if found else
+            "No known breach lists this address. That is not proof of safety: recent, private or unindexed breaches may be missing."
+        ),
+        "privacy_note": "Your email is sent to XposedOrNot for this lookup. Cybersoft Shield does not store it.",
+    }
+
+
+@router.get("/pwned-password/{prefix}")
+def pwned_password_range(prefix: str, request: Request):
+    """Return the HIBP Pwned Passwords range for a 5-character SHA-1 prefix.
+
+    The browser hashes the password and sends only the first five hex
+    characters, so the password itself never leaves the user's computer.
+    """
+    _enforce_rate_limit(_client_ip(request), limit=30, window_sec=60)
+    prefix = prefix.strip().upper()
+    if not re.fullmatch(r"[0-9A-F]{5}", prefix):
+        raise HTTPException(422, "Provide the first 5 hexadecimal characters of the SHA-1 hash.")
+    try:
+        text = _fetch_text(_PWNED_RANGE + prefix)
+    except Exception:
+        raise HTTPException(502, "The password exposure service is unavailable. Please try again shortly.")
+    suffixes = {}
+    for line in text.splitlines()[:5000]:
+        suffix, _, count = line.partition(":")
+        suffix = suffix.strip().upper()
+        if re.fullmatch(r"[0-9A-F]{35}", suffix) and count.strip().isdigit():
+            suffixes[suffix] = int(count.strip())
+    return {
+        "prefix": prefix,
+        "suffixes": suffixes,
+        "source": "Have I Been Pwned Pwned Passwords (k-anonymity)",
+        "privacy_note": "Only the first 5 characters of the SHA-1 hash are sent. The password never leaves your browser.",
+    }
