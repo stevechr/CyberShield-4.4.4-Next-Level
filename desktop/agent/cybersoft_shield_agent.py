@@ -225,6 +225,14 @@ def scan_root(root_value: str) -> dict:
                     _add_finding(findings, relative, "high", "Potential secret or private-key file in webroot", "A sensitive configuration or key-like file is present under the selected webroot.", "Move secrets outside the document root, restrict permissions, and rotate exposed credentials.")
                 if in_uploads and suffix in EXECUTABLE_WEB_EXTENSIONS:
                     _add_finding(findings, relative, "critical", "Executable server-side script inside upload directory", "A server-executable file is present beneath an upload/media directory.", "Disable script execution in upload directories, quarantine the file, and investigate its origin.")
+                # Filename-only indicator: no content read, no execution. Common
+                # generic webshell names warrant human review, not a verdict.
+                if lower_name in {
+                    "shell.php", "shell.asp", "shell.aspx", "shell.jsp", "cmd.php",
+                    "cmd.aspx", "c99.php", "b374k.php", "r57.php", "wso.php",
+                    "filesman.php", "eval.php", "backdoor.php",
+                }:
+                    _add_finding(findings, relative, "high", "Filename matches a common webshell name", "The filename matches a name commonly used for web shells. Content was not executed; confirm by manual review.", "Quarantine for offline analysis and compare against a trusted application backup.")
                 if suffix in BACKUP_EXTENSIONS or lower_name.endswith(("~", ".php.bak", ".env.bak")):
                     _add_finding(findings, relative, "medium", "Backup or database artifact in webroot", "A backup/archive/database-style file may expose source code or data if served publicly.", "Move backups outside the document root and deny public access to backup artifacts.")
                 # POSIX permission bits are unreliable on Windows (normal files report 0o666), so skip this check there.
