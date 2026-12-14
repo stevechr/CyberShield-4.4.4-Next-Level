@@ -34,6 +34,18 @@ CPE_ALIASES: dict[str, tuple[tuple[str, str], ...]] = {
     "drupal": (("drupal", "drupal"),),
     "joomla": (("joomla", "joomla!"),),
     "jquery": (("jquery", "jquery"),),
+    "lodash": (("lodash", "lodash"),),
+    "express": (("expressjs", "express"),),
+    "moment": (("momentjs", "moment"),),
+    "axios": (("axios", "axios"),),
+    "bootstrap": (("getbootstrap", "bootstrap"), ("twbs", "bootstrap")),
+    "react": (("facebook", "react"),),
+    "next": (("vercel", "next.js"),),
+    "vue": (("vuejs", "vue"),),
+    "laravel": (("laravel", "laravel"),),
+    "symfony": (("sensiolabs", "symfony"),),
+    "monolog": (("monolog_project", "monolog"),),
+    "phpunit": (("phpunit_project", "phpunit"),),
 }
 
 _PRODUCT_PATTERNS = (

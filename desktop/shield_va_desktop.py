@@ -43,6 +43,7 @@ from app.active_engine import run_active_assessment
 from app.surface import discover_surface
 from app.vulnintel import assess_products, extract_products
 from app.email_surface import audit_email_infrastructure, exchange_findings, probe_exchange
+from app.cms_audit import audit_cms
 
 
 def resource_path(relative: str) -> pathlib.Path:
@@ -510,6 +511,8 @@ def scan_host(target: str, advanced: bool = False, profile: str | None = None, p
     surface = None
     vuln_intel = None
     email_audit = None
+    cms_audit = None
+    cms_products: list[dict] = []
 
     # External attack surface: DNS inventory, resolving subdomains and ASN.
     # Passive DNS only; discovered hosts are never connected to.
@@ -806,12 +809,18 @@ def scan_host(target: str, advanced: bool = False, profile: str | None = None, p
                 findings.extend(exchange_findings(exchange, host))
                 if email_audit is not None:
                     email_audit["exchange"] = exchange
+                cms = audit_cms(_exchange_fetch, exchange_base,
+                                root_body=web_res.get("body", ""),
+                                root_headers=web_res.get("headers", {}), max_requests=10)
+                findings.extend(cms["findings"])
+                cms_products = cms["products"]
+                cms_audit = {key: value for key, value in cms.items() if key != "findings"}
             except Exception:
                 pass
 
             # Vulnerability intelligence: banner products -> CPE -> NVD, EPSS, KEV.
             try:
-                products = extract_products(web_res.get("headers", {}), web_res.get("body", ""))
+                products = extract_products(web_res.get("headers", {}), web_res.get("body", "")) + cms_products
                 if products:
                     intel = assess_products(products, max_products=3, min_cvss=4.0)
                     findings.extend(intel["findings"])
@@ -873,6 +882,7 @@ def scan_host(target: str, advanced: bool = False, profile: str | None = None, p
         "vuln_intel": vuln_intel,
         "email": ({key: value for key, value in email_audit.items() if key != "findings"}
                   if email_audit else None),
+        "cms": cms_audit,
         "checks": checks,
         "risk_score": compute_risk_score(sorted_f),
         "findings": sorted_f,
@@ -888,6 +898,7 @@ def scan_host(target: str, advanced: bool = False, profile: str | None = None, p
             "subdomains_discovered": len((surface or {}).get("subdomains") or []),
             "cves_matched": len((vuln_intel or {}).get("cves") or []),
             "dkim_selectors": len(((email_audit or {}).get("posture") or {}).get("dkim") or []),
+            "cms_dependencies": len((cms_audit or {}).get("dependencies") or []),
             "active_requests": (active_scan or {}).get("requests_made", 0),
             "elapsed_seconds": round(time.monotonic() - started_at, 1),
         },
@@ -1165,6 +1176,8 @@ def render_html_report(report: dict, variant: str = "with_recommendations") -> s
         cov_bits.append(f"<span><b>CVEs matched:</b> {int(cov['cves_matched'])}</span>")
     if cov.get("dkim_selectors"):
         cov_bits.append(f"<span><b>DKIM selectors:</b> {int(cov['dkim_selectors'])}</span>")
+    if cov.get("cms_dependencies"):
+        cov_bits.append(f"<span><b>CMS dependencies:</b> {int(cov['cms_dependencies'])}</span>")
     if cov.get("elapsed_seconds"):
         cov_bits.append(f"<span><b>Duration:</b> {cov['elapsed_seconds']}s</span>")
     coverage_meta = "".join(cov_bits)

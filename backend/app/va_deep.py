@@ -17,6 +17,7 @@ from app.active_engine import run_active_assessment
 from app.surface import discover_surface
 from app.vulnintel import assess_products, extract_products
 from app.email_surface import audit_email_infrastructure, exchange_findings, probe_exchange
+from app.cms_audit import audit_cms
 
 
 def _make_finding(host: str, title: str, severity: str, description: str, evidence: dict, recommendation: str) -> dict:
@@ -673,6 +674,15 @@ def run_deep_va(host: str, tier: str, base_result: dict) -> dict:
                                "evidence": {"detected": exchange["detected"],
                                             "endpoints": len(exchange["endpoints"]),
                                             "version_disclosed": bool(exchange["version"])}})
+                cms = audit_cms(_exchange_fetch, exchange_base,
+                                root_body=_exchange_fetch(exchange_base + "/").get("body", ""),
+                                root_headers=headers, max_requests=5)
+                base_result["cms"] = {key: value for key, value in cms.items() if key != "findings"}
+                findings.extend(cms["findings"])
+                checks.append({"type": "cms_inventory", "status": "passed",
+                               "evidence": {"cms": [row["name"] for row in cms["cms"]],
+                                            "dependencies": len(cms["dependencies"]),
+                                            "requests": cms["requests"]}})
         except Exception as exc:
             checks.append({"type": "email_infrastructure", "status": "failed",
                            "evidence": {"reason": type(exc).__name__}})
