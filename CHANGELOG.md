@@ -1,3 +1,11 @@
+## Engine registry, retries and pipeline (2026-12-14)
+
+- New `engine_registry` plugin layer: every engine has one registered spec (name, category, description, retry budget), and new engines can be added without touching the scanner.
+- `run` applies a shared retry policy for transient failures only (timeouts, network errors), never retries programming errors, and records attempts and duration.
+- `run_pipeline` executes engines in order against one shared context, reports completed, failed, missing-implementation and unknown engines, and can stop or continue on error.
+- Registers the real engines: surface, wordlist, active_web, webtests, cms, vulnintel, email, source_audit and malware.
+- Existing job scheduling and the worker queue in the automation service are unchanged.
+
 ## Continuous asset-change monitoring (2026-12-14)
 
 - New "Asset changes" monitor check: it snapshots public IPs, MX/NS records, subdomains (20-label DNS probe), common open ports and technology markers, then opens one incident per changed dimension (new subdomain, new open port, new IP, new technology).
