@@ -98,7 +98,7 @@ def apply_app_icon(root: tk.Tk) -> None:
         except Exception:
             pass
 
-APP_VERSION = "4.14.1"
+APP_VERSION = "4.14.2"
 LICENSE_REQUIRED = os.environ.get("CS_REQUIRE_LICENSE", "").strip() == "1"
 DEFAULT_SERVER_URL = os.environ.get("CS_SHIELD_URL", "https://cybersoftshield.com")  # used only for "Check for Updates"
 CONFIG_DIR = pathlib.Path.home() / ".cybersoft-shield"
