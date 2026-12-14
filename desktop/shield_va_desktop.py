@@ -98,7 +98,7 @@ def apply_app_icon(root: tk.Tk) -> None:
         except Exception:
             pass
 
-APP_VERSION = "4.11.0"
+APP_VERSION = "4.12.0"
 LICENSE_REQUIRED = os.environ.get("CS_REQUIRE_LICENSE", "").strip() == "1"
 DEFAULT_SERVER_URL = os.environ.get("CS_SHIELD_URL", "https://cybersoftshield.com")  # used only for "Check for Updates"
 CONFIG_DIR = pathlib.Path.home() / ".cybersoft-shield"
@@ -1084,6 +1084,29 @@ def scan_host(target: str, advanced: bool = False, profile: str | None = None, p
                         valid_content = "swagger" in body_low or "openapi" in body_low
                     if pr["status_code"] == 200 and valid_content:
                         findings.append({"severity": sev, "title": title, "evidence": {"path": path, "status": 200, "port": probe_port}, "recommendation": f"Block public access to {path}."})
+                except Exception:
+                    pass
+
+            # Remote webshell exposure: a short, bounded list of common shell
+            # names is fetched and only reported when the body carries a known
+            # webshell marker. Nothing is uploaded, executed or modified.
+            shell_paths = ("/shell.php", "/cmd.php", "/c99.php", "/r57.php",
+                           "/wso.php", "/b374k.php", "/upload.php")
+            shell_markers = ("filesman", "wso ", "c99shell", "r57shell", "b374k",
+                             "phpspy", "eval($_", "shell_exec($_")
+            for shell_path in shell_paths:
+                try:
+                    shell_res = probe(host, ip, probe_port, path=shell_path, use_tls=probe_tls)
+                    shell_body = (shell_res.get("body") or "").lower()
+                    shell_hits = [marker for marker in shell_markers if marker in shell_body]
+                    if shell_res.get("status_code") == 200 and shell_hits:
+                        findings.append({
+                            "severity": "critical",
+                            "title": f"Possible webshell exposed at {shell_path}",
+                            "evidence": {"path": shell_path, "status": 200,
+                                         "markers": shell_hits, "port": probe_port},
+                            "recommendation": "Treat this as a compromise: isolate the host, preserve logs, remove the file and rotate credentials.",
+                        })
                 except Exception:
                     pass
 

@@ -30,7 +30,7 @@ async def lifespan(_app):
 
 app = FastAPI(
     title="Cybersoft Shield",
-    version="4.11.0-free",
+    version="4.12.0-free",
     description="Free security scans, scheduled monitoring, AI analysis and desktop tools. Public scans need no account; monitoring uses verified email.",
     docs_url="/api/docs" if settings.app_env != "production" else None,
     redoc_url=None,

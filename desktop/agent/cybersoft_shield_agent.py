@@ -46,6 +46,13 @@ RULES = [
     ("high", "Obfuscated JavaScript execution", re.compile(r"\b(?:eval\s*\(\s*atob\s*\(|new\s+Function\s*\(\s*atob\s*\()", re.I), "Review the script origin and deobfuscate it in an isolated analysis environment."),
     ("critical", "Private key material in webroot", re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----"), "Remove the key from the webroot, rotate it, and store it outside the public document root."),
     ("high", "Cloud access key pattern", re.compile(r"\bAKIA[0-9A-Z]{16}\b"), "Revoke and rotate the exposed key; use a secret manager or workload identity."),
+    ("critical", "PHP include of request-controlled input", re.compile(r"\b(?:include|include_once|require|require_once)\s*\(?\s*\$_(?:GET|POST|REQUEST|COOKIE)\b", re.I), "Never include request data; allowlist fixed template names and investigate for remote file inclusion."),
+    ("high", "PHP preg_replace with the /e modifier", re.compile(r"preg_replace\s*\(\s*['\"][^'\"]*/[a-z]*e[a-z]*['\"]", re.I), "Replace the /e modifier with preg_replace_callback; it can execute arbitrary code."),
+    ("critical", "JSP execution of request input", re.compile(r"Runtime\s*\.\s*getRuntime\s*\(\s*\)\s*\.\s*exec\s*\(\s*request\s*\.\s*getParameter", re.I), "Remove request-controlled process execution and restore the application from a trusted build."),
+    ("critical", "ASP evaluation of request input", re.compile(r"\b(?:eval|execute)\s*\(?\s*request(?:\.form|\.querystring|\.item|\.cookies|\()", re.I), "Never evaluate request data; remove the file and investigate the upload path."),
+    ("critical", "Reverse-shell one-liner", re.compile(r"(?:/dev/tcp/|bash\s+-i\s+[^\r\n]{0,80}(?:>&|0<&))|\b(?:nc|ncat)\s+-e\s+(?:/bin/)?(?:ba|da|z)?sh\b", re.I), "Treat the host as compromised: isolate it, preserve evidence, and remove the unauthorised code."),
+    ("high", "Encoded PowerShell command", re.compile(r"powershell(?:\.exe)?[^\r\n]{0,80}-(?:enc|encodedcommand)\s+[A-Za-z0-9+/=]{40,}", re.I), "Decode the command in an isolated environment and investigate how it was planted."),
+    ("critical", "EICAR antivirus test signature", re.compile(r"X5O!P%@AP\[4\\PZX54\(P\^\)7CC\)7\}\$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!\$H\+H\*"), "This is the harmless industry test string; it confirms the scanner works and needs no cleanup."),
 ]
 
 SECRET_ASSIGNMENT = re.compile(
@@ -230,7 +237,7 @@ def scan_root(root_value: str) -> dict:
                 if lower_name in {
                     "shell.php", "shell.asp", "shell.aspx", "shell.jsp", "cmd.php",
                     "cmd.aspx", "c99.php", "b374k.php", "r57.php", "wso.php",
-                    "filesman.php", "eval.php", "backdoor.php",
+                    "filesman.php", "eval.php", "backdoor.php", "phpspy.php",
                 }:
                     _add_finding(findings, relative, "high", "Filename matches a common webshell name", "The filename matches a name commonly used for web shells. Content was not executed; confirm by manual review.", "Quarantine for offline analysis and compare against a trusted application backup.")
                 if suffix in BACKUP_EXTENSIONS or lower_name.endswith(("~", ".php.bak", ".env.bak")):

@@ -11,6 +11,9 @@ import zipfile
 from datetime import datetime, timezone
 from typing import BinaryIO
 
+from app.malware_indicators import scan_filename as scan_malware_filename
+from app.malware_indicators import scan_text as scan_malware_text
+
 PROFILES = {"basic", "advanced", "deep"}
 MAX_ARCHIVE_ENTRIES = 20_000
 MAX_UNCOMPRESSED_BYTES = 200 * 1024 * 1024
@@ -105,6 +108,8 @@ def _finding(rule_id: str, severity: str, title: str, path: str, line_no: int | 
 
 def _scan_text(path: str, content: str, profile: str, findings: list[dict]) -> None:
     selected = _profile(profile)
+    findings.extend(scan_malware_filename(path))
+    findings.extend(scan_malware_text(path, content))
     for line_no, line in enumerate(content.splitlines()[:10_000], 1):
         for rule_id, severity, title, pattern, recommendation in RULES:
             if selected == "basic" and not rule_id.startswith("SEC-SECRET"):
