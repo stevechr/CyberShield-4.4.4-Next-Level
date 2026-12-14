@@ -54,6 +54,26 @@ def available_wordlists(extra_dirs: tuple[str | Path, ...] = ()) -> list[str]:
     return names
 
 
+def _iter_raw_lines(filename: str, extra_dirs: tuple[str | Path, ...] = ()) -> tuple[bool, list[str]]:
+    """Read every non-comment line of a wordlist, first directory wins."""
+    lines: list[str] = []
+    found = False
+    for directory in _candidate_dirs(extra_dirs):
+        path = directory / filename
+        if not path.is_file():
+            continue
+        found = True
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        for line in text.splitlines():
+            value = line.split("#", 1)[0].strip()
+            if value:
+                lines.append(value)
+    return found, lines
+
+
 def normalize_entry(entry: str) -> str | None:
     """Turn one line into a clean root-relative path."""
     value = (entry or "").strip()
@@ -71,28 +91,41 @@ def normalize_entry(entry: str) -> str | None:
 def load_wordlist(name: str = "common",
                   extra_dirs: tuple[str | Path, ...] = (),
                   limit: int = MAX_WORDLIST_ENTRIES) -> list[str]:
-    """Load and de-duplicate a wordlist by name, first directory wins."""
+    """Load and de-duplicate a path wordlist by name, first directory wins."""
     filename = f"{name}.txt" if not str(name).endswith(".txt") else str(name)
-    entries: list[str] = []
-    seen: set[str] = set()
-    found = False
-    for directory in _candidate_dirs(extra_dirs):
-        path = directory / filename
-        if not path.is_file():
-            continue
-        found = True
-        try:
-            lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
-        except OSError:
-            continue
-        for line in lines:
-            normalized = normalize_entry(line)
-            if normalized and normalized not in seen:
-                seen.add(normalized)
-                entries.append(normalized)
-                if len(entries) >= limit:
-                    return entries
+    found, lines = _iter_raw_lines(filename, extra_dirs)
     if not found:
         return [normalize_entry(word) for word in _FALLBACK_WORDS
                 if normalize_entry(word)][:limit]
+    entries: list[str] = []
+    seen: set[str] = set()
+    for line in lines:
+        normalized = normalize_entry(line)
+        if normalized and normalized not in seen:
+            seen.add(normalized)
+            entries.append(normalized)
+            if len(entries) >= limit:
+                break
     return entries
+
+
+def load_subdomain_labels(name: str = "subdomains",
+                          extra_dirs: tuple[str | Path, ...] = (),
+                          limit: int = MAX_WORDLIST_ENTRIES) -> list[str]:
+    """Load DNS label candidates such as ``www`` or ``api-dev``."""
+    filename = f"{name}.txt" if not str(name).endswith(".txt") else str(name)
+    _found, lines = _iter_raw_lines(filename, extra_dirs)
+    labels: list[str] = []
+    seen: set[str] = set()
+    for line in lines:
+        label = line.strip().strip(".").lower()
+        if not label or label in seen or len(label) > 63:
+            continue
+        if not all(part and all(ch.isalnum() or ch == "-" for ch in part)
+                   for part in label.split(".")):
+            continue
+        seen.add(label)
+        labels.append(label)
+        if len(labels) >= limit:
+            break
+    return labels

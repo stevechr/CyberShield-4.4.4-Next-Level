@@ -40,6 +40,7 @@ if _BACKEND_PATH not in sys.path:
 from app.source_audit import scan_source_folder, scan_source_zip
 from app.resource_budget import scan_workers
 from app.active_engine import run_active_assessment
+from app.surface import discover_surface
 
 
 def resource_path(relative: str) -> pathlib.Path:
@@ -504,6 +505,33 @@ def scan_host(target: str, advanced: bool = False, profile: str | None = None, p
     findings: list[dict] = []
     checks: list[dict] = []
     https_res = http_res = None
+    surface = None
+
+    # External attack surface: DNS inventory, resolving subdomains and ASN.
+    # Passive DNS only; discovered hosts are never connected to.
+    try:
+        ipaddress.ip_address(host)
+        hostname_target = False
+    except ValueError:
+        hostname_target = True
+    if is_adv and hostname_target:
+        try:
+            surface = discover_surface(host, max_subdomains=120, include_ct=True)
+            subdomain_hosts = [row["host"] for row in surface["subdomains"]]
+            if subdomain_hosts:
+                findings.append({
+                    "severity": "info",
+                    "title": f"External Attack Surface: {len(subdomain_hosts)} subdomains resolve for {host}",
+                    "evidence": {"subdomains": subdomain_hosts[:25],
+                                 "addresses": surface["addresses"][:8],
+                                 "asn": surface["asn"],
+                                 "dns_record_counts": {key: len(value) for key, value in surface["dns"].items() if value}},
+                    "recommendation": "Review every exposed asset, retire unused subdomains, and monitor DNS for unexpected changes.",
+                })
+            checks.append({"check": "attack_surface_discovery", "status": "passed",
+                           "detail": f"{len(subdomain_hosts)} subdomains, {len(surface['addresses'])} addresses"})
+        except Exception as exc:
+            checks.append({"check": "attack_surface_discovery", "status": "failed", "detail": type(exc).__name__})
 
     if explicit_port is not None:
         use_tls = (scheme == "https") or (scheme is None and explicit_port in (443, 8443))
@@ -784,6 +812,7 @@ def scan_host(target: str, advanced: bool = False, profile: str | None = None, p
         "tls_protocol": (https_res or {}).get("tls_protocol"),
         "open_ports": open_ports,
         "active_scan": active_scan,
+        "surface": surface,
         "checks": checks,
         "risk_score": compute_risk_score(sorted_f),
         "findings": sorted_f,
@@ -796,6 +825,7 @@ def scan_host(target: str, advanced: bool = False, profile: str | None = None, p
             "pages_crawled": (active_scan or {}).get("pages_crawled", 0),
             "parameters_tested": (active_scan or {}).get("parameters_tested", 0),
             "paths_discovered": ((active_scan or {}).get("discovery") or {}).get("paths_found", 0),
+            "subdomains_discovered": len((surface or {}).get("subdomains") or []),
             "active_requests": (active_scan or {}).get("requests_made", 0),
             "elapsed_seconds": round(time.monotonic() - started_at, 1),
         },
@@ -1067,6 +1097,8 @@ def render_html_report(report: dict, variant: str = "with_recommendations") -> s
         cov_bits.append(f"<span><b>Pages crawled:</b> {int(cov['pages_crawled'])}</span>")
     if cov.get("paths_discovered"):
         cov_bits.append(f"<span><b>Hidden paths:</b> {int(cov['paths_discovered'])}</span>")
+    if cov.get("subdomains_discovered"):
+        cov_bits.append(f"<span><b>Subdomains:</b> {int(cov['subdomains_discovered'])}</span>")
     if cov.get("elapsed_seconds"):
         cov_bits.append(f"<span><b>Duration:</b> {cov['elapsed_seconds']}s</span>")
     coverage_meta = "".join(cov_bits)

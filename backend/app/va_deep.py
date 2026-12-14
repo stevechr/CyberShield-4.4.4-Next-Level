@@ -5,6 +5,7 @@ All checks are passive/non-destructive configuration and exposure audits
 against already-validated public hostnames and IPs.
 """
 import hashlib
+import ipaddress
 import re
 import socket
 import ssl
@@ -12,6 +13,7 @@ from urllib.parse import urlsplit
 import dns.resolver
 from app.config import settings
 from app.active_engine import run_active_assessment
+from app.surface import discover_surface
 
 
 def _make_finding(host: str, title: str, severity: str, description: str, evidence: dict, recommendation: str) -> dict:
@@ -576,6 +578,35 @@ def run_deep_va(host: str, tier: str, base_result: dict) -> dict:
                                         "requests": active["summary"]["requests_made"]}})
         except Exception as exc:
             checks.append({"type": "active_web_assessment", "status": "failed", "evidence": {"reason": type(exc).__name__}})
+
+    # Advanced: passive external attack surface (DNS inventory, subdomains, ASN).
+    # Bounded for serverless: small candidate set, short DNS timeout, no CT lookup.
+    if tier == "advanced-scan":
+        try:
+            try:
+                ipaddress.ip_address(host)
+                surface = None
+            except ValueError:
+                surface = discover_surface(host, max_subdomains=20, workers=6, timeout=1.5)
+            if surface is not None:
+                base_result["surface"] = surface
+                if surface["subdomains"]:
+                    findings.append(_make_finding(
+                        host,
+                        f"External attack surface: {len(surface['subdomains'])} subdomains resolve",
+                        "info",
+                        "Passive DNS discovery found additional hosts under the scanned domain.",
+                        {"subdomains": [row["host"] for row in surface["subdomains"]][:20],
+                         "addresses": surface["addresses"][:8], "asn": surface["asn"]},
+                        "Review each exposed host, retire unused names and monitor DNS for unexpected changes.",
+                    ))
+                checks.append({"type": "attack_surface_discovery", "status": "passed",
+                               "evidence": {"subdomains": len(surface["subdomains"]),
+                                            "addresses": len(surface["addresses"]),
+                                            "asn": [row["asn"] for row in surface["asn"]]}})
+        except Exception as exc:
+            checks.append({"type": "attack_surface_discovery", "status": "failed",
+                           "evidence": {"reason": type(exc).__name__}})
 
     base_result["checks"] = checks
     base_result["findings"] = findings
