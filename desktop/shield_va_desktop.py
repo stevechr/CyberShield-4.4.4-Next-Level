@@ -98,7 +98,7 @@ def apply_app_icon(root: tk.Tk) -> None:
         except Exception:
             pass
 
-APP_VERSION = "4.12.0"
+APP_VERSION = "4.12.1"
 LICENSE_REQUIRED = os.environ.get("CS_REQUIRE_LICENSE", "").strip() == "1"
 DEFAULT_SERVER_URL = os.environ.get("CS_SHIELD_URL", "https://cybersoftshield.com")  # used only for "Check for Updates"
 CONFIG_DIR = pathlib.Path.home() / ".cybersoft-shield"
@@ -2404,7 +2404,6 @@ def launch_gui() -> None:
     def open_credentials() -> None:
         win = tk.Toplevel(root)
         win.title("Scan credentials")
-        win.geometry("620x470")
         win.transient(root)
         types = {"None": "none", "Basic auth": "basic", "Bearer token": "bearer",
                  "Cookie": "cookie", "Form login": "form"}
@@ -2437,12 +2436,30 @@ def launch_gui() -> None:
             ("Password field (form, default password)", "password_field", False),
             ("Text shown after a successful login (optional)", "success_text", False),
         ]
-        for label, key, secret in field_rows:
-            tk.Label(win, text=label, anchor="w").pack(fill="x", padx=18, pady=(4, 1))
-            entry = tk.Entry(win, textvariable=fields[key], font=("Consolas", 10), show="*" if secret else "")
-            entry.pack(fill="x", padx=18, ipady=4)
         btns = tk.Frame(win)
-        btns.pack(fill="x", padx=18, pady=12, side="bottom")
+        btns.pack(fill="x", padx=18, pady=(8, 14), side="bottom")
+        body = tk.Frame(win)
+        body.pack(fill="both", expand=True, padx=(18, 8), pady=(4, 0))
+        canvas = tk.Canvas(body, borderwidth=0, highlightthickness=0, bg=win.cget("bg"))
+        scrollbar = ttk.Scrollbar(body, orient="vertical", command=canvas.yview)
+        inner = tk.Frame(canvas)
+        inner.bind("<Configure>", lambda _e: canvas.configure(scrollregion=canvas.bbox("all")))
+        canvas_window = canvas.create_window((0, 0), window=inner, anchor="nw")
+        canvas.bind("<Configure>", lambda e: canvas.itemconfigure(canvas_window, width=e.width))
+        canvas.configure(yscrollcommand=scrollbar.set)
+        canvas.pack(side="left", fill="both", expand=True)
+        scrollbar.pack(side="right", fill="y")
+
+        def _on_wheel(event) -> None:
+            canvas.yview_scroll(-1 * (event.delta // 120), "units")
+
+        canvas.bind("<MouseWheel>", _on_wheel)
+        inner.bind("<MouseWheel>", _on_wheel)
+        for label, key, secret in field_rows:
+            tk.Label(inner, text=label, anchor="w").pack(fill="x", pady=(6, 1))
+            entry = tk.Entry(inner, textvariable=fields[key], font=("Consolas", 10), show="*" if secret else "")
+            entry.pack(fill="x", ipady=4)
+            entry.bind("<MouseWheel>", _on_wheel)
 
         def save_credentials() -> None:
             kind = types.get(type_var.get(), "none")
@@ -2466,6 +2483,16 @@ def launch_gui() -> None:
         tk.Button(btns, text="Save", command=save_credentials).pack(side="right")
         tk.Button(btns, text="Clear", command=clear_credentials).pack(side="right", padx=(0, 8))
         tk.Button(btns, text="Cancel", command=win.destroy).pack(side="right", padx=(0, 8))
+
+        # Fit the window to its content, cap it to the screen, then centre it on the app.
+        win.update_idletasks()
+        desired = win.winfo_reqheight() - canvas.winfo_reqheight() + inner.winfo_reqheight()
+        width = 640
+        height = min(desired + 8, win.winfo_screenheight() - 120)
+        x = root.winfo_rootx() + max(0, (root.winfo_width() - width) // 2)
+        y = root.winfo_rooty() + max(0, (root.winfo_height() - height) // 2)
+        win.geometry(f"{width}x{height}+{x}+{y}")
+        win.minsize(520, 380)
 
     cred_btn.configure(command=open_credentials)
 
