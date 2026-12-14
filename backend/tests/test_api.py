@@ -236,7 +236,6 @@ def test_pwned_password_range_only_accepts_sha1_prefix(monkeypatch):
 
 def test_desktop_downloads_and_version():
     from app.desktop_api import (
-        GUARD_LINUX_RELEASE_URL, GUARD_WINDOWS_RELEASE_URL,
         LINUX_CHECKSUM_PATH, LINUX_VA_MEMBER, SETUP_RELEASE_URL,
         VA_LINUX_RELEASE_URL, VA_WINDOWS_RELEASE_URL, WINDOWS_CHECKSUM_PATH,
         _sha256_from_manifest,
@@ -248,26 +247,20 @@ def test_desktop_downloads_and_version():
         assert set(v["download_urls"]) == {"windows", "windows_setup", "linux"}
         assert v["build_sha256"] == _sha256_from_manifest(WINDOWS_CHECKSUM_PATH, "CybersoftShieldVA-windows.exe")
         assert v["linux_build_sha256"] == _sha256_from_manifest(LINUX_CHECKSUM_PATH, LINUX_VA_MEMBER)
-        assert v["guard"]["version"] == "1.2.0"
+        assert "guard" not in v
         assert c.get("/api/desktop/agent").status_code == 404
         assert c.get("/api/desktop/download/script").status_code == 404
-        assert c.get("/api/desktop/guard/source").status_code == 404
+        assert c.get("/api/desktop/guard/windows").status_code == 404
         assert c.get("/api/desktop/download/all").status_code == 404
         linux = c.get("/api/desktop/download/linux", follow_redirects=False)
         assert linux.status_code == 307 and linux.headers["location"] == VA_LINUX_RELEASE_URL
         assert "macos" not in v["platforms"]
         assert c.get("/api/desktop/download/macos").status_code == 404
-        assert c.get("/api/desktop/guard/macos").status_code == 404
         windows = c.get("/api/desktop/download/windows", follow_redirects=False)
         assert windows.status_code == 307 and windows.headers["location"] == VA_WINDOWS_RELEASE_URL
         setup = c.get("/api/desktop/setup", follow_redirects=False)
         assert setup.status_code == 307
         assert setup.headers["location"] == SETUP_RELEASE_URL
-        guard = c.get("/api/desktop/guard/windows", follow_redirects=False)
-        assert guard.status_code == 307 and guard.headers["location"] == GUARD_WINDOWS_RELEASE_URL
-        linux_guard = c.get("/api/desktop/guard/linux", follow_redirects=False)
-        assert linux_guard.status_code == 307 and linux_guard.headers["location"] == GUARD_LINUX_RELEASE_URL
-        assert c.get("/api/desktop/guard/nope").status_code == 404
         assert c.get("/api/desktop/download/nope").status_code == 404
 
 

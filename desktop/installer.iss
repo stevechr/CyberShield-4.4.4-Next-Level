@@ -1,6 +1,6 @@
 #define AppName "Cybersoft Shield"
 #ifndef AppVersion
-  #define AppVersion "4.12.2"
+  #define AppVersion "4.13.0"
 #endif
 #define Publisher "Cybersoft Shield"
 
@@ -33,13 +33,16 @@ Name: "desktopicon"; Description: "Create desktop shortcuts"; GroupDescription: 
 
 [Files]
 Source: "..\dist\CybersoftShieldVA.exe"; DestDir: "{app}"; DestName: "CybersoftShieldVA.exe"; Flags: ignoreversion
-Source: "..\dist\CybersoftShieldGuard.exe"; DestDir: "{app}"; DestName: "CybersoftShieldGuard.exe"; Flags: ignoreversion
 
 [InstallDelete]
 ; Clear leftovers from an interrupted in-app update so a reinstall can reuse the folder.
 Type: files; Name: "{app}\*.new"
 Type: files; Name: "{app}\*.bak"
 Type: files; Name: "{app}\*.old"
+; Webroot Guard is no longer part of the product.
+Type: files; Name: "{app}\CybersoftShieldGuard.exe"
+Type: files; Name: "{group}\Webroot Guard.lnk"
+Type: files; Name: "{autodesktop}\Webroot Guard.lnk"
 
 [UninstallDelete]
 ; Remove everything in the application folder, including files created after install.
@@ -47,9 +50,7 @@ Type: filesandordirs; Name: "{app}"
 
 [Icons]
 Name: "{group}\Desktop Vulnerability Assessment"; Filename: "{app}\CybersoftShieldVA.exe"
-Name: "{group}\Webroot Guard"; Filename: "{app}\CybersoftShieldGuard.exe"
 Name: "{autodesktop}\Desktop Vulnerability Assessment"; Filename: "{app}\CybersoftShieldVA.exe"; Tasks: desktopicon
-Name: "{autodesktop}\Webroot Guard"; Filename: "{app}\CybersoftShieldGuard.exe"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\CybersoftShieldVA.exe"; Description: "Launch Desktop Vulnerability Assessment"; Flags: postinstall nowait skipifsilent

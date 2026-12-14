@@ -82,20 +82,10 @@ def license_status(token: str, device_id: str):
 DESKTOP_SCRIPT_PATH_NAME = "shield_va_desktop.py"
 DESKTOP_DIR = pathlib.Path(__file__).resolve().parents[2] / "desktop"
 DESKTOP_SCRIPT_PATH = DESKTOP_DIR / DESKTOP_SCRIPT_PATH_NAME
-GUARD_SCRIPT_PATH = DESKTOP_DIR / "shield_guard_desktop.py"
 DESKTOP_DIST_DIR = DESKTOP_DIR / "dist"
 LINUX_ARCHIVE_PATH = DESKTOP_DIR.parent / "frontend" / "downloads" / "CybersoftShield-Linux.tar.gz"
 LINUX_CHECKSUM_PATH = DESKTOP_DIR.parent / "frontend" / "downloads" / "SHA256SUMS-linux.txt"
 LINUX_VA_MEMBER = "CybersoftShieldVA-linux"
-LINUX_GUARD_MEMBER = "CybersoftShieldGuard-linux"
-
-
-def _guard_version() -> str:
-    try:
-        match = re.search(r'^APP_VERSION\s*=\s*"([^"]+)"', GUARD_SCRIPT_PATH.read_text(encoding="utf-8"), re.M)
-        return match.group(1) if match else "0.0.0"
-    except OSError:
-        return "0.0.0"
 
 
 def _desktop_version() -> str:
@@ -110,8 +100,6 @@ def _desktop_version() -> str:
 DESKTOP_VERSION = _desktop_version()
 DESKTOP_WIN_EXE_PATH = DESKTOP_DIST_DIR / "CybersoftShieldVA-windows.exe"
 DESKTOP_LINUX_BIN_PATH = DESKTOP_DIR / "dist" / "CybersoftShieldVA-linux"
-GUARD_WIN_EXE_PATH = DESKTOP_DIST_DIR / "CybersoftShieldGuard-windows.exe"
-GUARD_LINUX_BIN_PATH = DESKTOP_DIST_DIR / "CybersoftShieldGuard-linux"
 DESKTOP_SETUP_PATH = DESKTOP_DIST_DIR / "CybersoftShield-Setup.exe"
 WINDOWS_CHECKSUM_PATH = DESKTOP_DIR.parent / "frontend" / "downloads" / "SHA256SUMS-windows.txt"
 # Native builds are published as release assets: GitHub's browser uploader
@@ -121,8 +109,6 @@ RELEASE_ASSET_BASE = ("https://github.com/stevechr/CyberShield-4.4.4-Next-Level"
 SETUP_RELEASE_URL = f"{RELEASE_ASSET_BASE}/CybersoftShield-Setup.exe"
 VA_WINDOWS_RELEASE_URL = f"{RELEASE_ASSET_BASE}/CybersoftShieldVA-windows.exe"
 VA_LINUX_RELEASE_URL = f"{RELEASE_ASSET_BASE}/CybersoftShieldVA-linux"
-GUARD_WINDOWS_RELEASE_URL = f"{RELEASE_ASSET_BASE}/CybersoftShieldGuard-windows.exe"
-GUARD_LINUX_RELEASE_URL = f"{RELEASE_ASSET_BASE}/CybersoftShieldGuard-linux"
 
 
 def _sha256_from_manifest(path: pathlib.Path, filename: str) -> str | None:
@@ -142,7 +128,6 @@ def desktop_version():
     """Return the latest desktop VA version and binary checksums for the in-app updater."""
     exe_sha = _sha256_from_manifest(WINDOWS_CHECKSUM_PATH, "CybersoftShieldVA-windows.exe")
     setup_sha = _sha256_from_manifest(WINDOWS_CHECKSUM_PATH, "CybersoftShield-Setup.exe")
-    guard_sha = _sha256_from_manifest(WINDOWS_CHECKSUM_PATH, "CybersoftShieldGuard-windows.exe")
     return {
         "version": DESKTOP_VERSION,
         "build_sha256": exe_sha,
@@ -156,7 +141,6 @@ def desktop_version():
         "notes": f"v{DESKTOP_VERSION}: free for everyone, all scan modes unlocked, no license or account needed.",
         "free": True,
         "platforms": ["windows", "linux"],
-        "guard": {"version": _guard_version(), "windows_sha256": guard_sha, "linux_sha256": _sha256_from_manifest(LINUX_CHECKSUM_PATH, LINUX_GUARD_MEMBER), "download_urls": {"windows": "/api/desktop/guard/windows", "linux": "/api/desktop/guard/linux"}},
     }
 
 
@@ -164,17 +148,6 @@ def desktop_version():
 def download_windows_setup():
     """Redirect to the current Windows setup wizard published as a release asset."""
     return RedirectResponse(SETUP_RELEASE_URL, status_code=307)
-
-
-@router.get("/guard/{platform_name}")
-def download_guard_desktop(platform_name: str):
-    """Download the native Webroot Guard GUI for Windows or Linux."""
-    plat = platform_name.lower().strip()
-    if plat == "windows":
-        return RedirectResponse(GUARD_WINDOWS_RELEASE_URL, status_code=307)
-    if plat == "linux":
-        return RedirectResponse(GUARD_LINUX_RELEASE_URL, status_code=307)
-    raise HTTPException(404, "Supported platforms: windows, linux.")
 
 
 @router.get("/download/{platform_name}")

@@ -39,10 +39,8 @@ jobs:
         shell: pwsh
         run: |
           pyinstaller --noconfirm --clean --onefile --windowed --name CybersoftShieldVA --paths backend --icon desktop/assets/cybersoft-shield.ico --add-data "desktop/assets/cyber-soft-shield-logo.png;assets" --add-data "desktop/assets/cybersoft-shield.ico;assets" desktop/shield_va_desktop.py
-          pyinstaller --noconfirm --clean --onefile --windowed --name CybersoftShieldGuard --icon desktop/assets/cybersoft-shield.ico --paths desktop --collect-submodules agent --add-data "desktop/assets/cyber-soft-shield-logo.png;assets" --add-data "desktop/assets/cybersoft-shield.ico;assets" desktop/shield_guard_desktop.py
           New-Item -ItemType Directory -Force release | Out-Null
           Copy-Item dist/CybersoftShieldVA.exe release/CybersoftShieldVA-windows.exe
-          Copy-Item dist/CybersoftShieldGuard.exe release/CybersoftShieldGuard-windows.exe
           $version = (Get-Content VERSION -Raw).Trim()
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$version" desktop/installer.iss
           Copy-Item desktop/dist/CybersoftShield-Setup.exe release/CybersoftShield-Setup.exe
@@ -50,11 +48,9 @@ jobs:
         if: matrix.platform == 'linux'
         run: |
           pyinstaller --noconfirm --clean --onefile --windowed --name CybersoftShieldVA --paths backend --add-data "desktop/assets/cyber-soft-shield-logo.png:assets" desktop/shield_va_desktop.py
-          pyinstaller --noconfirm --clean --onefile --windowed --name CybersoftShieldGuard --paths desktop --collect-submodules agent --add-data "desktop/assets/cyber-soft-shield-logo.png:assets" desktop/shield_guard_desktop.py
           mkdir -p release
           cp dist/CybersoftShieldVA release/CybersoftShieldVA-linux
-          cp dist/CybersoftShieldGuard release/CybersoftShieldGuard-linux
-          tar -czf release/CybersoftShield-Linux.tar.gz -C dist CybersoftShieldVA CybersoftShieldGuard
+          tar -czf release/CybersoftShield-Linux.tar.gz -C dist CybersoftShieldVA
           chmod 755 release/*
       - name: Copy Windows builds to desktop dist staging
         if: matrix.platform == 'windows'
@@ -62,13 +58,11 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force desktop/dist | Out-Null
           Copy-Item release/CybersoftShieldVA-windows.exe desktop/dist/CybersoftShieldVA-windows.exe
-          Copy-Item release/CybersoftShieldGuard-windows.exe desktop/dist/CybersoftShieldGuard-windows.exe
       - name: Copy Linux builds to desktop dist staging
         if: matrix.platform == 'linux'
         run: |
           mkdir -p desktop/dist
           cp release/CybersoftShieldVA-linux desktop/dist/CybersoftShieldVA-linux
-          cp release/CybersoftShieldGuard-linux desktop/dist/CybersoftShieldGuard-linux
       - name: Generate SHA-256 manifest
         shell: bash
         run: |

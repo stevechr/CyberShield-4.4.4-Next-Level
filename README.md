@@ -10,8 +10,6 @@ A free website security scanner, a set of free security tools, and a free deskto
 | `frontend/` | Static website: home, free scan, scan scopes (Baseline / Deep / Full), free tools, desktop download, about and legal pages |
 | `backend/` | FastAPI app: public scanner/tools/AI/desktop endpoints plus optional owner-token protected `/api/automation/*` scheduled monitoring |
 | `desktop/shield_va_desktop.py` | Desktop VA application: web/LAN/subnet scans, ZIP/source audits, scheduled scans, HTML/JSON/CSV/PDF reports. |
-| `desktop/shield_guard_desktop.py` | Webroot Guard GUI: local suspicious-code scans, trusted SHA-256 baselines, change comparison and continuous monitoring. |
-| `desktop/agent/cybersoft_shield_agent.py` | Local-only webroot agent: suspicious code/webshell indicators, upload-folder executable checks, secrets/backups, SHA-256 baselines and continuous local integrity monitoring. |
 
 ## Run locally
 
@@ -60,33 +58,20 @@ Because the Full scope probes ports on third-party hosts from your server's IP, 
 
 ## Desktop app downloads
 
-CyberShield provides two separate desktop applications:
+CyberShield provides one desktop application:
 
-- **Cybersoft Shield Desktop VA** — web/LAN/subnet and source/ZIP assessment, scheduled local scans and report export.
-- **Cybersoft Shield Webroot Guard** — local webroot security scan, trusted SHA-256 baselines, file-change comparison and continuous monitoring.
+- **Cybersoft Shield Desktop VA** - web/LAN/subnet and source/ZIP assessment, scheduled local scans and report export.
 
-The `Build Cybersoft Shield Desktop Apps` GitHub Actions workflow builds both applications as standalone Windows executables, Linux executables and macOS `.app` bundles (ZIP archives). It generates SHA-256 manifests, uploads CI artifacts, and attaches assets to GitHub Releases when a `v*` tag is pushed. Run it manually from Actions for test builds. The source archive includes Windows and Linux local build scripts. Native binaries are not checked into this source archive; build them on their target OS or download the matching CI/release artifact.
+The `Build Cybersoft Shield Desktop Apps` GitHub Actions workflow builds the application as standalone Windows and Linux executables. It generates SHA-256 manifests, uploads CI artifacts, and attaches assets to GitHub Releases when a `v*` tag is pushed. Run it manually from Actions for test builds. The source archive includes Windows and Linux local build scripts. Native binaries are not checked into this source archive; build them on their target OS or download the matching CI/release artifact.
 
-macOS artifacts are not code-signed or notarized in this free pipeline. Windows executables are not Authenticode-signed. Production distribution should add publisher signing/notarization and publish verified release assets before directing end users to install them.
+Windows executables are not Authenticode-signed. Production distribution should add publisher signing and publish verified release assets before directing end users to install them.
 
-For local development, Python 3.12+ and Tk support are required. Webroot Guard stores baselines, reports and monitor events under `~/.cybersoft-shield/`, outside the selected webroot by default. It never executes scanned files or changes scanned content.
+For local development, Python 3.12+ and Tk support are required. The desktop app stores preferences, scan history and saved projects under `~/.cybersoft-shield/`.
 
 ## Configuration
 
 See `.env.example`. Set `ALLOWED_HOSTS` to your exact real hostname(s). `TRUSTED_PROXY_COUNT` defaults to `0` (no proxy headers trusted); set it to the exact number of trusted proxies only when the final trusted proxy overwrites `X-Forwarded-For`. The included Docker nginx does this, so use `1` for that topology. Production startup rejects wildcard hosts and non-HTTPS frontend origins.
 
-
-## Local webroot agent
-
-Download the agent from `/api/desktop/agent`. It requires Python 3.9+ and runs on the server or workstation that can read the website document root. Example:
-
-```bash
-python cybersoft_shield_agent.py scan --root /var/www/html --output ~/shield-report.json
-python cybersoft_shield_agent.py baseline --root /var/www/html --baseline ~/.cybersoft-shield/site.json
-python cybersoft_shield_agent.py monitor --root /var/www/html --baseline ~/.cybersoft-shield/site.json --interval 300
-```
-
-The agent is local-only, makes no network requests, executes no scanned files, and does not modify the webroot. It excludes VCS metadata, dependency, virtual-environment and cache directories from deep scanning and reports them as coverage gaps. Baselines and reports must be outside the webroot. Baseline creation is blocked when critical/high findings or scan-coverage gaps exist unless `--force` is deliberately used after manual review. Monitoring appends local JSONL events and does not send cloud/email notifications. Keep the monitor process running with an operating-system service manager for persistent operation.
 
 ## File scanning confidence
 

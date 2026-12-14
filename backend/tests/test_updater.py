@@ -27,10 +27,10 @@ def test_update_url_requires_https_except_loopback():
             up.require_secure_url(bad)
 
 
-def test_app_version_for_both_apps():
-    info = {"version": "4.7.0", "guard": {"version": "1.3.0"}}
-    assert up.app_version(info, "va") == "4.7.0"
-    assert up.app_version(info, "guard") == "1.3.0"
+def test_app_version():
+    info = {"version": "4.7.0"}
+    assert up.app_version(info) == "4.7.0"
+    assert up.app_version({}) == "0"
 
 
 def test_asset_selection_prefers_setup_on_windows(monkeypatch):
@@ -39,22 +39,17 @@ def test_asset_selection_prefers_setup_on_windows(monkeypatch):
         "build_sha256": "a" * 64,
         "setup_sha256": "b" * 64,
         "linux_build_sha256": "c" * 64,
-        "script_sha256": "d" * 64,
-        "download_urls": {"windows": "/w", "windows_setup": "/setup", "linux": "/l", "script": "/s"},
-        "guard": {"windows_sha256": "e" * 64, "linux_sha256": "f" * 64, "download_urls": {"windows": "/gw", "linux": "/gl"}},
+        "download_urls": {"windows": "/w", "windows_setup": "/setup", "linux": "/l"},
     }
     monkeypatch.setattr(up.platform, "system", lambda: "Windows")
     monkeypatch.setattr(up.sys, "frozen", True, raising=False)
-    assert up.asset_for(info, "va") == ("/setup", "b" * 64, "CybersoftShield-Setup.exe")
-    assert up.asset_for(info, "guard") == ("/setup", "b" * 64, "CybersoftShield-Setup.exe")
+    assert up.asset_for(info) == ("/setup", "b" * 64, "CybersoftShield-Setup.exe")
 
     monkeypatch.setattr(up.platform, "system", lambda: "Linux")
-    assert up.asset_for(info, "va") == ("/l", "c" * 64, "CybersoftShieldVA-linux")
-    assert up.asset_for(info, "guard") == ("/gl", "f" * 64, "CybersoftShieldGuard-linux")
+    assert up.asset_for(info) == ("/l", "c" * 64, "CybersoftShieldVA-linux")
 
     monkeypatch.setattr(up.sys, "frozen", False, raising=False)
-    assert up.asset_for(info, "va") is None
-    assert up.asset_for(info, "guard") is None
+    assert up.asset_for(info) is None
 
 
 @pytest.fixture()
@@ -148,8 +143,7 @@ def test_api_publishes_update_hashes():
     info = desktop_api.desktop_version()
     assert info["version"]
     assert info["setup_sha256"]
-    assert info["guard"]["windows_sha256"]
-    assert info["guard"]["linux_sha256"]
+    assert "guard" not in info
 
 
 class _FakeResponse:

@@ -98,7 +98,7 @@ def apply_app_icon(root: tk.Tk) -> None:
         except Exception:
             pass
 
-APP_VERSION = "4.12.3"
+APP_VERSION = "4.13.0"
 LICENSE_REQUIRED = os.environ.get("CS_REQUIRE_LICENSE", "").strip() == "1"
 DEFAULT_SERVER_URL = os.environ.get("CS_SHIELD_URL", "https://cybersoftshield.com")  # used only for "Check for Updates"
 CONFIG_DIR = pathlib.Path.home() / ".cybersoft-shield"
@@ -2098,7 +2098,7 @@ def launch_gui() -> None:
     side_dev_lbl.pack(fill="x", pady=(2, 0))
 
     def _apply_downloaded_update(base_url: str, latest: str, info: dict) -> None:
-        selection = update_support.asset_for(info, "va")
+        selection = update_support.asset_for(info)
         if not selection:
             raise RuntimeError("No update is available for this platform. Download the latest app from cybersoftshield.com/download.html.")
         path, expected, filename = selection
@@ -2126,7 +2126,7 @@ def launch_gui() -> None:
         def worker():
             try:
                 info = update_support.fetch_version_info(base_url)
-                latest = update_support.app_version(info, "va")
+                latest = update_support.app_version(info)
                 has_update = update_support.is_newer(latest, APP_VERSION)
                 update_support.save_state("va", last_check=int(time.time()))
 

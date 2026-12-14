@@ -117,15 +117,6 @@ def _github_version_info(timeout: float = 8.0) -> dict:
         "notes": f"v{tag}: free for everyone, all scan modes unlocked, no license or account needed.",
         "free": True,
         "platforms": ["windows", "linux"],
-        "guard": {
-            "version": tag,
-            "windows_sha256": sums.get("CybersoftShieldGuard-windows.exe"),
-            "linux_sha256": sums.get("CybersoftShieldGuard-linux"),
-            "download_urls": {
-                "windows": asset("CybersoftShieldGuard-windows.exe"),
-                "linux": asset("CybersoftShieldGuard-linux"),
-            },
-        },
         "source": "github",
     }
 
@@ -153,18 +144,16 @@ def fetch_version_info(base_url: str, timeout: float = 8.0) -> dict:
     raise ValueError("Could not reach any update source. " + " | ".join(errors))
 
 
-def app_version(info: dict, app: str) -> str:
-    """Version of the requested app in a /api/desktop/version response."""
-    if app == "guard":
-        return str((info.get("guard") or {}).get("version") or info.get("version") or "0")
+def app_version(info: dict) -> str:
+    """Desktop VA version in a /api/desktop/version response."""
     return str(info.get("version") or "0")
 
 
-def asset_for(info: dict, app: str) -> tuple[str, str, str] | None:
+def asset_for(info: dict) -> tuple[str, str, str] | None:
     """Pick the download path, expected SHA-256 and file name for this platform.
 
     On Windows the guided setup installer is preferred because it can replace
-    files in Program Files with the user's consent. It updates both apps.
+    files in Program Files with the user's consent.
     """
     system = platform.system()
     frozen = bool(getattr(sys, "frozen", False))
@@ -175,15 +164,9 @@ def asset_for(info: dict, app: str) -> tuple[str, str, str] | None:
         setup_url = urls.get("windows_setup")
         if setup_sha and setup_url:
             return setup_url, setup_sha, "CybersoftShield-Setup.exe"
-        if app == "guard":
-            guard = info.get("guard") or {}
-            return (guard.get("download_urls") or {}).get("windows"), guard.get("windows_sha256"), "CybersoftShieldGuard-windows.exe"
         return urls.get("windows"), info.get("build_sha256"), "CybersoftShieldVA-windows.exe"
 
     if system == "Linux" and frozen:
-        if app == "guard":
-            guard = info.get("guard") or {}
-            return (guard.get("download_urls") or {}).get("linux"), guard.get("linux_sha256"), "CybersoftShieldGuard-linux"
         return urls.get("linux"), info.get("linux_build_sha256"), "CybersoftShieldVA-linux"
 
     # Source installs are no longer distributed, so only packaged builds update.

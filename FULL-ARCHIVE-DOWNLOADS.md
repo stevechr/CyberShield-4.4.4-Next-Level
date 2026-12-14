@@ -11,13 +11,11 @@ This archive contains the full application source, frontend, backend, hardened F
 - Host availability and TLS expiry checks.
 - SPF/DMARC checks, local password-strength and JWT inspection.
 
-## Desktop apps
-- `desktop/shield_va_desktop.py` — Desktop VA 4.4.4.
-- `desktop/shield_guard_desktop.py` — Webroot Guard.
-- `desktop/agent/` — local webroot agent.
-- `desktop/downloads/CyberSoftShield-Desktop-Apps-4.4.4-source.zip` — combined desktop source package.
-- `desktop/downloads/CyberSoftShieldVA-4.4.4-<platform>.zip` and `CyberSoftShieldGuard-4.4.4-<platform>.zip` — portable per-platform source packages.
-- `desktop/build-desktop.ps1`, `desktop/build-desktop.sh`, and `.github/workflows/build-desktop.yml` — native build process.
+## Desktop app
+- `desktop/shield_va_desktop.py` - Desktop VA 4.4.4.
+- `desktop/downloads/CyberSoftShield-Desktop-Apps-4.4.4-source.zip` - combined desktop source package.
+- `desktop/downloads/CyberSoftShieldVA-4.4.4-<platform>.zip` - portable per-platform source packages.
+- `desktop/build-desktop.ps1`, `desktop/build-desktop.sh`, and `.github/workflows/build-desktop.yml` - native build process.
 
 ## VAPT reports
 - `docs/VAPT-REPORT-4.4.4.md` — scope, static scan results, validation and limitations.
