@@ -269,7 +269,7 @@ def test_desktop_downloads_and_version():
         assert all_apps.status_code == 200
         with zipfile.ZipFile(io.BytesIO(all_apps.content)) as bundle:
             names = bundle.namelist()
-            assert "docs/RELEASE-NOTES-4.7.0.md" in names
+            assert "docs/RELEASE-NOTES-4.8.0.md" in names
             assert "backend/app/source_audit.py" in names
             assert "backend/app/resource_budget.py" in names
             assert "backend/app/active_engine.py" in names

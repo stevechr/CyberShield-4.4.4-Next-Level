@@ -67,7 +67,7 @@ def apply_app_icon(root: tk.Tk) -> None:
     except Exception:
         pass
 
-APP_VERSION = "4.7.0"
+APP_VERSION = "4.8.0"
 DEFAULT_SERVER_URL = os.environ.get("CS_SHIELD_URL", "https://cybersoftshield.com")  # used only for "Check for Updates"
 CONFIG_DIR = pathlib.Path.home() / ".cybersoft-shield"
 SCHEDULES_FILE = CONFIG_DIR / "schedules.json"
@@ -103,6 +103,19 @@ RISKY_PORTS = {21, 23, 69, 111, 135, 137, 139, 161, 445, 512, 513, 514, 623, 873
                1433, 1434, 2049, 2375, 3306, 3389, 4444, 5432, 5555, 5900, 5985, 6379,
                9200, 11211, 27017, 27018}
 BANNER_PORTS = {21, 22, 23, 25, 110, 143, 3306, 5432, 6379, 5900, 9200, 11211}
+
+
+def build_port_inventory(profile: str, explicit_port: int | None = None) -> list[tuple[int, str]]:
+    """Ports probed for a scan profile. Exhaustive sweeps every TCP port (1-65535)."""
+    prof = (profile or "").lower()
+    if prof == "exhaustive":
+        known = dict(COMMON_PORTS)
+        ports = [(port, known.get(port, "unknown")) for port in range(1, 65536)]
+    else:
+        ports = list(COMMON_PORTS)
+    if explicit_port and all(port != explicit_port for port, _ in ports):
+        ports.append((explicit_port, "Target-Port"))
+    return ports
 
 CODE_RULES = [
     ("critical", "Hardcoded AWS Access Key", re.compile(r"AKIA[0-9A-Z]{16}"), "Move AWS credentials to IAM roles or environment variables and rotate the key."),
@@ -457,11 +470,17 @@ def _http_probe(host: str, ip: str, port: int, path: str = "/", method: str = "G
             pass
 
 
-def scan_host(target: str, advanced: bool = False, profile: str | None = None) -> dict:
-    """Scan a web host, LAN IP, or CIDR subnet (supports Free Basic, WAS, VMDR, Full)."""
+def scan_host(target: str, advanced: bool = False, profile: str | None = None, progress=None) -> dict:
+    """Scan a web host, LAN IP, or CIDR subnet (supports Free Basic, WAS, VMDR, Full, Exhaustive).
+
+    ``progress(done, total, open_ports)`` is called from the worker thread after
+    each batch of probed ports, so a long exhaustive sweep can stay visible.
+    """
+    started_at = time.monotonic()
     raw_t = (target or "").strip()
     prof = (profile or ("advanced" if advanced else "basic")).lower()
-    is_adv = advanced or prof in ("advanced", "was", "vmdr", "full")
+    exhaustive = prof == "exhaustive"
+    is_adv = advanced or prof in ("advanced", "was", "vmdr", "full", "exhaustive")
 
     if "/" in raw_t and "://" not in raw_t:
         try:
@@ -613,10 +632,10 @@ def scan_host(target: str, advanced: bool = False, profile: str | None = None) -
 
     open_ports = []
     active_scan = None
+    ports_probed = 0
     if is_adv:
-        port_list = list(COMMON_PORTS)
-        if explicit_port and all(p != explicit_port for p, _ in port_list):
-            port_list.append((explicit_port, "Target-Port"))
+        port_list = build_port_inventory(prof, explicit_port)
+        ports_probed = len(port_list)
         af = socket.AF_INET6 if ":" in ip else socket.AF_INET
 
         def _probe_port(item: tuple[int, str]):
@@ -639,17 +658,26 @@ def scan_host(target: str, advanced: bool = False, profile: str | None = None) -
                 s.close()
             return None
 
-        with ThreadPoolExecutor(max_workers=scan_workers(len(port_list), ceiling=16)) as pool:
-            for res_p in pool.map(_probe_port, port_list):
-                if res_p:
-                    open_ports.append(res_p)
-                    if res_p["port"] in RISKY_PORTS:
-                        findings.append({
-                            "severity": "high",
-                            "title": f"Sensitive Port {res_p['port']} ({res_p['service']}) Open",
-                            "evidence": {"ip": ip, "port": res_p["port"], "banner": res_p["banner"]},
-                            "recommendation": f"Restrict {res_p['service']} port {res_p['port']} via firewall rules.",
-                        })
+        workers = scan_workers(len(port_list), ceiling=96 if exhaustive else 16)
+        batch_size = 512 if exhaustive else max(1, len(port_list))
+        for start in range(0, len(port_list), batch_size):
+            chunk = port_list[start:start + batch_size]
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                for res_p in pool.map(_probe_port, chunk):
+                    if res_p:
+                        open_ports.append(res_p)
+                        if res_p["port"] in RISKY_PORTS:
+                            findings.append({
+                                "severity": "high",
+                                "title": f"Sensitive Port {res_p['port']} ({res_p['service']}) Open",
+                                "evidence": {"ip": ip, "port": res_p["port"], "banner": res_p["banner"]},
+                                "recommendation": f"Restrict {res_p['service']} port {res_p['port']} via firewall rules.",
+                            })
+            if progress:
+                try:
+                    progress(min(start + batch_size, len(port_list)), len(port_list), len(open_ports))
+                except Exception:
+                    pass
 
         if web_res:
             probe_port = web_res["port"]
@@ -759,6 +787,16 @@ def scan_host(target: str, advanced: bool = False, profile: str | None = None) -
         "risk_score": compute_risk_score(sorted_f),
         "findings": sorted_f,
         "scanned_at": datetime.now(timezone.utc).isoformat(),
+        "coverage": {
+            "scan_profile": prof,
+            "ports_probed": ports_probed,
+            "open_ports": len(open_ports),
+            "http_probes": sum(1 for c in checks if "_probe:" in str(c.get("check", ""))),
+            "pages_crawled": (active_scan or {}).get("pages_crawled", 0),
+            "parameters_tested": (active_scan or {}).get("parameters_tested", 0),
+            "active_requests": (active_scan or {}).get("requests_made", 0),
+            "elapsed_seconds": round(time.monotonic() - started_at, 1),
+        },
     }
 
 
@@ -1014,6 +1052,20 @@ def render_html_report(report: dict, variant: str = "with_recommendations") -> s
     target = html.escape(str(report.get("target", "N/A")))
     mode = html.escape(str(report.get("mode", "N/A")))
     scanned = html.escape(str(report.get("scanned_at", "N/A")))
+    cov = report.get("coverage")
+    cov = cov if isinstance(cov, dict) else {}
+    cov_bits = []
+    if cov.get("ports_probed"):
+        cov_bits.append(f"<span><b>Ports probed:</b> {int(cov['ports_probed']):,}</span>")
+    if "open_ports" in cov:
+        cov_bits.append(f"<span><b>Open ports:</b> {int(cov.get('open_ports', 0))}</span>")
+    if cov.get("active_requests"):
+        cov_bits.append(f"<span><b>Web requests:</b> {int(cov['active_requests'])}</span>")
+    if cov.get("pages_crawled"):
+        cov_bits.append(f"<span><b>Pages crawled:</b> {int(cov['pages_crawled'])}</span>")
+    if cov.get("elapsed_seconds"):
+        cov_bits.append(f"<span><b>Duration:</b> {cov['elapsed_seconds']}s</span>")
+    coverage_meta = "".join(cov_bits)
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>CyberSoft Shield | Vulnerability Assessment Report</title>
@@ -1043,7 +1095,7 @@ th{{background:#f7f9fd;color:#52627c;font-size:10px;letter-spacing:.08em;text-tr
 <p class="wordmark">CYBERSOFT SHIELD</p>
 <h1>Vulnerability Assessment & Penetration Testing Report</h1>
 <div class="sub">Security Assessment · {style_name}</div></div></header>
-<div class="meta"><span><b>Target:</b> {target}</span><span><b>Profile:</b> {mode}</span><span><b>Scanned:</b> {scanned}</span></div>
+<div class="meta"><span><b>Target:</b> {target}</span><span><b>Profile:</b> {mode}</span><span><b>Scanned:</b> {scanned}</span>{coverage_meta}</div>
 <section class="cards">
 <div class="card critical"><small>CRITICAL</small><b>{counts['critical']}</b></div>
 <div class="card high"><small>HIGH</small><b>{counts['high']}</b></div>
@@ -1565,7 +1617,12 @@ def launch_gui() -> None:
             coverage = report.get("coverage", "unknown")
             summary_var.set(f"Source ZIP audit {coverage}: {report.get('files_scanned', 0)} files scanned, {report.get('files_skipped', 0)} skipped, {len(findings)} finding(s)")
         else:
-            summary_var.set(f"Completed scan on {report.get('target')} | Risk {kpi_counts['trurisk'].get()}/1000 | {len(findings)} finding(s)")
+            cov = report.get("coverage")
+            cov = cov if isinstance(cov, dict) else {}
+            depth = f" | {cov.get('ports_probed', 0):,} ports probed" if cov.get("ports_probed") else ""
+            depth += f", {cov.get('active_requests', 0)} web requests" if cov.get("active_requests") else ""
+            depth += f" | {cov.get('elapsed_seconds', 0)}s" if cov.get("elapsed_seconds") else ""
+            summary_var.set(f"Completed scan on {report.get('target')} | Risk {kpi_counts['trurisk'].get()}/1000 | {len(findings)} finding(s){depth}")
 
     def export_report(fmt: str, variant: str) -> None:
         if not last_report:
@@ -1638,8 +1695,10 @@ def launch_gui() -> None:
     rb1.pack(side="left", padx=(0, 8))
     rb_was = reg("radio", tk.Radiobutton(r1_mode, text="Deep Web Scan", variable=mode_var, value="was", font=("Segoe UI", 9)))
     rb_was.pack(side="left", padx=(0, 8))
-    rb2 = reg("radio", tk.Radiobutton(r1_mode, text="Advanced (20-port / subnet CIDR)", variable=mode_var, value="advanced", font=("Segoe UI", 9)))
-    rb2.pack(side="left")
+    rb2 = reg("radio", tk.Radiobutton(r1_mode, text="Advanced (port sweep / subnet CIDR)", variable=mode_var, value="advanced", font=("Segoe UI", 9)))
+    rb2.pack(side="left", padx=(0, 8))
+    rb_ex = reg("radio", tk.Radiobutton(r1_mode, text="Exhaustive (all 65,535 ports, slow)", variable=mode_var, value="exhaustive", font=("Segoe UI", 9)))
+    rb_ex.pack(side="left")
     export_menu_button = reg("btn_sec", tk.Button(
         r1_mode, text="Download / Export  ▾", relief="flat", bd=1,
         font=("Segoe UI", 9, "bold"), padx=12, pady=5, cursor="hand2"
@@ -1655,7 +1714,7 @@ def launch_gui() -> None:
     def run_net_scan() -> None:
         nonlocal last_report
         prof = mode_var.get()
-        adv = prof in ("advanced", "was", "full")
+        adv = prof in ("advanced", "was", "full", "exhaustive")
         target_str = target_var.get().strip()
         if not target_str:
             messagebox.showwarning("Target Required", "Enter a URL, hostname, LAN IP, or CIDR subnet (e.g. 192.168.1.0/24).")
@@ -1668,7 +1727,9 @@ def launch_gui() -> None:
         def worker():
             nonlocal last_report
             try:
-                res = scan_host(target_str, advanced=adv, profile=prof)
+                def on_progress(done: int, total: int, opened: int) -> None:
+                    root.after(0, lambda: summary_var.set(f"Exhaustive sweep: {done:,} / {total:,} ports probed, {opened} open..."))
+                res = scan_host(target_str, advanced=adv, profile=prof, progress=on_progress)
                 last_report = res
                 root.after(0, lambda: (pbar1.stop(), pbar1.pack_forget(), run_btn1.configure(state="normal", text="Run Scan"), _populate_results(tree1, detail1, fref1, res)))
             except Exception as exc:

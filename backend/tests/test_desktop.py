@@ -24,6 +24,29 @@ def test_advanced_header_policy_checks():
     assert "X-Permitted-Cross-Domain-Policies missing" in titles
 
 
+def test_exhaustive_profile_sweeps_every_tcp_port():
+    ports = desk.build_port_inventory("exhaustive")
+    assert len(ports) == 65535
+    assert ports[0][0] == 1 and ports[-1][0] == 65535
+    known = dict(ports)
+    assert known[443] == "HTTPS"
+    assert known[65123] == "unknown"
+    assert len(desk.build_port_inventory("basic")) == len(desk.COMMON_PORTS)
+    assert desk.build_port_inventory("basic", 12345)[-1] == (12345, "Target-Port")
+
+
+def test_report_shows_scan_coverage():
+    report = {
+        "target": "example.test", "mode": "exhaustive", "scanned_at": "2026-12-14T00:00:00Z",
+        "findings": [],
+        "coverage": {"ports_probed": 65535, "open_ports": 2, "active_requests": 140,
+                     "pages_crawled": 20, "elapsed_seconds": 61.2},
+    }
+    page = desk.render_html_report(report)
+    assert "Ports probed:" in page and "65,535" in page
+    assert "Open ports:" in page and "Web requests:" in page and "Duration:" in page
+
+
 def test_no_licensing_code_left():
     src = (Path(desk.__file__)).read_text(encoding="utf-8").lower()
     for word in ("license_key", "load_local_license", "activate", "csva-", "/licenses/"):
@@ -277,7 +300,7 @@ def test_branded_report_variants_and_current_desktop_version():
     assert "recommendation" not in scan_only.lower()
     assert "Configure a restrictive policy" in full
     assert "Configure a restrictive policy" not in no_recommendation
-    assert desk.APP_VERSION == "4.7.0"
+    assert desk.APP_VERSION == "4.8.0"
     assert b"CRITICAL" in desk.render_pdf_report(report, "scan_only")
 
 
