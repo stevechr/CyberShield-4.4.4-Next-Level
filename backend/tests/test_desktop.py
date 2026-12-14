@@ -95,6 +95,30 @@ def test_licensing_has_no_hardcoded_secrets_and_is_opt_in():
     assert desk.LICENSE_REQUIRED is False
 
 
+def test_preferences_round_trip_and_corrupt_file(tmp_path):
+    path = tmp_path / "preferences.json"
+    defaults = desk.load_preferences(path)
+    assert defaults["theme"] in ("light", "dark")
+    assert isinstance(defaults["confirm_exit"], bool)
+    desk.save_preferences({"theme": "dark", "server_url": "https://shield.example",
+                           "confirm_exit": False}, path)
+    stored = desk.load_preferences(path)
+    assert stored == {"theme": "dark", "server_url": "https://shield.example", "confirm_exit": False}
+    path.write_text("{not json", encoding="utf-8")
+    assert desk.load_preferences(path)["theme"] in ("light", "dark")
+
+
+def test_preferences_ignore_unknown_or_invalid_values(tmp_path):
+    path = tmp_path / "preferences.json"
+    path.write_text('{"theme": "neon", "server_url": "  ", "confirm_exit": "yes", "evil": 1}',
+                    encoding="utf-8")
+    stored = desk.load_preferences(path)
+    assert stored["theme"] in ("light", "dark")
+    assert stored["server_url"] == desk.DEFAULT_SERVER_URL
+    assert stored["confirm_exit"] is True
+    assert "evil" not in stored
+
+
 def test_zip_audit_and_reports(tmp_path):
     zpath = tmp_path / "src.zip"
     with zipfile.ZipFile(zpath, "w") as zf:
@@ -342,7 +366,7 @@ def test_branded_report_variants_and_current_desktop_version():
     assert "recommendation" not in scan_only.lower()
     assert "Configure a restrictive policy" in full
     assert "Configure a restrictive policy" not in no_recommendation
-    assert desk.APP_VERSION == "4.9.0"
+    assert desk.APP_VERSION == "4.10.0"
     assert b"CRITICAL" in desk.render_pdf_report(report, "scan_only")
 
 

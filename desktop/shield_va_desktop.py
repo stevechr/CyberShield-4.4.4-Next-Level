@@ -23,6 +23,7 @@ import tkinter as tk
 import urllib.error
 import urllib.request
 import uuid
+import webbrowser
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
@@ -70,22 +71,69 @@ def _report_logo_data_uri(max_px: int = 320) -> str:
         return ""
 
 
-def apply_app_icon(root: tk.Tk) -> None:
-    """Apply the CyberSoft Shield logo when the image asset is available."""
+def _load_logo_photo(max_width: int, max_height: int):
+    """Scale the shield logo down to fit a widget. Returns None when unavailable."""
     try:
-        icon = tk.PhotoImage(file=str(resource_path("assets/cyber-soft-shield-logo.png")))
-        root.iconphoto(True, icon)
-        root._cybersoft_icon = icon
+        image = tk.PhotoImage(file=str(resource_path("assets/cyber-soft-shield-logo.png")))
     except Exception:
-        pass
+        return None
+    factor = max(1, (image.width() + max_width - 1) // max_width,
+                 (image.height() + max_height - 1) // max_height)
+    return image.subsample(factor, factor) if factor > 1 else image
 
-APP_VERSION = "4.9.0"
+
+def apply_app_icon(root: tk.Tk) -> None:
+    """Apply the CyberSoft Shield icon at a size the window manager can render."""
+    if sys.platform == "win32":
+        try:
+            root.iconbitmap(default=str(resource_path("assets/cybersoft-shield.ico")))
+            return
+        except Exception:
+            pass
+    photo = _load_logo_photo(64, 64)
+    if photo is not None:
+        try:
+            root.iconphoto(True, photo)
+            root._cybersoft_icon = photo
+        except Exception:
+            pass
+
+APP_VERSION = "4.10.0"
 LICENSE_REQUIRED = os.environ.get("CS_REQUIRE_LICENSE", "").strip() == "1"
 DEFAULT_SERVER_URL = os.environ.get("CS_SHIELD_URL", "https://cybersoftshield.com")  # used only for "Check for Updates"
 CONFIG_DIR = pathlib.Path.home() / ".cybersoft-shield"
 SCHEDULES_FILE = CONFIG_DIR / "schedules.json"
 ASSETS_FILE = CONFIG_DIR / "assets.json"
+PREFS_FILE = CONFIG_DIR / "preferences.json"
 REPORTS_DIR = CONFIG_DIR / "reports"
+
+DEFAULT_PREFERENCES = {"theme": "light", "server_url": DEFAULT_SERVER_URL, "confirm_exit": True}
+
+
+def load_preferences(path: pathlib.Path | None = None) -> dict:
+    """Read saved preferences, falling back to defaults for missing or invalid values."""
+    prefs = dict(DEFAULT_PREFERENCES)
+    try:
+        stored = json.loads((path or PREFS_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError):
+        return prefs
+    if isinstance(stored, dict):
+        if stored.get("theme") in ("light", "dark"):
+            prefs["theme"] = stored["theme"]
+        if isinstance(stored.get("server_url"), str) and stored["server_url"].strip():
+            prefs["server_url"] = stored["server_url"].strip()
+        if isinstance(stored.get("confirm_exit"), bool):
+            prefs["confirm_exit"] = stored["confirm_exit"]
+    return prefs
+
+
+def save_preferences(prefs: dict, path: pathlib.Path | None = None) -> pathlib.Path:
+    """Persist only known preferences, creating the config folder when needed."""
+    clean = {key: prefs.get(key, DEFAULT_PREFERENCES[key]) for key in DEFAULT_PREFERENCES}
+    target = path or PREFS_FILE
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps(clean, indent=2), encoding="utf-8")
+    return target
 
 SEV_ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
 CVSS_BY_SEV = {"critical": 9.8, "high": 7.5, "medium": 5.3, "low": 3.1, "info": 0.0}
@@ -1595,16 +1643,38 @@ def launch_gui() -> None:
 
     menubar = tk.Menu(root)
     filem = tk.Menu(menubar, tearoff=0)
-    filem.add_command(label="Exit", command=root.destroy)
+    filem.add_command(label="New session", accelerator="Ctrl+N", command=lambda: new_session())
+    filem.add_command(label="Open report…", accelerator="Ctrl+O", command=lambda: open_report())
+    filem.add_separator()
+    filem.add_command(label="Save report as JSON…", accelerator="Ctrl+S", command=lambda: save_current_json())
+    filem.add_command(label="Save report bundle (ZIP)…", command=lambda: export_bundle("with_recommendations"))
+    filem.add_separator()
+    filem.add_command(label="Preferences…", accelerator="Ctrl+,", command=lambda: open_preferences())
+    filem.add_separator()
+    filem.add_command(label="Exit", accelerator="Ctrl+Q", command=lambda: request_exit())
     menubar.add_cascade(label="File", menu=filem)
+
+    editm = tk.Menu(menubar, tearoff=0)
+    editm.add_command(label="Copy", accelerator="Ctrl+C", command=lambda: edit_copy())
+    editm.add_command(label="Paste", accelerator="Ctrl+V", command=lambda: edit_paste())
+    editm.add_separator()
+    editm.add_command(label="Find…", accelerator="Ctrl+F", command=lambda: open_find())
+    editm.add_command(label="Select all details", command=lambda: select_all_details())
+    menubar.add_cascade(label="Edit", menu=editm)
+
     viewm = tk.Menu(menubar, tearoff=0)
-    def _toggle_from_menu():
-        try: theme_btn.invoke()
-        except Exception: pass
-    viewm.add_command(label="Toggle light/dark theme", command=_toggle_from_menu)
+    viewm.add_command(label="Toggle light/dark theme", accelerator="Ctrl+T", command=lambda: theme_btn.invoke())
+    viewm.add_command(label="Full screen", accelerator="F11", command=lambda: toggle_fullscreen())
+    viewm.add_separator()
+    viewm.add_command(label="Clear current results", command=lambda: new_session())
     menubar.add_cascade(label="View", menu=viewm)
+
     helpm = tk.Menu(menubar, tearoff=0)
     helpm.add_command(label="License activation…", command=_open_license_dialog)
+    helpm.add_command(label="Check for updates", command=lambda: check_updates(False))
+    helpm.add_separator()
+    helpm.add_command(label="Keyboard shortcuts", command=lambda: show_shortcuts())
+    helpm.add_command(label="Documentation", command=lambda: open_docs())
     helpm.add_command(label="About", command=_about_va)
     menubar.add_cascade(label="Help", menu=helpm)
     root.config(menu=menubar)
@@ -1614,9 +1684,10 @@ def launch_gui() -> None:
     tk.Label(titlebar, text="Cybersoft Shield  |  Desktop Security Scanner", bg="#0a1422", fg="#e7eefb", font=("Segoe UI", 10, "bold")).pack(side="left")
     tk.Label(titlebar, text=f"v{APP_VERSION}  ?  local scan engine", bg="#0a1422", fg="#69d6b0", font=("Segoe UI", 9)).pack(side="right")
 
-    current_theme = ["light"]
+    prefs = load_preferences()
+    current_theme = [prefs["theme"]]
     last_report: dict | None = None
-    server_var = tk.StringVar(value=DEFAULT_SERVER_URL)
+    server_var = tk.StringVar(value=prefs["server_url"])
     lic_status_var = tk.StringVar()
     side_mode_var = tk.StringVar()
     summary_var = tk.StringVar(value="Ready — Enter a URL/LAN IP or select a ZIP/source folder.")
@@ -1666,6 +1737,10 @@ def launch_gui() -> None:
     brand_row = tk.Frame(brand_box)
     brand_row.pack(fill="x")
     brand_badge = tk.Label(brand_row, text="CS", font=("Segoe UI", 10, "bold"), width=3, pady=4)
+    brand_logo_photo = _load_logo_photo(58, 40)
+    if brand_logo_photo is not None:
+        brand_badge.configure(image=brand_logo_photo, text="", width=0, pady=0)
+        brand_badge._logo = brand_logo_photo
     brand_badge.pack(side="left", padx=(0, 10))
     brand_text = tk.Frame(brand_row)
     brand_text.pack(side="left", fill="x", expand=True)
@@ -2516,7 +2591,7 @@ def launch_gui() -> None:
         brand_box.configure(bg=p["sidebar"])
         brand_row.configure(bg=p["sidebar"])
         brand_text.configure(bg=p["sidebar"])
-        brand_badge.configure(bg=p["accent"], fg=p["accent_fg"])
+        brand_badge.configure(bg=p["sidebar"] if brand_logo_photo else p["accent"], fg=p["accent_fg"])
         brand_title.configure(bg=p["sidebar"], fg=p["side_hi"])
         brand_sub.configure(bg=p["sidebar"], fg=p["side_muted"])
         brand_sep.configure(bg=p["side_border"])
@@ -2582,6 +2657,222 @@ def launch_gui() -> None:
         apply_desktop_theme()
 
     theme_btn.configure(command=toggle_theme)
+
+    # ---- Menu actions (defined here so every page and widget exists) ----
+    active_views = {
+        "scan": (tree1, detail1, fref1), "zip": (tree2, detail2, fref2),
+        "assets": (tree_assets, detail_assets, fref_assets),
+        "schedule": (sched_tree, None, None), "retest": (rtree, rdetail, None),
+    }
+    fullscreen = [False]
+
+    def _active_view():
+        return active_views.get(active_page[0], (None, None, None))
+
+    def new_session() -> None:
+        nonlocal last_report
+        tree, detail, ref = _active_view()
+        if tree is not None:
+            tree.delete(*tree.get_children())
+        if detail is not None:
+            detail.delete("1.0", "end")
+        if isinstance(ref, list):
+            ref.clear()
+        if active_page[0] == "retest":
+            retest_state.update({"previous": None, "current": None, "result": None, "entries": [], "verdicts": {}})
+        last_report = None
+        summary_var.set("New session. Run a scan or open a saved JSON report.")
+
+    def open_report() -> None:
+        nonlocal last_report
+        fp = filedialog.askopenfilename(title="Open a saved report",
+                                       filetypes=[("JSON report", "*.json"), ("All files", "*.*")])
+        if not fp:
+            return
+        try:
+            data = json.loads(pathlib.Path(fp).read_text(encoding="utf-8"))
+        except Exception as exc:
+            messagebox.showerror("Open report", f"Could not read the report: {type(exc).__name__}: {exc}")
+            return
+        if not isinstance(data, dict) or "findings" not in data:
+            messagebox.showwarning("Open report", "That file is not a CyberSoft Shield JSON report.")
+            return
+        last_report = data
+        if active_page[0] not in ("scan", "zip", "assets"):
+            show_page("scan")
+        tree, detail, ref = _active_view()
+        _populate_results(tree, detail, ref, data)
+        summary_var.set(f"Opened {pathlib.Path(fp).name} · {data.get('target', 'unknown target')} · "
+                        f"{len(data.get('findings') or [])} finding(s)")
+
+    def save_current_json() -> None:
+        if not last_report:
+            messagebox.showinfo("No Report", "Run a scan or open a report first.")
+            return
+        fp = filedialog.asksaveasfilename(title="Save report as JSON", initialfile="cybersoft-report.json",
+                                          defaultextension=".json", filetypes=[("JSON report", "*.json")])
+        if not fp:
+            return
+        try:
+            saved = save_report_file(last_report, "JSON", fp, "with_recommendations")
+            summary_var.set(f"Report saved: {saved}")
+        except Exception as exc:
+            messagebox.showerror("Save failed", f"Could not save the report: {type(exc).__name__}: {exc}")
+
+    def request_exit() -> None:
+        if prefs.get("confirm_exit") and not messagebox.askyesno("Exit", "Close CyberSoft Shield Desktop?"):
+            return
+        root.destroy()
+
+    def toggle_fullscreen() -> None:
+        fullscreen[0] = not fullscreen[0]
+        root.attributes("-fullscreen", fullscreen[0])
+
+    def open_docs() -> None:
+        webbrowser.open("https://cybersoftshield.com/download.html")
+
+    def show_shortcuts() -> None:
+        messagebox.showinfo("Keyboard shortcuts",
+                            "Ctrl+N  New session\nCtrl+O  Open report\nCtrl+S  Save report as JSON\n"
+                            "Ctrl+F  Find\nCtrl+T  Toggle theme\nCtrl+,  Preferences\n"
+                            "Ctrl+Q  Exit\nF11     Full screen")
+
+    def select_all_details() -> None:
+        _tree, detail, _ref = _active_view()
+        if detail is not None:
+            detail.tag_add("sel", "1.0", "end-1c")
+            detail.focus_set()
+
+    def _focused_text():
+        widget = root.focus_get()
+        if widget is not None and widget.winfo_class() in ("Entry", "TEntry", "Text"):
+            return widget
+        return None
+
+    def edit_copy() -> None:
+        widget = _focused_text()
+        if widget is not None:
+            try:
+                widget.event_generate("<<Copy>>")
+                return
+            except tk.TclError:
+                pass
+        tree, detail, _ref = _active_view()
+        text = ""
+        if tree is not None and tree.selection():
+            text = "\t".join(str(v) for v in tree.item(tree.selection()[0], "values"))
+        elif detail is not None:
+            try:
+                text = detail.get("sel.first", "sel.last")
+            except tk.TclError:
+                text = detail.get("1.0", "end-1c")
+        if text:
+            root.clipboard_clear()
+            root.clipboard_append(text)
+            summary_var.set("Copied to clipboard.")
+
+    def edit_paste() -> None:
+        widget = _focused_text()
+        if widget is not None:
+            widget.event_generate("<<Paste>>")
+
+    def open_find() -> None:
+        tree, detail, _ref = _active_view()
+        win = tk.Toplevel(root)
+        win.title("Find")
+        win.geometry("480x160")
+        win.transient(root)
+        query = tk.StringVar()
+        match_case = tk.BooleanVar(value=False)
+        state = {"text_index": "1.0", "tree_index": 0}
+
+        def find_next() -> None:
+            needle = query.get()
+            if not needle:
+                return
+            if detail is not None and detail.get("1.0", "end-1c").strip():
+                detail.tag_remove("find_match", "1.0", "end")
+                pos = detail.search(needle, state["text_index"], stopindex="end", nocase=not match_case.get())
+                if not pos:
+                    pos = detail.search(needle, "1.0", stopindex="end", nocase=not match_case.get())
+                if pos:
+                    end = f"{pos}+{len(needle)}c"
+                    detail.tag_add("find_match", pos, end)
+                    detail.tag_config("find_match", background="#fde68a", foreground="#111827")
+                    detail.see(pos)
+                    state["text_index"] = end
+                else:
+                    state["text_index"] = "1.0"
+                    messagebox.showinfo("Find", "No more matches.", parent=win)
+            elif tree is not None:
+                rows = tree.get_children()
+                for offset in range(len(rows)):
+                    index = (state["tree_index"] + offset) % len(rows)
+                    values = " ".join(str(v) for v in tree.item(rows[index], "values"))
+                    if needle.lower() in values.lower():
+                        tree.selection_set(rows[index])
+                        tree.see(rows[index])
+                        state["tree_index"] = index + 1
+                        return
+                messagebox.showinfo("Find", "No matches in the result list.", parent=win)
+
+        tk.Label(win, text="Find in the current results:", anchor="w").pack(fill="x", padx=12, pady=(10, 2))
+        entry = tk.Entry(win, textvariable=query)
+        entry.pack(fill="x", padx=12, ipady=4)
+        row = tk.Frame(win)
+        row.pack(fill="x", padx=12, pady=10)
+        tk.Checkbutton(row, text="Match case", variable=match_case).pack(side="left")
+        tk.Button(row, text="Find next", command=find_next).pack(side="right", padx=(8, 0))
+        tk.Button(row, text="Close", command=win.destroy).pack(side="right")
+        entry.bind("<Return>", lambda _e: find_next())
+        entry.focus_set()
+
+    def open_preferences() -> None:
+        win = tk.Toplevel(root)
+        win.title("Preferences")
+        win.geometry("540x320")
+        win.transient(root)
+        theme_var = tk.StringVar(value=current_theme[0])
+        confirm_var = tk.BooleanVar(value=bool(prefs.get("confirm_exit", True)))
+        url_var = tk.StringVar(value=server_var.get())
+        tk.Label(win, text="Preferences", font=("Segoe UI", 13, "bold"), anchor="w").pack(fill="x", padx=18, pady=(16, 10))
+        tk.Label(win, text="Appearance", anchor="w", font=("Segoe UI", 9, "bold")).pack(fill="x", padx=18)
+        theme_row = tk.Frame(win)
+        theme_row.pack(fill="x", padx=18, pady=(2, 10))
+        tk.Radiobutton(theme_row, text="Light", variable=theme_var, value="light").pack(side="left", padx=(0, 12))
+        tk.Radiobutton(theme_row, text="Dark", variable=theme_var, value="dark").pack(side="left")
+        tk.Checkbutton(win, text="Ask before exiting", variable=confirm_var).pack(anchor="w", padx=18, pady=(0, 10))
+        tk.Label(win, text="Server URL (updates and licensing)", anchor="w", font=("Segoe UI", 9, "bold")).pack(fill="x", padx=18)
+        tk.Entry(win, textvariable=url_var, font=("Consolas", 10)).pack(fill="x", padx=18, ipady=5, pady=(2, 4))
+        tk.Label(win, text="These settings are stored in your user profile on this computer.",
+                 anchor="w", fg="#64748b").pack(fill="x", padx=18)
+        buttons = tk.Frame(win)
+        buttons.pack(fill="x", padx=18, pady=16, side="bottom")
+
+        def save() -> None:
+            prefs["theme"] = theme_var.get()
+            prefs["confirm_exit"] = bool(confirm_var.get())
+            prefs["server_url"] = url_var.get().strip() or DEFAULT_SERVER_URL
+            try:
+                save_preferences(prefs)
+            except Exception as exc:
+                messagebox.showerror("Preferences", f"Could not save: {type(exc).__name__}: {exc}", parent=win)
+                return
+            server_var.set(prefs["server_url"])
+            if prefs["theme"] != current_theme[0]:
+                toggle_theme()
+            win.destroy()
+            summary_var.set("Preferences saved.")
+
+        tk.Button(buttons, text="Save", command=save).pack(side="right")
+        tk.Button(buttons, text="Cancel", command=win.destroy).pack(side="right", padx=(0, 8))
+
+    for sequence, action in (("<Control-n>", new_session), ("<Control-o>", open_report),
+                             ("<Control-s>", save_current_json), ("<Control-f>", open_find),
+                             ("<Control-t>", toggle_theme), ("<Control-q>", request_exit),
+                             ("<Control-comma>", open_preferences), ("<F11>", toggle_fullscreen)):
+        root.bind_all(sequence, lambda _event, fn=action: (fn(), "break")[1])
+
     refresh_license_banner()
 
     def _license_startup_check():

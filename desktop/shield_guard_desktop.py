@@ -8,6 +8,7 @@ stored separately from the monitored directory.
 from __future__ import annotations
 
 import json
+import sys
 import threading
 import time
 import tkinter as tk
@@ -26,11 +27,19 @@ except ImportError:  # source bundle without the updater module
 
 
 def apply_app_icon(root: tk.Tk) -> None:
-    """Apply the CyberSoft Shield logo in source and frozen builds."""
-    import sys
+    """Apply the CyberSoft Shield icon at a size the window manager can render."""
     base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+    if sys.platform == "win32":
+        try:
+            root.iconbitmap(default=str(base / "assets" / "cybersoft-shield.ico"))
+            return
+        except Exception:
+            pass
     try:
         icon = tk.PhotoImage(file=str(base / "assets" / "cyber-soft-shield-logo.png"))
+        factor = max(1, (icon.width() + 63) // 64, (icon.height() + 63) // 64)
+        if factor > 1:
+            icon = icon.subsample(factor, factor)
         root.iconphoto(True, icon)
         root._cybersoft_icon = icon
     except Exception:

@@ -38,8 +38,8 @@ jobs:
         if: matrix.platform == 'windows'
         shell: pwsh
         run: |
-          pyinstaller --noconfirm --clean --onefile --windowed --name CybersoftShieldVA --paths backend --icon desktop/assets/cybersoft-shield.ico --add-data "desktop/assets/cyber-soft-shield-logo.png;assets" desktop/shield_va_desktop.py
-          pyinstaller --noconfirm --clean --onefile --windowed --name CybersoftShieldGuard --icon desktop/assets/cybersoft-shield.ico --paths desktop --collect-submodules agent --add-data "desktop/assets/cyber-soft-shield-logo.png;assets" desktop/shield_guard_desktop.py
+          pyinstaller --noconfirm --clean --onefile --windowed --name CybersoftShieldVA --paths backend --icon desktop/assets/cybersoft-shield.ico --add-data "desktop/assets/cyber-soft-shield-logo.png;assets" --add-data "desktop/assets/cybersoft-shield.ico;assets" desktop/shield_va_desktop.py
+          pyinstaller --noconfirm --clean --onefile --windowed --name CybersoftShieldGuard --icon desktop/assets/cybersoft-shield.ico --paths desktop --collect-submodules agent --add-data "desktop/assets/cyber-soft-shield-logo.png;assets" --add-data "desktop/assets/cybersoft-shield.ico;assets" desktop/shield_guard_desktop.py
           New-Item -ItemType Directory -Force release | Out-Null
           Copy-Item dist/CybersoftShieldVA.exe release/CybersoftShieldVA-windows.exe
           Copy-Item dist/CybersoftShieldGuard.exe release/CybersoftShieldGuard-windows.exe

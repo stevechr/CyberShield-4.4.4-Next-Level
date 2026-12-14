@@ -1,3 +1,10 @@
+## Release 4.10.0: proper desktop logo and a full menu bar (2026-12-14)
+
+- Desktop 4.10.0 fixes the app logo in both apps (multi-size Windows icon, scaled fallback, real logo mark in the VA sidebar instead of "CS").
+- The VA app gains File, Edit, View and Help menus: new session, open report, save JSON, ZIP bundle, preferences, exit, copy, paste, find, select all, theme toggle, full screen, shortcuts, documentation and about, with keyboard shortcuts.
+- A Preferences dialog persists the theme, server URL and exit confirmation in the user profile.
+- Release notes: `docs/RELEASE-NOTES-4.10.0.md`.
+
 ## Release 4.9.0: coverage ledger, report bundles and retest screen (2026-12-14)
 
 - Desktop 4.9.0 ships the coverage ledger, the ZIP report bundle with a hashed manifest, the Retest & Verify Fixes screen and optional device-bound licensing. Release notes: `docs/RELEASE-NOTES-4.9.0.md`.

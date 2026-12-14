@@ -9,7 +9,7 @@ a = Analysis(
     ['desktop/shield_guard_desktop.py'],
     pathex=['desktop'],
     binaries=[],
-    datas=[('desktop/assets/cyber-soft-shield-logo.png', 'assets'), ('desktop/assets/cybersoft-shield-emblem.png', 'assets')],
+    datas=[('desktop/assets/cyber-soft-shield-logo.png', 'assets'), ('desktop/assets/cybersoft-shield-emblem.png', 'assets'), ('desktop/assets/cybersoft-shield.ico', 'assets')],
     hiddenimports=hiddenimports,
     hookspath=[],
     hooksconfig={},
