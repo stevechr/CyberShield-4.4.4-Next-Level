@@ -251,7 +251,7 @@ h3{font-size:16px;font-weight:600;margin:0 0 8px;color:var(--heading)}
 .home-page .cards .card>div .btn{width:100%}
 .feature-list{padding:0;list-style:none;color:var(--text)}
 .feature-list li{padding:5px 0;font-size:13.5px}
-.feature-list li:before{content:"—";color:var(--muted);margin-right:10px}
+.feature-list li:before{content:"•";color:var(--muted);margin-right:10px}
 .split{display:grid;grid-template-columns:1fr 1fr;gap:40px;align-items:center}
 .console{
   border:1px solid var(--line);background:var(--code-bg);border-radius:8px;

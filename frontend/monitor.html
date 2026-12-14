@@ -144,7 +144,7 @@ const api=async(path,opts={})=>{
 };
 const note=(message,bad=false,which='notice')=>{const n=$(which);n.textContent=message;n.classList.add('show');n.classList.toggle('bad',bad)};
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const fmt=v=>{if(!v)return '—';const n=Number(v);const d=Number.isFinite(n)?new Date(n*1000):new Date(v);return isNaN(d.getTime())?'—':d.toLocaleString()};
+const fmt=v=>{if(!v)return 'n/a';const n=Number(v);const d=Number.isFinite(n)?new Date(n*1000):new Date(v);return isNaN(d.getTime())?'n/a':d.toLocaleString()};
 const checksOf=j=>Array.isArray(j.checks)?j.checks:[];
 
 function showDashboard(user){currentUser=user;$('loginPanel').hidden=true;$('dashboard').hidden=false;$('userEmail').textContent=user.email;$('notificationChannel').value=user.notification_channel||'telegram';$('telegramStatus').textContent=user.telegram_connected?'Telegram connected.':'Telegram not connected yet.';}
