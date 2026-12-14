@@ -15,7 +15,9 @@ import dns.resolver
 from app.config import settings
 from app.active_engine import run_active_assessment
 from app.surface import discover_surface
-from app.vulnintel import assess_products, extract_products
+from app.vulnintel import assess_components, assess_products, extract_products
+from app.udp_discovery import discover_udp_services
+from app.exposure import assess_origin_exposure, discover_virtual_hosts
 from app.email_surface import audit_email_infrastructure, exchange_findings, probe_exchange
 from app.cms_audit import audit_cms
 
@@ -526,7 +528,21 @@ def _audit_tls_and_ports(host: str, ip: str, findings: list) -> dict:
         except (OSError, TimeoutError):
             continue
 
-    return {"tls_cipher": tls_info, "open_ports": open_ports}
+    # UDP is stateless: a reply proves the service, silence does not.
+    udp = discover_udp_services(ip, timeout=0.4)
+    for row in udp["open"]:
+        if row["port"] in (161, 1900, 5353):
+            findings.append(_make_finding(
+                host,
+                f"UDP service {row['service']} responds on the public IP",
+                "medium",
+                f"UDP port {row['port']} ({row['service']}) answered a protocol probe from the internet.",
+                {"ip": ip, "port": row["port"], "service": row["service"],
+                 "response_bytes": row.get("response_bytes")},
+                f"Restrict {row['service']} (UDP {row['port']}) to trusted networks and disable it when unused.",
+            ))
+
+    return {"tls_cipher": tls_info, "open_ports": open_ports, "udp_services": udp}
 
 
 def run_deep_va(host: str, tier: str, base_result: dict) -> dict:
@@ -559,6 +575,7 @@ def run_deep_va(host: str, tier: str, base_result: dict) -> dict:
         infra = _audit_tls_and_ports(host, ip, findings)
         base_result["tls_cipher"] = infra["tls_cipher"]
         base_result["open_ports"] = infra["open_ports"]
+        base_result["udp_services"] = infra["udp_services"]
         checks.append({"type": "tls_cipher_and_ports", "status": "passed", "evidence": {"open_ports": len(infra["open_ports"]), "tls": infra["tls_cipher"].get("protocol")}})
 
     # Advanced: vulnerability intelligence from banner versions (NVD + EPSS + KEV).
@@ -635,6 +652,41 @@ def run_deep_va(host: str, tier: str, base_result: dict) -> dict:
                                "evidence": {"subdomains": len(surface["subdomains"]),
                                             "addresses": len(surface["addresses"]),
                                             "asn": [row["asn"] for row in surface["asn"]]}})
+                if ip:
+                    port = probe_port or 443
+
+                    def _vhost_probe(vhost: str, address: str, path: str) -> dict:
+                        result = _http_probe_path(vhost, address, port, "GET", path)
+                        return {"status": result.get("status_code"),
+                                "headers": result.get("headers") or {},
+                                "body": result.get("body_snippet") or ""}
+
+                    vhosts = discover_virtual_hosts(host, ip, _vhost_probe)
+                    base_result["virtual_hosts"] = vhosts
+                    if vhosts:
+                        findings.append(_make_finding(
+                            host,
+                            f"Virtual host discovery: {len(vhosts)} distinct vhost(s) on the same IP",
+                            "info",
+                            "Different Host headers returned different pages from the same address, which usually means a shared front end.",
+                            {"hosts": [row["host"] for row in vhosts][:10],
+                             "titles": [row["title"] for row in vhosts][:10]},
+                            "Confirm each virtual host is intended, authenticated and patched; remove stale ones.",
+                        ))
+                origins = assess_origin_exposure(
+                    host, surface["addresses"], surface["subdomains"],
+                    hosting_provider=str((base_result.get("hosting") or {}).get("provider") or ""))
+                base_result["origin_candidates"] = origins
+                if origins:
+                    findings.append(_make_finding(
+                        host,
+                        f"Possible origin IP exposure: {len(origins)} host(s) resolve away from the CDN",
+                        "low",
+                        "The main site is served through a CDN or WAF, but these hosts resolve to other addresses, which may bypass it.",
+                        {"candidates": [{"host": row["host"], "addresses": row["addresses"]}
+                                        for row in origins][:10]},
+                        "Firewall the origin so it accepts traffic only from the CDN, or move these services behind it too.",
+                    ))
         except Exception as exc:
             checks.append({"type": "attack_surface_discovery", "status": "failed",
                            "evidence": {"reason": type(exc).__name__}})
@@ -683,6 +735,17 @@ def run_deep_va(host: str, tier: str, base_result: dict) -> dict:
                                "evidence": {"cms": [row["name"] for row in cms["cms"]],
                                             "dependencies": len(cms["dependencies"]),
                                             "requests": cms["requests"]}})
+                components = [{"slug": row["name"], "version": row["version"]}
+                              for row in (cms.get("inventory") or {}).get("plugins", [])
+                              if row.get("version")][:3]
+                if components:
+                    component_intel = assess_components(components, http_get=_intel_http_get,
+                                                        max_components=3)
+                    findings.extend(component_intel["findings"])
+                    checks.append({"type": "cms_cve_enrichment", "status": "passed",
+                                   "evidence": {"components": len(components),
+                                                "cves": component_intel["cves"],
+                                                "kev_checked": component_intel["kev_checked"]}})
         except Exception as exc:
             checks.append({"type": "email_infrastructure", "status": "failed",
                            "evidence": {"reason": type(exc).__name__}})

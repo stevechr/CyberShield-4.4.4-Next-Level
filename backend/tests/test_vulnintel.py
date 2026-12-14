@@ -2,7 +2,9 @@
 import json
 
 from app.vulnintel import (
+    assess_components,
     assess_products,
+    component_cpe_candidates,
     cpe_candidates,
     extract_products,
     fetch_epss,
@@ -10,6 +12,28 @@ from app.vulnintel import (
     parse_nvd,
     query_nvd,
 )
+
+
+def test_component_cpe_candidates_uses_known_alias():
+    assert component_cpe_candidates("elementor", "3.5.0") == [
+        "cpe:2.3:a:elementor:elementor:3.5.0:*:*:*:*:*:*:*"]
+    assert component_cpe_candidates("my-plugin", "1.2") == [
+        "cpe:2.3:a:my-plugin:my_plugin:1.2:*:*:*:*:*:*:*"]
+    assert component_cpe_candidates("", "1.0") == []
+
+
+def test_assess_components_queries_nvd_per_component():
+    urls = []
+
+    def http_get(url, headers=None, timeout=8.0):
+        urls.append(url)
+        return json.dumps({"vulnerabilities": []})
+
+    result = assess_components([{"slug": "elementor", "version": "3.5.0"}],
+                               http_get=http_get, enrich=False)
+    assert result["components_checked"] == 1
+    assert result["cves"] == 0 and result["findings"] == []
+    assert any("cpeName" in url and "elementor" in url for url in urls)
 
 NVD_PAYLOAD = json.dumps({
     "vulnerabilities": [{

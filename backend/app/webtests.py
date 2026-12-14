@@ -8,6 +8,9 @@ These complement the active engine and never read other users' data:
 * XXE: an entity pointing at a non-existent local file, judged only by expansion
   or parser errors, so no real file is read;
 * CSRF: POST forms without an anti-CSRF token field;
+* file uploads: upload forms without a token or over plain HTTP (markup only);
+* request smuggling: one ambiguous Content-Length/Transfer-Encoding request,
+  with no smuggled second request;
 * mixed content: http:// subresources on already-fetched HTTPS pages;
 * sensitive data: secrets accidentally rendered in crawled responses, masked;
 * IDOR surface: enumerable identifiers are listed, never requested with other IDs;
@@ -157,6 +160,64 @@ def scan_mixed_content(responses: list[dict], max_findings: int = 5) -> list[dic
         if len(findings) >= max_findings:
             break
     return findings
+
+
+def audit_file_uploads(forms: list[dict], max_findings: int = 5) -> list[dict]:
+    """Flag upload forms that lack a token or submit over plain HTTP (markup only)."""
+    findings: list[dict] = []
+    for form in forms or []:
+        fields = form.get("fields") or []
+        if not any(str(field.get("type") or "").lower() == "file" for field in fields):
+            continue
+        names = [str(field.get("name") or "") for field in fields]
+        has_token = any(CSRF_TOKEN_FIELD_RE.search(name) for name in names)
+        action = str(form.get("action") or "/")
+        scheme = urlsplit(action).scheme.lower()
+        issues = []
+        if not has_token:
+            issues.append("no anti-CSRF token field")
+        if scheme == "http":
+            issues.append("submits over plain HTTP")
+        if not issues:
+            continue
+        findings.append({
+            "fingerprint": f"upload:{urlsplit(action).path}",
+            "check_id": "WEB-UPLOAD",
+            "category": "Web Application",
+            "severity": "low",
+            "confidence": "low",
+            "title": "File upload form without protective markup",
+            "description": "A form accepts file uploads with " + " and ".join(issues) + ". Server-side extension, content-type and size validation cannot be verified without uploading a file, which this scanner does not do.",
+            "evidence": {"action": action, "fields": names[:10], "issues": issues},
+            "recommendation": "Add an anti-CSRF token, serve the form over HTTPS, and validate extension, content type, size and storage path on the server (never execute uploaded files).",
+        })
+        if len(findings) >= max_findings:
+            break
+    return findings
+
+
+def check_smuggling_surface(fetch, url: str, budget) -> dict | None:
+    """Send one ambiguous request; never append a smuggled second request."""
+    budget.take()
+    headers = {"Content-Length": "5", "Transfer-Encoding": "chunked", "Connection": "close"}
+    try:
+        response = fetch(url, method="GET", headers=headers, body=b"0\r\n\r\n") or {}
+    except Exception:
+        return None
+    status = response.get("status")
+    if status is None or status in (400, 411, 501, 505):
+        return None
+    return {
+        "fingerprint": f"smuggling:{urlsplit(url).path}",
+        "check_id": "WEB-SMUGGLING",
+        "category": "Web Application",
+        "severity": "low",
+        "confidence": "low",
+        "title": "Server accepted conflicting Content-Length and Transfer-Encoding",
+        "description": "The endpoint answered a request that carried both framing headers instead of rejecting it. Inconsistent parsing between a proxy and the backend enables HTTP request smuggling. This probe sent no second request and changed no state.",
+        "evidence": {"path": urlsplit(url).path, "status": status},
+        "recommendation": "Reject requests that carry both Content-Length and Transfer-Encoding, normalize framing at the edge, and disable backend connection reuse for ambiguous requests.",
+    }
 
 
 def audit_forms(forms: list[dict], max_findings: int = 10) -> list[dict]:
@@ -348,12 +409,21 @@ def run_supplemental_web_tests(fetch, parameters: list[dict], forms: list[dict],
                                responses: list[dict], budget,
                                discovered_urls: list[str] | None = None,
                                max_redirect_params: int = 3, max_traversal_params: int = 2,
-                               max_ssrf_params: int = 2, max_xxe_params: int = 2) -> dict:
+                               max_ssrf_params: int = 2, max_xxe_params: int = 2,
+                               max_smuggling_probes: int = 1) -> dict:
     """Run every supplemental check within the shared request budget."""
-    findings = scan_sensitive_data(responses) + audit_forms(forms) + scan_mixed_content(responses)
-    counters = {"redirect_tested": 0, "traversal_tested": 0, "ssrf_tested": 0, "xxe_tested": 0}
+    findings = (scan_sensitive_data(responses) + audit_forms(forms)
+                + scan_mixed_content(responses) + audit_file_uploads(forms))
+    counters = {"redirect_tested": 0, "traversal_tested": 0, "ssrf_tested": 0,
+                "xxe_tested": 0, "smuggling_tested": 0}
     exhausted = False
     redirects = traversals = ssrf = xxe = 0
+    smuggling = None
+    if parameters and max_smuggling_probes > 0 and budget.used < budget.limit:
+        smuggling = check_smuggling_surface(fetch, str(parameters[0].get("url") or ""), budget)
+        counters["smuggling_tested"] = 1
+        if smuggling:
+            findings.append(smuggling)
     for row in parameters or []:
         if budget.used >= budget.limit:
             exhausted = True
@@ -401,6 +471,7 @@ def run_supplemental_web_tests(fetch, parameters: list[dict], forms: list[dict],
         "csrf_forms": len([f for f in findings if f.get("check_id") == "WEB-CSRF"]),
         "sensitive_matches": len([f for f in findings if f.get("check_id") == "WEB-DATA"]),
         "mixed_content_pages": len([f for f in findings if f.get("check_id") == "WEB-MIXED"]),
+        "upload_forms": len([f for f in findings if f.get("check_id") == "WEB-UPLOAD"]),
         "idor_surface": inventory_idor_surface(parameters, discovered_urls or []),
         "rate_limit_headers": rate_limit_headers(responses),
     }

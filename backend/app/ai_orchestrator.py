@@ -17,6 +17,7 @@ from urllib.parse import urlparse
 
 import httpx
 from app.ai_providers import get_provider_config
+from app.ai_evaluation import evaluate_remediation, strip_unsupported_cves, summarise_evaluations
 
 SEVERITY = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
 MAX_FINDINGS = 250
@@ -188,14 +189,21 @@ def _ai_review(hostname: str, scope: str, findings: list[dict], risk: dict) -> d
     summaries = []
     risks, checks, actions = [], [], []
     confidences = []
+    evaluations = []
     agent_results = []
+    evidence_context = " ".join(str(finding) for finding in findings)
     for role, parsed in outputs:
         summary = _clean(parsed.get("executive_summary"), 1200)
         if summary:
             summaries.append(f"{role}: {summary}")
         risks.extend(_safe_strings(parsed.get("key_risks"), 400, 8))
         checks.extend(_safe_strings(parsed.get("false_positive_checks"), 400, 8))
-        actions.extend(_safe_strings(parsed.get("prioritized_actions"), 400, 10))
+        for action in _safe_strings(parsed.get("prioritized_actions"), 400, 10):
+            evaluation = evaluate_remediation(action, context=evidence_context, max_chars=400)
+            evaluations.append(evaluation)
+            if evaluation["unsupported_cves"]:
+                action = strip_unsupported_cves(action, evaluation["unsupported_cves"])
+            actions.append(action)
         confidence = parsed.get("confidence")
         if confidence in {"low", "medium", "high"}:
             confidences.append(confidence)
@@ -209,6 +217,7 @@ def _ai_review(hostname: str, scope: str, findings: list[dict], risk: dict) -> d
         "key_risks": list(dict.fromkeys(risks))[:15],
         "false_positive_checks": list(dict.fromkeys(checks))[:15],
         "prioritized_actions": list(dict.fromkeys(actions))[:20], "confidence": confidence,
+        "remediation_evaluation": summarise_evaluations(evaluations),
         "errors": sorted(set(errors)),
         "disclaimer": "AI analysis is advisory. Confirm every statement against original scanner evidence."}
 

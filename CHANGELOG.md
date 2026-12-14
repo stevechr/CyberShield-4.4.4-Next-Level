@@ -1,3 +1,15 @@
+## Gap-closing slice: network, web, surface, intel, AI and compliance (2026-12-14)
+
+- UDP discovery (`udp_discovery`): protocol probes for DNS, NTP, SNMP, SSDP, mDNS and TFTP. A reply proves an open service, silence is reported as open-or-filtered, and ICMP unreachable as closed. Wired into the advanced network audit, with findings for responding SNMP, SSDP and mDNS.
+- Request-smuggling surface check: one request carrying conflicting `Content-Length` and `Transfer-Encoding`. No second request is ever appended, and a server that rejects the ambiguity is not flagged.
+- File-upload audit: upload forms without an anti-CSRF token or submitted over plain HTTP (markup only, nothing is uploaded).
+- Virtual-host discovery (`exposure`): bounded Host-header probes against the already validated target IP, comparing status, title, size and redirect.
+- Origin-IP exposure: passive comparison of subdomain addresses against the CDN-fronted apex, reported only when a CDN/WAF is detected.
+- Per-plugin CVE enrichment (`vulnintel.assess_components`): WordPress plugin/theme slugs and versions are matched to NVD CPEs (with a curated alias map), then enriched with EPSS and KEV; wired into the advanced CMS inventory.
+- AI remediation evaluation (`ai_evaluation`): deterministic rubric (empty, too long, unsupported CVE, overclaim) applied to the orchestrator's prioritized actions. Unsupported CVE references are replaced and the evaluation summary is returned.
+- Compliance mapping (`compliance`): findings mapped to PCI-DSS 4.0, OWASP ASVS 4.0, ISO 27001:2022, SOC 2 and NIST 800-53 controls; the free-scan API returns the summary and per-framework control counts.
+- Benchmark: the fixture now contains an upload form and rejects ambiguous framing; recall is 11/11 with 0 false positives on clean endpoints. Full suite: 218 passed, 2 skipped.
+
 ## Competitive benchmark and analysis (2026-12-14)
 
 - New `backend/benchmark` harness: a deliberately vulnerable in-process ASGI target with one planted weakness per class (XSS reflection, SQL error, open redirect, traversal, SSRF, XXE, exposed `.env`, exposed admin interface, secret in a response, CSRF-less form) plus clean control endpoints.

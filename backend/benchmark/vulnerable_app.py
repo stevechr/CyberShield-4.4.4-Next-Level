@@ -35,7 +35,9 @@ PROFILE = """<!doctype html><html><head><title>Profile</title></head><body>
 <h1>Profile</h1>
 <form method="post" action="/profile">
 <input name="display_name" type="text"><input name="email" type="text">
-<button type="submit">Save</button></form></body></html>"""
+<button type="submit">Save</button></form>
+<form method="post" action="/upload" enctype="multipart/form-data">
+<input name="document" type="file"><button type="submit">Upload</button></form></body></html>"""
 
 ADMIN = """<!doctype html><html><head><title>Admin</title></head><body>
 <h1>Administration</h1><p>User management, logs and settings.</p></body></html>"""
@@ -51,6 +53,12 @@ ENV_FILE = ("APP_ENV=production\n"
 
 def create_app() -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+
+    @app.middleware("http")
+    async def reject_ambiguous_framing(request: Request, call_next):
+        if request.headers.get("transfer-encoding") and request.headers.get("content-length"):
+            return PlainTextResponse("Ambiguous request framing", status_code=400)
+        return await call_next(request)
 
     @app.get("/", response_class=HTMLResponse)
     def home() -> str:
@@ -104,6 +112,10 @@ def create_app() -> FastAPI:
     @app.post("/profile", response_class=HTMLResponse)
     def save_profile(display_name: str = Form(""), email: str = Form("")):
         return f"<html><body>Saved {html.escape(display_name)}</body></html>"
+
+    @app.post("/upload", response_class=HTMLResponse)
+    async def upload(document: bytes = Form(b"")):
+        return "<html><body>Uploaded</body></html>"
 
     @app.get("/admin/", response_class=HTMLResponse)
     def admin(request: Request) -> str:

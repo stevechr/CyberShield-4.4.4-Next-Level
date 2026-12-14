@@ -58,6 +58,10 @@ EXPECTED = [
         "id": "csrf-less-form",
         "check_ids": {"WEB-CSRF"},
     },
+    {
+        "id": "upload-form-without-token",
+        "check_ids": {"WEB-UPLOAD"},
+    },
 ]
 
 # Endpoints with no planted weakness. A low-or-higher finding whose evidence

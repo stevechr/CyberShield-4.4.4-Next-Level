@@ -298,3 +298,75 @@ def assess_products(products: list[dict], http_get=_default_http_get,
             break
     return {"products": queried, "cves": cves, "findings": findings,
             "kev_checked": kev_checked, "epss_checked": epss_checked}
+
+# ---------------------------------------------------------------------------
+# CMS component (plugin/theme) CVE enrichment
+# ---------------------------------------------------------------------------
+
+# Slugs whose NVD vendor/product names are known. Everything else falls back to
+# the slug itself, which is how most WordPress plugins are published.
+COMPONENT_ALIASES: dict[str, tuple[str, str]] = {
+    "elementor": ("elementor", "elementor"),
+    "woocommerce": ("woocommerce", "woocommerce"),
+    "contact-form-7": ("contact-form-7", "contact_form_7"),
+    "wordpress-seo": ("yoast", "wordpress_seo"),
+    "jetpack": ("jetpack", "jetpack"),
+    "akismet": ("akismet", "akismet"),
+    "revslider": ("revslider", "revslider"),
+    "layerslider": ("layerslider", "layerslider"),
+    "duplicator": ("duplicator", "duplicator"),
+    "wp-file-manager": ("wp-file-manager", "wp-file-manager"),
+}
+
+
+def component_cpe_candidates(slug: str, version: str) -> list[str]:
+    """Build exact-version CPE names for one CMS plugin or theme."""
+    slug = (slug or "").strip().lower()
+    if not slug or not version:
+        return []
+    vendor, product = COMPONENT_ALIASES.get(slug, (slug, slug.replace("-", "_")))
+    return [f"cpe:2.3:a:{vendor}:{product}:{version}:*:*:*:*:*:*:*"]
+
+
+def assess_components(components: list[dict], http_get=_default_http_get,
+                      api_key: str | None = None, max_components: int = 3,
+                      enrich: bool = True) -> dict:
+    """Match plugin/theme versions to CVEs and enrich them with EPSS and KEV."""
+    pairs: list[tuple[str, str, dict]] = []
+    seen_cves: set[str] = set()
+    for component in (components or [])[:max_components]:
+        slug = str(component.get("slug") or component.get("name") or "").strip().lower()
+        version = _clean_version(str(component.get("version") or ""))
+        if not slug or not version:
+            continue
+        for cpe in component_cpe_candidates(slug, version):
+            for row in query_nvd(cpe, http_get=http_get, api_key=api_key):
+                if row["cve"] in seen_cves:
+                    continue
+                seen_cves.add(row["cve"])
+                pairs.append((slug, version, row))
+    cve_ids = [row["cve"] for _slug, _version, row in pairs][:20]
+    epss: dict[str, dict] = {}
+    kev: set[str] = set()
+    if enrich and cve_ids:
+        try:
+            epss = fetch_epss(cve_ids, http_get=http_get)
+        except Exception:
+            epss = {}
+        try:
+            kev = fetch_kev(http_get=http_get)
+        except Exception:
+            kev = set()
+    findings = []
+    for slug, version, row in pairs:
+        row = dict(row)
+        if row["cve"] in epss:
+            row["epss"] = epss[row["cve"]].get("epss")
+            row["percentile"] = epss[row["cve"]].get("percentile")
+        row["kev"] = row["cve"] in kev
+        finding = _cve_finding(row, slug, version)
+        if finding:
+            findings.append(finding)
+    return {"components_checked": min(len(components or []), max_components),
+            "cves": len(pairs), "findings": findings,
+            "epss_checked": len(epss), "kev_checked": bool(kev)}

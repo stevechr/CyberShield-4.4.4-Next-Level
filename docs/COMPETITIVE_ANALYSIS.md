@@ -183,9 +183,13 @@ user's licenses.
 
 ## 5. Next slices, in priority order
 
-1. UDP discovery and request-smuggling assessment (network depth).
-2. File-upload and mixed-content checks (web depth).
-3. Virtual-host discovery and origin-IP exposure (surface depth).
-4. Per-plugin CVE enrichment for CMS inventories.
-5. Remediation evaluation for the AI orchestrator.
-6. Compliance mapping reports.
+Implemented since the last review: UDP discovery, request-smuggling surface
+check, file-upload audit, mixed-content detection, virtual-host discovery,
+origin-IP exposure, per-plugin CVE enrichment, AI remediation evaluation and
+compliance mapping (see CHANGELOG).
+
+Remaining:
+
+1. Distributed scan workers and a persistent job queue.
+2. Manual-testing depth (Burp remains the reference).
+3. Enterprise SSO/RBAC/multitenancy, deliberately out of scope in this phase.

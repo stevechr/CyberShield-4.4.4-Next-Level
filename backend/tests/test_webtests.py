@@ -3,8 +3,10 @@ from app.active_engine import RequestBudget
 from app.webtests import (
     XXE_MARKER,
     XXE_TARGET,
+    audit_file_uploads,
     audit_forms,
     check_open_redirect,
+    check_smuggling_surface,
     check_path_traversal,
     check_ssrf_surface,
     check_xxe,
@@ -193,6 +195,34 @@ def test_run_supplemental_tests_xml_parameters():
     assert result["xxe_tested"] == 1
     assert any("DOCTYPE" in url for url in seen)
     assert XXE_MARKER in XXE_TARGET
+
+
+def test_audit_file_uploads_flags_missing_token_only():
+    forms = [
+        {"action": "https://target.test/upload", "method": "post",
+         "fields": [{"name": "document", "type": "file"}]},
+        {"action": "https://target.test/safe", "method": "post",
+         "fields": [{"name": "document", "type": "file"}, {"name": "csrf_token", "type": "hidden"}]},
+        {"action": "https://target.test/plain", "method": "post", "fields": [{"name": "q", "type": "text"}]},
+    ]
+    findings = audit_file_uploads(forms)
+    assert len(findings) == 1
+    assert findings[0]["check_id"] == "WEB-UPLOAD"
+    assert findings[0]["evidence"]["issues"] == ["no anti-CSRF token field"]
+
+
+def test_check_smuggling_surface_reports_accepted_ambiguity():
+    def accepted(url, method="GET", headers=None, body=None):
+        return {"status": 200, "headers": {}, "body": "ok"}
+
+    finding = check_smuggling_surface(accepted, "https://target.test/api", RequestBudget(5))
+    assert finding["check_id"] == "WEB-SMUGGLING"
+    assert finding["confidence"] == "low"
+
+    def rejected(url, method="GET", headers=None, body=None):
+        return {"status": 400, "headers": {}, "body": "bad request"}
+
+    assert check_smuggling_surface(rejected, "https://target.test/api", RequestBudget(5)) is None
 
 
 def test_run_supplemental_still_probes_ssrf_for_a_url_parameter():
