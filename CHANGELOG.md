@@ -1,3 +1,11 @@
+## Competitive benchmark and analysis (2026-12-14)
+
+- New `backend/benchmark` harness: a deliberately vulnerable in-process ASGI target with one planted weakness per class (XSS reflection, SQL error, open redirect, traversal, SSRF, XXE, exposed `.env`, exposed admin interface, secret in a response, CSRF-less form) plus clean control endpoints.
+- The runner executes the real active and supplemental engines over HTTP, matches each signal by check id plus parameter or path, counts false positives only on endpoints with no planted weakness, and renders a Markdown report. Run it with `cd backend && python -m benchmark.run_benchmark`.
+- The first run found two real defects, both fixed: a parameter named `url` was consumed by the redirect check so SSRF was never tested on it, and the fixture itself returned a SQL error for benign non-numeric input.
+- Current result: 10/10 planted signals detected, 0 false positives on clean endpoints (44 requests over 10 pages). `backend/tests/test_benchmark.py` enforces both gates as a regression test.
+- Added `docs/COMPETITIVE_ANALYSIS.md`: platform profiles, a capability matrix against Qualys, Tenable, Invicti, Acunetix, Burp Suite and Aikido, the implemented and gap lists, and the benchmark methodology. Competitor capabilities are documentation-level, not measured.
+
 ## XXE and authenticated IDOR/BOLA checks (2026-12-14)
 
 - The supplemental web engine now probes XML parameters for external entity processing: one control request and one entity pointing at a non-existent local file, judged only by new parser errors. Echoed input and rejected DOCTYPEs are ignored, and no real file is read.

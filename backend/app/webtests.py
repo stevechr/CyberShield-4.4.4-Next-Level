@@ -323,25 +323,31 @@ def run_supplemental_web_tests(fetch, parameters: list[dict], forms: list[dict],
         if not name or not url:
             continue
         try:
+            handled = False
             if redirects < max_redirect_params and REDIRECT_PARAM_RE.match(name):
                 redirects += 1
                 counters["redirect_tested"] += 1
+                handled = True
                 finding = check_open_redirect(fetch, url, name, budget)
                 if finding:
                     findings.append(finding)
-            elif traversals < max_traversal_params and TRAVERSAL_PARAM_RE.match(name):
+            # A parameter named ``url`` is both a redirect and an SSRF candidate.
+            # When the redirect check found nothing, still probe it for SSRF.
+            if not handled and traversals < max_traversal_params and TRAVERSAL_PARAM_RE.match(name):
                 traversals += 1
                 counters["traversal_tested"] += 1
+                handled = True
                 finding = check_path_traversal(fetch, url, name, budget)
                 if finding:
                     findings.append(finding)
-            elif ssrf < max_ssrf_params and SSRF_PARAM_RE.match(name):
+            if ssrf < max_ssrf_params and SSRF_PARAM_RE.match(name):
                 ssrf += 1
                 counters["ssrf_tested"] += 1
+                handled = True
                 finding = check_ssrf_surface(fetch, url, name, budget)
                 if finding:
                     findings.append(finding)
-            elif xxe < max_xxe_params and (XML_PARAM_RE.match(name) or _looks_like_xml(_query_value(url, name))):
+            if not handled and xxe < max_xxe_params and (XML_PARAM_RE.match(name) or _looks_like_xml(_query_value(url, name))):
                 xxe += 1
                 counters["xxe_tested"] += 1
                 finding = check_xxe(fetch, url, name, budget)

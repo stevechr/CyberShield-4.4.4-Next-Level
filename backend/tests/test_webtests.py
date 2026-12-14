@@ -179,6 +179,20 @@ def test_run_supplemental_tests_xml_parameters():
     assert XXE_MARKER in XXE_TARGET
 
 
+def test_run_supplemental_still_probes_ssrf_for_a_url_parameter():
+    seen = []
+
+    def fetch(url, method="GET", headers=None, body=None):
+        seen.append(url)
+        return {"status": 200, "headers": {}, "body": "ok"}
+
+    result = run_supplemental_web_tests(
+        fetch, [{"url": "https://target.test/fetch?url=x", "parameter": "url"}],
+        [], [], RequestBudget(10))
+    assert result["redirect_tested"] == 1
+    assert result["ssrf_tested"] == 1
+
+
 def test_run_supplemental_respects_the_budget():
     def fetch(url, method="GET", headers=None, body=None):
         return {"status": 200, "headers": {}, "body": "ok"}
