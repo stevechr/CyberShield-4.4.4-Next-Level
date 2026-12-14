@@ -68,8 +68,8 @@ def test_security_headers_present():
 
 @pytest.mark.parametrize("path", [
     "/api/auth/login", "/api/auth/register", "/api/admin/metrics", "/api/billing/plans",
-    "/api/pay-scan", "/api/monitor-247/plans", "/api/desktop/licenses/issue",
-    "/api/desktop/licenses/activate", "/api/public/leads", "/api/support/tickets",
+    "/api/pay-scan", "/api/monitor-247/plans",
+    "/api/public/leads", "/api/support/tickets",
 ])
 def test_accounts_admin_billing_and_licensing_are_gone(path):
     with client() as c:

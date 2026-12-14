@@ -1,16 +1,87 @@
 """
-Desktop app downloads and update check. Free, no license or account.
+Desktop app downloads, update check and device-bound license activation.
 """
 import hashlib
+import hmac
 import io
 import pathlib
 import re
 import tarfile
 import zipfile
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException
 from fastapi.responses import FileResponse, RedirectResponse, StreamingResponse
+from pydantic import BaseModel, Field
+
+from app import licensing
+from app.config import settings
 
 router = APIRouter(prefix="/api/desktop", tags=["desktop-va-tool"])
+
+
+class LicenseIssueIn(BaseModel):
+    plan: str = Field(default="pro", max_length=40)
+    seats: int = Field(default=1, ge=1, le=50)
+    period_days: int = Field(default=365, ge=1, le=3650)
+    note: str = Field(default="", max_length=200)
+
+
+class LicenseActivateIn(BaseModel):
+    key: str = Field(min_length=8, max_length=80)
+    device_id: str = Field(min_length=8, max_length=200)
+    device_name: str = Field(default="", max_length=120)
+    platform: str = Field(default="", max_length=120)
+
+
+class LicenseTokenIn(BaseModel):
+    token: str = Field(min_length=8, max_length=200)
+    device_id: str = Field(min_length=8, max_length=200)
+
+
+def _issue_guard(x_cybershield_token: str = Header(default="")):
+    expected = settings.automation_token.strip()
+    if not expected:
+        raise HTTPException(503, "License issuing is not configured on this server.")
+    if not hmac.compare_digest(x_cybershield_token, expected):
+        raise HTTPException(403, "Invalid issuing token.")
+
+
+@router.post("/licenses/issue", dependencies=[Depends(_issue_guard)])
+def issue_license(payload: LicenseIssueIn):
+    try:
+        return licensing.issue_license(payload.plan, payload.seats, payload.period_days, payload.note)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@router.post("/licenses/activate")
+def activate_license(payload: LicenseActivateIn):
+    try:
+        return licensing.activate_license(payload.key, payload.device_id, payload.device_name, payload.platform)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@router.post("/licenses/heartbeat")
+def license_heartbeat(payload: LicenseTokenIn):
+    try:
+        return licensing.heartbeat(payload.token, payload.device_id)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@router.post("/licenses/deactivate")
+def license_deactivate(payload: LicenseTokenIn):
+    if not licensing.deactivate(payload.token, payload.device_id):
+        raise HTTPException(404, "Activation not found.")
+    return {"ok": True}
+
+
+@router.get("/licenses/status")
+def license_status(token: str, device_id: str):
+    try:
+        return licensing.license_status(token, device_id)
+    except ValueError as exc:
+        raise HTTPException(404, str(exc)) from exc
 
 DESKTOP_SCRIPT_PATH_NAME = "shield_va_desktop.py"
 DESKTOP_DIR = pathlib.Path(__file__).resolve().parents[2] / "desktop"

@@ -32,6 +32,11 @@ try:
 except ImportError:  # single-file source download without the updater module
     update_support = None
 
+try:
+    import licensing as license_support
+except ImportError:  # single-file source download without the licensing module
+    license_support = None
+
 _SCRIPT_DIR = pathlib.Path(__file__).resolve().parent
 _PROJECT_ROOT = _SCRIPT_DIR.parent if _SCRIPT_DIR.name.casefold() == "desktop" else _SCRIPT_DIR
 _BACKEND_PATH = str(_PROJECT_ROOT / "backend")
@@ -72,6 +77,7 @@ def apply_app_icon(root: tk.Tk) -> None:
         pass
 
 APP_VERSION = "4.8.0"
+LICENSE_REQUIRED = os.environ.get("CS_REQUIRE_LICENSE", "").strip() == "1"
 DEFAULT_SERVER_URL = os.environ.get("CS_SHIELD_URL", "https://cybersoftshield.com")  # used only for "Check for Updates"
 CONFIG_DIR = pathlib.Path.home() / ".cybersoft-shield"
 SCHEDULES_FILE = CONFIG_DIR / "schedules.json"
@@ -1412,6 +1418,72 @@ def launch_gui() -> None:
     def _about_va():
         messagebox.showinfo("About", f"Cybersoft Shield Desktop v{APP_VERSION}\n\nLocal web, network, and source security scanning.\nNo account required. Scans run on this computer.")
 
+    def _open_license_dialog():
+        if license_support is None:
+            messagebox.showinfo("License", "The licensing module is not included in this build.")
+            return
+        win = tk.Toplevel(root)
+        win.title("License activation")
+        win.geometry("580x400")
+        win.transient(root)
+        status = tk.StringVar()
+
+        def show_status():
+            summary = license_support.cached_summary()
+            if summary["active"]:
+                expires = ""
+                if summary["period_end"]:
+                    expires = " · expires " + datetime.fromtimestamp(summary["period_end"]).strftime("%Y-%m-%d")
+                status.set(f"Active · {str(summary['plan']).upper()}{expires} · this device is activated")
+            elif summary["activated"]:
+                status.set(f"Activated, but {summary['reason'].lower()}.")
+            else:
+                status.set("Not activated. Enter the license key from your purchase.")
+
+        tk.Label(win, text="License activation", font=("Segoe UI", 13, "bold"), anchor="w").pack(fill="x", padx=18, pady=(16, 6))
+        tk.Label(win, textvariable=status, anchor="w", justify="left", wraplength=530).pack(fill="x", padx=18)
+        tk.Label(win, text=f"This device: {license_support.device_id()}", anchor="w", font=("Consolas", 8)).pack(fill="x", padx=18, pady=(8, 0))
+        tk.Label(win, text="License key", anchor="w").pack(fill="x", padx=18, pady=(12, 2))
+        key_var = tk.StringVar()
+        key_entry = tk.Entry(win, textvariable=key_var, font=("Consolas", 11))
+        key_entry.pack(fill="x", padx=18, ipady=5)
+        tk.Label(win, text="Server: " + (server_var.get() or ""), anchor="w", fg="#666").pack(fill="x", padx=18, pady=(6, 0))
+        buttons = tk.Frame(win)
+        buttons.pack(fill="x", padx=18, pady=14)
+
+        def run_action(action, label):
+            status.set(label)
+            def worker():
+                try:
+                    action()
+                except Exception as exc:
+                    message = str(exc)
+                    root.after(0, lambda: status.set(message))
+                    return
+                def done():
+                    refresh_license_banner()
+                    show_status()
+                root.after(0, done)
+            threading.Thread(target=worker, daemon=True).start()
+
+        def do_activate():
+            run_action(lambda: license_support.activate(server_var.get(), key_var.get()), "Activating…")
+
+        def do_refresh():
+            run_action(lambda: license_support.refresh(server_var.get()), "Checking with the license server…")
+
+        def do_deactivate():
+            if not messagebox.askyesno("Deactivate", "Free this device's seat? You can activate another device afterwards."):
+                return
+            run_action(lambda: license_support.deactivate(server_var.get()), "Deactivating…")
+
+        tk.Button(buttons, text="Activate", command=do_activate).pack(side="left")
+        tk.Button(buttons, text="Check now", command=do_refresh).pack(side="left", padx=8)
+        tk.Button(buttons, text="Deactivate this device", command=do_deactivate).pack(side="left")
+        tk.Button(buttons, text="Close", command=win.destroy).pack(side="right")
+        show_status()
+        key_entry.focus_set()
+
     menubar = tk.Menu(root)
     filem = tk.Menu(menubar, tearoff=0)
     filem.add_command(label="Exit", command=root.destroy)
@@ -1423,6 +1495,7 @@ def launch_gui() -> None:
     viewm.add_command(label="Toggle light/dark theme", command=_toggle_from_menu)
     menubar.add_cascade(label="View", menu=viewm)
     helpm = tk.Menu(menubar, tearoff=0)
+    helpm.add_command(label="License activation…", command=_open_license_dialog)
     helpm.add_command(label="About", command=_about_va)
     menubar.add_cascade(label="Help", menu=helpm)
     root.config(menu=menubar)
@@ -1443,8 +1516,29 @@ def launch_gui() -> None:
         return THEMES[current_theme[0]]
 
     def refresh_license_banner() -> None:
-        lic_status_var.set("FREE  ·  All scan modes unlocked  ·  No account or license needed")
-        side_mode_var.set("FREE · ALL FEATURES")
+        if license_support is None:
+            lic_status_var.set("FREE  ·  All scan modes unlocked  ·  No account or license needed")
+            side_mode_var.set("FREE · ALL FEATURES")
+            return
+        summary = license_support.cached_summary()
+        if summary["active"]:
+            lic_status_var.set(f"{str(summary['plan']).upper()}  ·  License active on this device")
+            side_mode_var.set(f"{str(summary['plan']).upper()} · ACTIVATED")
+        elif summary["activated"]:
+            lic_status_var.set(f"LICENSE  ·  {summary['reason']}  ·  Open Help > License activation")
+            side_mode_var.set("LICENSE · CHECK")
+        else:
+            lic_status_var.set("FREE  ·  All scan modes unlocked  ·  No account or license needed")
+            side_mode_var.set("FREE · ALL FEATURES")
+
+    def _license_blocks_scan() -> bool:
+        if not LICENSE_REQUIRED or license_support is None:
+            return False
+        if license_support.cached_summary()["active"]:
+            return False
+        _open_license_dialog()
+        messagebox.showwarning("Activation required", "Activate a license for this device to run scans.")
+        return True
 
     # Root layout: Left Sidebar + 1px Divider + Right Workspace
     sidebar = tk.Frame(root, width=248)
@@ -1828,6 +1922,8 @@ def launch_gui() -> None:
 
     def run_net_scan() -> None:
         nonlocal last_report
+        if _license_blocks_scan():
+            return
         prof = mode_var.get()
         adv = prof in ("advanced", "was", "full", "exhaustive")
         target_str = target_var.get().strip()
@@ -1890,6 +1986,8 @@ def launch_gui() -> None:
 
     def run_zip_scan() -> None:
         nonlocal last_report
+        if _license_blocks_scan():
+            return
         zp = zip_var.get().strip()
         if not zp:
             messagebox.showwarning("Path Required", "Select a .zip archive or source folder first.")
@@ -1935,6 +2033,8 @@ def launch_gui() -> None:
 
     def run_assets_audit() -> None:
         nonlocal last_report
+        if _license_blocks_scan():
+            return
         run_btn_assets.configure(state="disabled", text="Auditing...")
         summary_var.set("Running local CIS / host compliance audit...")
 
@@ -2121,7 +2221,7 @@ def launch_gui() -> None:
     p3 = reg("bg", tk.Frame(main_container))
     pages["about"] = p3
     reg("heading", tk.Label(p3, text="Updates & About", font=("Segoe UI", 16, "bold"), anchor="w")).pack(fill="x")
-    reg("muted", tk.Label(p3, text="Cybersoft Shield Desktop is free. Every scan mode is unlocked; no account, key or activation is required.", font=("Segoe UI", 9), anchor="w")).pack(fill="x", pady=(2, 12))
+    reg("muted", tk.Label(p3, text="Cybersoft Shield Desktop runs free by default. If this deployment sells licenses, activate one under Help > License activation to bind it to this device.", font=("Segoe UI", 9), anchor="w")).pack(fill="x", pady=(2, 12))
 
     lcard = reg("card", tk.Frame(p3, bd=1, relief="solid", padx=20, pady=18))
     lcard.pack(fill="x")
@@ -2129,6 +2229,12 @@ def launch_gui() -> None:
     reg("label", tk.Label(lcard, text="Update server URL (https:// required, except localhost)", font=("Segoe UI", 9, "bold"), anchor="w")).pack(fill="x", pady=(6, 2))
     reg("input", tk.Entry(lcard, textvariable=server_var, font=("Consolas", 10), relief="solid", bd=1)).pack(fill="x", ipady=6)
     reg("muted", tk.Label(lcard, text="Only scan systems you own or have written permission to test.", font=("Segoe UI", 9), anchor="w")).pack(fill="x", pady=(12, 0))
+
+    liccard = reg("card", tk.Frame(p3, bd=1, relief="solid", padx=20, pady=18))
+    liccard.pack(fill="x", pady=(12, 0))
+    reg("label", tk.Label(liccard, text="License", font=("Segoe UI", 10, "bold"), anchor="w")).pack(fill="x", pady=(0, 6))
+    reg("muted", tk.Label(liccard, textvariable=lic_status_var, anchor="w", justify="left", wraplength=720)).pack(fill="x")
+    reg("btn_sec", tk.Button(liccard, text="Manage license", relief="flat", bd=1, font=("Segoe UI", 9, "bold"), padx=12, pady=5, cursor="hand2", command=_open_license_dialog)).pack(anchor="w", pady=(10, 0))
 
     # Bottom status bar
     status_bar = reg("card", tk.Label(right_area, textvariable=summary_var, anchor="w", padx=16, pady=6, font=("Segoe UI", 9)))
@@ -2211,6 +2317,19 @@ def launch_gui() -> None:
 
     theme_btn.configure(command=toggle_theme)
     refresh_license_banner()
+
+    def _license_startup_check():
+        if license_support is None or not license_support.cached_summary()["activated"]:
+            return
+        def worker():
+            try:
+                license_support.refresh()
+            except Exception:
+                pass
+            root.after(0, refresh_license_banner)
+        threading.Thread(target=worker, daemon=True).start()
+
+    root.after(1200, _license_startup_check)
     _refresh_sched_tree()
     apply_desktop_theme()
     root.after(5000, _tick_scheduler)

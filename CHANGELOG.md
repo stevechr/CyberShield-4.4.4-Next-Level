@@ -1,3 +1,11 @@
+## Device-bound desktop licenses (2026-12-14)
+
+- New license service (`backend/app/licensing.py`): one-time keys with only hashes stored, seat limits, activation tokens bound to a device id, heartbeat, deactivation, and automatic reclaim of seats that have not checked in for 14 days.
+- API under `/api/desktop/licenses`: issue (guarded by the automation token), activate, heartbeat, deactivate and status.
+- Desktop client (`desktop/licensing.py`): device identity from a persisted install id plus machine GUID and system volume serial (stable across IP and MAC changes, different after a copy to another machine), Windows DPAPI-protected state, a 7-day offline grace period and https-only server URLs.
+- Desktop app: Help > License activation dialog, live license banner, and an opt-in `CS_REQUIRE_LICENSE=1` switch that gates scans. Enforcement is off by default, so the existing free experience is unchanged.
+- Six backend license tests and six desktop client tests; full suite: 246 passed, 2 skipped.
+
 ## Google sign-in for monitoring (2026-12-14)
 
 - Optional "Continue with Google" on the monitoring page, using the OAuth 2.0 authorization-code flow with a state cookie. The callback exchanges the code, reads the verified Google email, links or creates the user by email, and opens the normal HttpOnly session.

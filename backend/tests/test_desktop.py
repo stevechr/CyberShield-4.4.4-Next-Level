@@ -1,4 +1,4 @@
-"""Desktop app tests: everything unlocked, no licensing, offline audits."""
+"""Desktop app tests: optional licensing, offline audits."""
 import sys
 import threading
 import zipfile
@@ -47,10 +47,13 @@ def test_report_shows_scan_coverage():
     assert "Open ports:" in page and "Web requests:" in page and "Duration:" in page
 
 
-def test_no_licensing_code_left():
+def test_licensing_has_no_hardcoded_secrets_and_is_opt_in():
     src = (Path(desk.__file__)).read_text(encoding="utf-8").lower()
-    for word in ("license_key", "load_local_license", "activate", "csva-", "/licenses/"):
+    for word in ("csva-", "license_key", "signing_key", "private_key", "license_secret"):
         assert word not in src
+    # Paid enforcement is a deployment switch, off by default.
+    assert "cs_require_license" in src
+    assert desk.LICENSE_REQUIRED is False
 
 
 def test_zip_audit_and_reports(tmp_path):
