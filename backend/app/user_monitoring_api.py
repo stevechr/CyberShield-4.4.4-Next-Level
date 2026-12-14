@@ -4,9 +4,11 @@ from __future__ import annotations
 import hmac
 import json
 import os
+import secrets
 from typing import Any
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
+from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
 
 from app import billing
@@ -82,6 +84,7 @@ def status(user: dict | None = None):
         "scheduler": "disabled_on_vercel" if os.environ.get("VERCEL") else ("running" if service.enabled() else "disabled"),
         "persistent_storage_required": bool(os.environ.get("VERCEL")),
         "email_login_configured": service.email_configured(),
+        "google_login_configured": service.google_configured(),
         "telegram_configured": service.telegram_configured(),
         "email_notifications_configured": service.email_configured(),
         "checks": sorted(service.CHECKS),
@@ -111,6 +114,45 @@ def verify_link(payload: MagicVerifyIn, response: Response):
 @router.get("/auth/me")
 def me(user: dict = Depends(current_user)):
     return {"user": user}
+
+
+@router.get("/auth/google/start")
+def google_start():
+    if not service.google_configured():
+        raise HTTPException(400, "Google sign-in is not configured.")
+    state = secrets.token_urlsafe(24)
+    response = RedirectResponse(service.google_authorization_url(state), status_code=302)
+    response.set_cookie(
+        service.OAUTH_STATE_COOKIE,
+        state,
+        max_age=service.OAUTH_STATE_MINUTES * 60,
+        httponly=True,
+        secure=settings.app_env == "production",
+        samesite="lax",
+        path="/api/user-monitoring/auth/google",
+    )
+    return response
+
+
+@router.get("/auth/google/callback")
+def google_callback(request: Request, code: str = "", state: str = "", error: str = ""):
+    origin = (settings.frontend_origin or "").rstrip("/")
+    expected = request.cookies.get(service.OAUTH_STATE_COOKIE, "")
+    if code and not error:
+        try:
+            _, session_token = service.sign_in_with_google(code, state, expected)
+        except ValueError:
+            pass
+        else:
+            response = RedirectResponse(f"{origin}/monitor.html?google=success", status_code=303)
+            _set_session_cookie(response, session_token)
+            response.delete_cookie(service.OAUTH_STATE_COOKIE, path="/api/user-monitoring/auth/google")
+            return response
+    response = RedirectResponse(
+        f"{origin}/monitor.html?google={'cancelled' if error else 'failed'}", status_code=303
+    )
+    response.delete_cookie(service.OAUTH_STATE_COOKIE, path="/api/user-monitoring/auth/google")
+    return response
 
 
 @router.post("/auth/logout")

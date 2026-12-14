@@ -1,3 +1,10 @@
+## Google sign-in for monitoring (2026-12-14)
+
+- Optional "Continue with Google" on the monitoring page, using the OAuth 2.0 authorization-code flow with a state cookie. The callback exchanges the code, reads the verified Google email, links or creates the user by email, and opens the normal HttpOnly session.
+- Only Google accounts with `email_verified` are accepted; the state value is compared in constant time and the token/userinfo calls are server-side. No Google password or token is stored.
+- Configuration: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and the redirect URI `{FRONTEND_ORIGIN}/api/user-monitoring/auth/google/callback`. The button stays hidden when unconfigured.
+- Four new tests with mocked Google endpoints (success, forged state, unverified email, missing configuration).
+
 ## Monitoring ownership verification and paid plans (2026-12-14)
 
 - Domain ownership verification before any monitoring check runs: a DNS TXT record (`_cybershield-challenge.<host>` = `cybershield-verify=<token>`) or a six-digit code sent to an email address at the website's own domain. Existing monitors are grandfathered; unverified monitors are deferred, not probed.

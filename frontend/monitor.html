@@ -36,6 +36,10 @@
   <section class="monitor-card" id="loginPanel">
     <h2>Sign in with email</h2>
     <p class="muted small">Enter your email, including a business-domain address. We send a one-time login link. No password to remember.</p>
+    <div id="googleLogin" hidden style="margin-bottom:14px">
+      <a class="monitor-btn" id="googleLink" href="/api/user-monitoring/auth/google/start" style="display:inline-block;text-decoration:none">Continue with Google</a>
+      <p class="muted small" style="margin-top:8px">Use your organization Google account. We never see your Google password.</p>
+    </div>
     <form class="monitor-form" id="loginForm">
       <label for="email">Email address</label>
       <input id="email" type="email" required maxlength="320" autocomplete="email" placeholder="you@your-business.com">
@@ -179,7 +183,8 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
  if(b.dataset.resolve){await api('/incidents/'+b.dataset.resolve+'/resolve',{method:'POST'});await refresh()}
 }catch(err){note(err.message,true)}});
 
-async function init(){try{const params=new URLSearchParams(location.search);const magic=params.get('magic');if(magic){const d=await api('/auth/verify',{method:'POST',body:JSON.stringify({token:magic})});showDashboard(d.user);history.replaceState({},'',location.pathname+location.hash);await refresh();return}const d=await api('/auth/me');showDashboard(d.user);await refresh()}catch{currentUser=null}}
+async function init(){try{const params=new URLSearchParams(location.search);const magic=params.get('magic');const google=params.get('google');if(google&&google!=='success'){note(google==='cancelled'?'Google sign-in cancelled.':'Google sign-in failed. Try again or use the email link.',true,'loginNotice')}if(magic){const d=await api('/auth/verify',{method:'POST',body:JSON.stringify({token:magic})});showDashboard(d.user);history.replaceState({},'',location.pathname+location.hash);await refresh();return}const d=await api('/auth/me');showDashboard(d.user);await refresh();if(params.has('google'))history.replaceState({},'',location.pathname+location.hash)}catch{currentUser=null}}
+fetch('/api/user-monitoring/status').then(r=>r.json()).then(s=>{if(s.google_login_configured)$('googleLogin').hidden=false}).catch(()=>{});
 init();setInterval(()=>{if(currentUser)refresh().catch(()=>{})},30000);
 })();
 </script></body></html>

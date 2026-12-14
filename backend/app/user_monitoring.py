@@ -18,7 +18,7 @@ from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlencode
 
 import httpx
 
@@ -27,6 +27,8 @@ from app.scanner import UnsafeTarget, normalize_hostname, resolve_public, run_sa
 from app.asset_snapshot import SNAPSHOT_PORTS, build_snapshot, diff_snapshots
 
 SESSION_COOKIE = "monitor_session"
+OAUTH_STATE_COOKIE = "monitor_oauth_state"
+OAUTH_STATE_MINUTES = 10
 SESSION_DAYS = 30
 MAGIC_MINUTES = 15
 TELEGRAM_LINK_MINUTES = 10
@@ -392,21 +394,90 @@ def verify_magic_link(token: str) -> tuple[dict, str]:
         if not user:
             raise ValueError("User not found.")
         con.execute("UPDATE user_monitoring_magic_links SET used_at=? WHERE id=?", (_now_iso(), link["id"]))
-        con.execute("UPDATE user_monitoring_users SET verified_at=? WHERE id=?", (_now_iso(), user["id"]))
-        session_token = secrets.token_urlsafe(32)
+    return _create_session(link["user_id"])
+
+
+def _create_session(user_id: str) -> tuple[dict, str]:
+    session_token = secrets.token_urlsafe(32)
+    with _connect() as con:
         con.execute(
             """INSERT INTO user_monitoring_sessions
                (id,user_id,token_hash,created_at,expires_at) VALUES(?,?,?,?,?)""",
-            (
-                uuid.uuid4().hex,
-                user["id"],
-                _sha(session_token),
-                _now_iso(),
-                time.time() + SESSION_DAYS * 86400,
-            ),
+            (uuid.uuid4().hex, user_id, _sha(session_token), _now_iso(), time.time() + SESSION_DAYS * 86400),
         )
-        user = con.execute("SELECT * FROM user_monitoring_users WHERE id=?", (user["id"],)).fetchone()
+        con.execute("UPDATE user_monitoring_users SET verified_at=? WHERE id=?", (_now_iso(), user_id))
+        user = con.execute("SELECT * FROM user_monitoring_users WHERE id=?", (user_id,)).fetchone()
+    if not user:
+        raise ValueError("User not found.")
     return _public_user(user), session_token
+
+
+def google_configured() -> bool:
+    return bool(settings.google_client_id.strip() and settings.google_client_secret.strip())
+
+
+def google_redirect_uri() -> str:
+    return f"{(settings.frontend_origin or '').rstrip('/')}/api/user-monitoring/auth/google/callback"
+
+
+def google_authorization_url(state: str) -> str:
+    params = {
+        "client_id": settings.google_client_id.strip(),
+        "redirect_uri": google_redirect_uri(),
+        "response_type": "code",
+        "scope": "openid email profile",
+        "state": state,
+        "access_type": "online",
+        "prompt": "select_account",
+    }
+    return f"https://accounts.google.com/o/oauth2/v2/auth?{urlencode(params)}"
+
+
+def sign_in_with_google(code: str, state: str, expected_state: str) -> tuple[dict, str]:
+    """Exchange an OAuth code, read the verified Google email, and open a session."""
+    if not google_configured():
+        raise ValueError("Google sign-in is not configured.")
+    if not (state and expected_state and hmac.compare_digest(state, expected_state)):
+        raise ValueError("Invalid or expired Google sign-in request. Try again.")
+    try:
+        exchange = httpx.post(
+            "https://oauth2.googleapis.com/token",
+            data={
+                "code": code,
+                "client_id": settings.google_client_id.strip(),
+                "client_secret": settings.google_client_secret.strip(),
+                "redirect_uri": google_redirect_uri(),
+                "grant_type": "authorization_code",
+            },
+            timeout=15,
+        )
+        exchange.raise_for_status()
+        access_token = exchange.json().get("access_token")
+        if not access_token:
+            raise ValueError("Google did not return an access token.")
+        info = httpx.get(
+            "https://openidconnect.googleapis.com/v1/userinfo",
+            headers={"Authorization": f"Bearer {access_token}"},
+            timeout=15,
+        )
+        info.raise_for_status()
+        profile = info.json()
+    except httpx.HTTPError as exc:
+        raise ValueError("Google sign-in failed. Try again.") from exc
+    email = str(profile.get("email") or "").strip().lower()
+    if profile.get("email_verified") is not True or not _valid_email(email):
+        raise ValueError("This Google account has no verified email address.")
+    with _connect() as con:
+        row = con.execute("SELECT id FROM user_monitoring_users WHERE email=?", (email,)).fetchone()
+        if row:
+            user_id = row["id"]
+        else:
+            user_id = uuid.uuid4().hex
+            con.execute(
+                "INSERT INTO user_monitoring_users(id,email,created_at,notification_channel) VALUES(?,?,?,?)",
+                (user_id, email, _now_iso(), "email"),
+            )
+    return _create_session(user_id)
 
 
 def user_from_session(session_token: str) -> dict | None:

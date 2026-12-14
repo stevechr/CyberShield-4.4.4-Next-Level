@@ -1,0 +1,119 @@
+import re
+
+import app.user_monitoring as service
+from app.config import settings
+
+
+def setup_db(tmp_path, monkeypatch):
+    monkeypatch.setattr(service, "_DB", str(tmp_path / "monitoring.sqlite3"))
+    monkeypatch.setattr(service, "_LOGIN_RATE", {})
+    service.init_db()
+    monkeypatch.setattr(settings, "google_client_id", "client-id.apps.googleusercontent.com")
+    monkeypatch.setattr(settings, "google_client_secret", "client-secret")
+    monkeypatch.setattr(settings, "frontend_origin", "https://shield.example")
+
+
+class FakeResponse:
+    def __init__(self, body):
+        self.body = body
+
+    def raise_for_status(self):
+        return None
+
+    def json(self):
+        return self.body
+
+
+def _start(client):
+    response = client.get("/api/user-monitoring/auth/google/start", follow_redirects=False)
+    assert response.status_code == 302
+    location = response.headers["location"]
+    assert location.startswith("https://accounts.google.com/o/oauth2/v2/auth?")
+    return location, re.search(r"state=([A-Za-z0-9_-]+)", location).group(1)
+
+
+def test_google_start_and_callback_create_session(tmp_path, monkeypatch):
+    setup_db(tmp_path, monkeypatch)
+    from app.main import app
+
+    calls = []
+
+    def fake_post(url, data, timeout):
+        calls.append(("POST", url, data))
+        return FakeResponse({"access_token": "token-123"})
+
+    def fake_get(url, headers, timeout):
+        calls.append(("GET", url, headers))
+        return FakeResponse({"email": "Person@Company.com", "email_verified": True})
+
+    monkeypatch.setattr(service.httpx, "post", fake_post)
+    monkeypatch.setattr(service.httpx, "get", fake_get)
+    from fastapi.testclient import TestClient
+    client = TestClient(app)
+
+    location, state = _start(client)
+    assert "client_id=client-id.apps.googleusercontent.com" in location
+    assert "redirect_uri=https%3A%2F%2Fshield.example%2Fapi%2Fuser-monitoring%2Fauth%2Fgoogle%2Fcallback" in location
+
+    callback = client.get(
+        f"/api/user-monitoring/auth/google/callback?code=abc&state={state}", follow_redirects=False
+    )
+    assert callback.status_code == 303
+    assert callback.headers["location"] == "https://shield.example/monitor.html?google=success"
+    assert service.SESSION_COOKIE in client.cookies
+
+    me = client.get("/api/user-monitoring/auth/me")
+    assert me.status_code == 200
+    assert me.json()["user"]["email"] == "person@company.com"
+    assert calls[0][2]["redirect_uri"] == "https://shield.example/api/user-monitoring/auth/google/callback"
+    assert calls[0][2]["grant_type"] == "authorization_code"
+
+
+def test_google_callback_rejects_state_mismatch(tmp_path, monkeypatch):
+    setup_db(tmp_path, monkeypatch)
+    from app.main import app
+    from fastapi.testclient import TestClient
+
+    client = TestClient(app)
+    _start(client)
+    called = []
+    monkeypatch.setattr(service.httpx, "post", lambda *a, **k: called.append(1) or FakeResponse({}))
+
+    response = client.get(
+        "/api/user-monitoring/auth/google/callback?code=abc&state=forged", follow_redirects=False
+    )
+    assert response.status_code == 303
+    assert "google=failed" in response.headers["location"]
+    assert service.SESSION_COOKIE not in client.cookies
+    assert called == []
+
+
+def test_google_callback_rejects_unverified_email(tmp_path, monkeypatch):
+    setup_db(tmp_path, monkeypatch)
+    from app.main import app
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setattr(service.httpx, "post", lambda *a, **k: FakeResponse({"access_token": "token-123"}))
+    monkeypatch.setattr(
+        service.httpx, "get", lambda *a, **k: FakeResponse({"email": "person@company.com", "email_verified": False})
+    )
+    client = TestClient(app)
+    _, state = _start(client)
+
+    response = client.get(
+        f"/api/user-monitoring/auth/google/callback?code=abc&state={state}", follow_redirects=False
+    )
+    assert response.status_code == 303
+    assert "google=failed" in response.headers["location"]
+    assert service.SESSION_COOKIE not in client.cookies
+
+
+def test_google_start_requires_configuration(tmp_path, monkeypatch):
+    setup_db(tmp_path, monkeypatch)
+    from app.main import app
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setattr(settings, "google_client_id", "")
+    monkeypatch.setattr(settings, "google_client_secret", "")
+    client = TestClient(app)
+    assert client.get("/api/user-monitoring/auth/google/start", follow_redirects=False).status_code == 400

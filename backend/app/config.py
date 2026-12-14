@@ -40,6 +40,9 @@ class Settings(BaseSettings):
     stripe_secret_key: str = ""
     stripe_webhook_secret: str = ""
     stripe_price_id_monitoring: str = ""
+    # Optional Google sign-in for the monitoring portal.
+    google_client_id: str = ""
+    google_client_secret: str = ""
 
     model_config = SettingsConfigDict(env_file="../.env", extra="ignore", populate_by_name=True)
 
