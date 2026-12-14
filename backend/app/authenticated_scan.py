@@ -1,4 +1,10 @@
-"""Short-lived, same-host login checks for one explicitly selected HTTPS page."""
+"""Short-lived, same-host login checks for one explicitly selected HTTPS page.
+
+After a confirmed login it also runs bounded access-control checks on object
+pages the account can already open: one signed-out request and one request with
+a non-existent identifier. It never requests another user's identifier, never
+uses a state-changing method, and stores no response body.
+"""
 
 from __future__ import annotations
 
@@ -156,6 +162,143 @@ def _field_name(form: dict, configured: str, candidates: tuple[str, ...], field_
     return None
 
 
+_HREF_RE = re.compile(r"""href\s*=\s*["']([^"'#]+)["']""", re.I)
+_OBJECT_QUERY_RE = re.compile(
+    r"^(?:id|uid|pid|user_?id|account_?id|order_?id|invoice_?id|tenant_?id|object_?id|"
+    r"item_?id|record_?id|doc_?id|file_?id)$", re.I)
+_OBJECT_PATH_RE = re.compile(
+    r"/(?:\d{1,12}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?=/|$|[?#])", re.I)
+_NOT_FOUND_RE = re.compile(
+    r"(?:not found|does not exist|no such|access denied|unauthorized|forbidden|invalid id)", re.I)
+_AUTHZ_LIMIT = 3
+
+
+def _mask_url(url: str) -> str:
+    parsed = urlsplit(url)
+    path = _OBJECT_PATH_RE.sub("/{id}", parsed.path)
+    pairs = [(key, "{id}" if _OBJECT_QUERY_RE.match(key) else value)
+             for key, value in parse_qsl(parsed.query, keep_blank_values=True)]
+    return urlunsplit(("https", parsed.hostname or "", path, urlencode(pairs), ""))
+
+
+def _object_links(body: str, base_url: str, host: str, limit: int = _AUTHZ_LIMIT) -> list[str]:
+    found: list[str] = []
+    seen: set[str] = set()
+    for match in _HREF_RE.finditer(body or ""):
+        raw = match.group(1).strip()
+        if not raw or raw.lower().startswith(("javascript:", "mailto:", "tel:")):
+            continue
+        try:
+            parsed = urlsplit(urljoin(base_url, raw))
+        except ValueError:
+            continue
+        if parsed.scheme not in ("http", "https") or (parsed.hostname or "").lower() != host.lower():
+            continue
+        has_query_id = any(_OBJECT_QUERY_RE.match(key) for key, _ in parse_qsl(parsed.query))
+        if not (_OBJECT_PATH_RE.search(parsed.path) or has_query_id):
+            continue
+        clean = urlunsplit(("https", host, parsed.path or "/", parsed.query, ""))
+        if clean in seen:
+            continue
+        seen.add(clean)
+        found.append(clean)
+        if len(found) >= limit:
+            break
+    return found
+
+
+def _object_variants(url: str) -> tuple[str | None, str | None]:
+    """Return a probe URL with a non-existent identifier and its masked form."""
+    parsed = urlsplit(url)
+    match = _OBJECT_PATH_RE.search(parsed.path)
+    if match:
+        segment = match.group(0).lstrip("/")
+        probe = "987654321012" if segment.isdigit() else "00000000-0000-4000-8000-000000000000"
+        probe_path = parsed.path[:match.start()] + "/" + probe + parsed.path[match.end():]
+        masked_path = parsed.path[:match.start()] + "/{id}" + parsed.path[match.end():]
+        return (urlunsplit(("https", parsed.netloc, probe_path, parsed.query, "")),
+                urlunsplit(("https", parsed.netloc, masked_path, parsed.query, "")))
+    pairs = parse_qsl(parsed.query, keep_blank_values=True)
+    for index, (key, value) in enumerate(pairs):
+        if _OBJECT_QUERY_RE.match(key):
+            probe_value = "987654321012" if value.isdigit() else "00000000-0000-4000-8000-000000000000"
+            probe_pairs = pairs[:index] + [(key, probe_value)] + pairs[index + 1:]
+            masked_pairs = pairs[:index] + [(key, "{id}")] + pairs[index + 1:]
+            return (urlunsplit(("https", parsed.netloc, parsed.path, urlencode(probe_pairs), "")),
+                    urlunsplit(("https", parsed.netloc, parsed.path, urlencode(masked_pairs), "")))
+    return None, None
+
+
+def _password_form_visible(body: str, password_field: str) -> bool:
+    parser = _LoginFormParser()
+    parser.feed(body or "")
+    return any(_field_name(form, password_field, (), "password") for form in parser.forms)
+
+
+def _authorization_checks(host: str, ip: str, page_url: str, page_result: dict,
+                          cookies: dict[str, str], password_field: str = "") -> tuple[list[dict], dict]:
+    """Bounded IDOR/BOLA checks that never request another user's identifier."""
+    summary = {"candidates_tested": 0, "anonymous_accessible": [], "bola_candidates": [], "requests_made": 0}
+    findings: list[dict] = []
+    for target in _object_links(page_result.get("body") or "", page_url, host):
+        try:
+            baseline, _, _ = _follow_same_host(host, ip, "GET", target, None, cookies)
+            summary["requests_made"] += 1
+        except (OSError, ssl.SSLError, http.client.HTTPException, TimeoutError, ValueError):
+            continue
+        base_len = len(baseline.get("body") or "")
+        if not (200 <= baseline["status"] < 300) or base_len < 80:
+            continue
+        summary["candidates_tested"] += 1
+        masked = _mask_url(target)
+        try:
+            anonymous, _, _ = _follow_same_host(host, ip, "GET", target, None, {})
+            summary["requests_made"] += 1
+        except (OSError, ssl.SSLError, http.client.HTTPException, TimeoutError, ValueError):
+            anonymous = {}
+        anon_body = anonymous.get("body") or ""
+        if (200 <= anonymous.get("status", 0) < 300
+                and not _password_form_visible(anon_body, password_field)
+                and len(anon_body) >= max(80, int(base_len * 0.7))):
+            summary["anonymous_accessible"].append(masked)
+            findings.append({
+                "check_id": "AUTHZ-ANON-001",
+                "fingerprint": hashlib.sha256(f"{host}|anon|{masked}".encode()).hexdigest(),
+                "severity": "medium", "confidence": "medium", "category": "Access Control",
+                "title": "Object page reachable without a session",
+                "description": "A page opened while signed in also returned its content to a request without session cookies. If it shows private data, authentication or authorization is missing on the endpoint. Confirm whether the page is meant to be public.",
+                "evidence": {"path": masked, "authenticated_status": baseline["status"],
+                             "anonymous_status": anonymous.get("status"),
+                             "size_ratio": round(len(anon_body) / base_len, 2)},
+                "recommendation": "Require authentication and an ownership check on every object endpoint, and return 401 or 403 for anonymous or foreign requests.",
+            })
+        probe_url, masked_probe = _object_variants(target)
+        if not probe_url:
+            continue
+        try:
+            probe, _, _ = _follow_same_host(host, ip, "GET", probe_url, None, cookies)
+            summary["requests_made"] += 1
+        except (OSError, ssl.SSLError, http.client.HTTPException, TimeoutError, ValueError):
+            continue
+        probe_body = probe.get("body") or ""
+        if (200 <= probe["status"] < 300
+                and not _password_form_visible(probe_body, password_field)
+                and not _NOT_FOUND_RE.search(probe_body[:4000])
+                and len(probe_body) >= max(80, int(base_len * 0.4))):
+            summary["bola_candidates"].append(masked_probe)
+            findings.append({
+                "check_id": "AUTHZ-BOLA-001",
+                "fingerprint": hashlib.sha256(f"{host}|bola|{masked_probe}".encode()).hexdigest(),
+                "severity": "medium", "confidence": "low", "category": "Access Control",
+                "title": "Possible IDOR/BOLA: non-existent identifier returned content",
+                "description": "With your session, a request for an identifier that should match no object returned a normal page instead of 404. This suggests object-level authorization may be missing. No other user's object was requested or stored; verify manually with an account you own.",
+                "evidence": {"path": masked_probe, "probe_status": probe["status"],
+                             "response_length": len(probe_body)},
+                "recommendation": "Enforce per-object ownership checks server-side, not only authentication, and return 404 or 403 for objects the caller does not own.",
+            })
+    return findings, summary
+
+
 def run_authenticated_page_check(host: str, ip: str, login_url: str, username: str, password: str,
                                  protected_path: str = "/", username_field: str = "",
                                  password_field: str = "", success_text: str = "") -> dict:
@@ -224,15 +367,22 @@ def run_authenticated_page_check(host: str, ip: str, login_url: str, username: s
                                  "title": title, "description": f"The selected protected page response did not include {header}.",
                                  "evidence": {"path": urlsplit(protected_final).path, "status_code": protected_result["status"]},
                                  "recommendation": f"Set an appropriate {header} response header on this page."})
+        authz_findings, authz_summary = [], {"candidates_tested": 0, "anonymous_accessible": [], "bola_candidates": [], "requests_made": 0}
+        if status in ("verified_by_success_text", "page_accessible_authentication_unverified"):
+            authz_findings, authz_summary = _authorization_checks(
+                host, ip, protected_final, protected_result, cookies, password_field)
+            findings.extend(authz_findings)
         return {"status": status, "login_status_code": submitted["status"],
                 "protected_status_code": protected_result["status"], "login_path": urlsplit(login_final).path,
                 "protected_path": urlsplit(protected_final).path, "redirects_followed": redirects_before + redirects_after + protected_redirects,
                 "response_truncated": protected_result["truncated"], "success_text_matched": marker_found,
                 "security_headers": {key: key in headers for key in ("content-security-policy", "x-content-type-options", "referrer-policy")},
+                "authorization_checks": authz_summary,
                 "findings": findings,
                 "limitations": ["Credentials and session cookies are used only for this request and are not included in the report or stored by this application.",
                                 "This checks one standard HTML login form and one selected page. JavaScript-only, federated, CAPTCHA, and multi-step sign-in flows are not automated.",
-                                "A successful HTTP response does not prove the account has the intended permissions; provide a success-text marker to confirm sign-in."]}
+                                "A successful HTTP response does not prove the account has the intended permissions; provide a success-text marker to confirm sign-in.",
+                                "Access-control checks touch only object pages you can already open: one signed-out request and one request with a non-existent identifier. No other user's identifier is requested, no state-changing method is used, and no response body is stored."]}
     except (OSError, ssl.SSLError, http.client.HTTPException, TimeoutError):
         return {"status": "connection_failed", "protected_path": urlsplit(protected).path,
                 "findings": [], "limitations": ["The authenticated-page request failed. Credentials and session cookies were discarded and no response content was retained."]}

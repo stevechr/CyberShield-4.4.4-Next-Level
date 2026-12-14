@@ -1,3 +1,10 @@
+## XXE and authenticated IDOR/BOLA checks (2026-12-14)
+
+- The supplemental web engine now probes XML parameters for external entity processing: one control request and one entity pointing at a non-existent local file, judged only by new parser errors. Echoed input and rejected DOCTYPEs are ignored, and no real file is read.
+- The authenticated page scan adds bounded access-control checks on object pages the account can already open: the same page requested without session cookies (missing authentication) and with a non-existent identifier (IDOR/BOLA candidate).
+- No other user's identifier is requested, only GET is used, evidence is masked to `{id}` paths with status codes and lengths, and no response body is stored. Results carry an `authorization_checks` summary.
+- Five new offline tests; full backend suite: 197 passed, 2 skipped.
+
 ## Engine registry, retries and pipeline (2026-12-14)
 
 - New `engine_registry` plugin layer: every engine has one registered spec (name, category, description, retry budget), and new engines can be added without touching the scanner.

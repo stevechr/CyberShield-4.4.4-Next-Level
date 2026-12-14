@@ -42,6 +42,45 @@ def test_login_scan_uses_credentials_only_for_request_and_returns_sanitized_resu
     assert len(calls) == 4  # login page, form POST, same-host redirect, protected page
 
 
+def test_authenticated_checks_report_anonymous_and_bola_without_other_users_data(monkeypatch):
+    long_page = "Order details " + "x" * 200
+    calls = []
+
+    def fake_request(host, ip, method, url, body, cookies):
+        calls.append((method, url, dict(cookies)))
+        if method == "GET" and url.endswith("/login"):
+            return {"status": 200, "headers": [], "truncated": False,
+                    "body": '<form method="post" action="/session"><input type="email" name="email">'
+                            '<input type="password" name="password"></form>'}
+        if method == "POST":
+            return {"status": 302, "headers": [("Location", "/account"), ("Set-Cookie", "session=s1; Path=/")],
+                    "truncated": False, "body": ""}
+        if url.endswith("/account"):
+            return {"status": 200, "headers": [("Content-Security-Policy", "default-src 'self'"),
+                                               ("X-Content-Type-Options", "nosniff"),
+                                               ("Referrer-Policy", "no-referrer")],
+                    "truncated": False, "body": '<a href="/orders/123">Your order</a>'}
+        if url.endswith("/orders/123"):
+            return {"status": 200, "headers": [], "truncated": False, "body": long_page}
+        if url.endswith("/orders/987654321012"):
+            return {"status": 200, "headers": [], "truncated": False, "body": "Order " + "y" * 100}
+        return {"status": 404, "headers": [], "truncated": False, "body": "not found"}
+
+    monkeypatch.setattr(auth, "_request_pinned", fake_request)
+    result = auth.run_authenticated_page_check("example.com", "1.1.1.1", "https://example.com/login",
+        "owner@example.com", "never-return-this-password", "/account")
+    summary = result["authorization_checks"]
+    assert summary["candidates_tested"] == 1
+    assert summary["anonymous_accessible"] == ["https://example.com/orders/{id}"]
+    assert summary["bola_candidates"] == ["https://example.com/orders/{id}"]
+    check_ids = {finding["check_id"] for finding in result["findings"]}
+    assert {"AUTHZ-ANON-001", "AUTHZ-BOLA-001"} <= check_ids
+    serialized = repr(result)
+    assert "Order details" not in serialized and "987654321012" not in serialized
+    assert "never-return-this-password" not in serialized and "s1" not in serialized
+    assert all(method in ("GET", "POST") for method, _, _ in calls)
+
+
 def test_login_scan_rejects_cross_host_and_malformed_urls_before_credentials(monkeypatch):
     def fail_if_requested(*args, **kwargs):
         pytest.fail("No HTTP request should happen for invalid URL")

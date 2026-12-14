@@ -5,6 +5,8 @@ These complement the active engine and never read other users' data:
 * open redirect: a marker URL that never resolves, and redirects are not followed;
 * path traversal: a non-existent marker file, judged only by error signatures;
 * SSRF surface: a ``.invalid`` host, judged only by server-side fetch errors;
+* XXE: an entity pointing at a non-existent local file, judged only by expansion
+  or parser errors, so no real file is read;
 * CSRF: POST forms without an anti-CSRF token field;
 * sensitive data: secrets accidentally rendered in crawled responses, masked;
 * IDOR surface: enumerable identifiers are listed, never requested with other IDs;
@@ -24,10 +26,14 @@ TRAVERSAL_PARAM_RE = re.compile(
     r"include|load|read|src)$", re.I)
 SSRF_PARAM_RE = re.compile(
     r"^(?:url|uri|src|source|dest|destination|host|endpoint|proxy|fetch|image|avatar|webhook)$", re.I)
+XML_PARAM_RE = re.compile(
+    r"^(?:xml|xml_data|data|body|payload|document|doc|soap|saml|feed|import|content|query|input)$", re.I)
 
 OPEN_REDIRECT_MARKER = "https://cybershield-probe.invalid/open-redirect"
 SSRF_MARKER_HOST = "cybershield-ssrf.invalid"
 CONTROL_MARKER = "cybershield-control-7f3a"
+XXE_MARKER = "cybershield-xxe-9c41"
+XXE_TARGET = f"/{XXE_MARKER}-missing.txt"
 
 CSRF_TOKEN_FIELD_RE = re.compile(
     r"csrf|xsrf|token|authenticity|nonce|__requestverificationtoken", re.I)
@@ -43,6 +49,11 @@ _ERROR_SIGNATURES = (
 _FETCH_ERROR_SIGNATURES = (
     re.compile(r"(?:getaddrinfo|name resolution|failed to resolve|nodename nor servname|could not resolve)", re.I),
     re.compile(r"(?:connection refused|urlopen error|failed to connect|connect timeout)", re.I),
+)
+_XXE_ERROR_SIGNATURES = (
+    re.compile(r"failed to load external entity", re.I),
+    re.compile(r"(?:no such file or directory|file not found|FileNotFoundException)", re.I),
+    re.compile(r"(?:systemId|SYSTEM\s+identifier|entity\s+[\"']?xxe)", re.I),
 )
 
 SENSITIVE_PATTERNS = (
@@ -249,16 +260,61 @@ def check_ssrf_surface(fetch, url: str, parameter: str, budget) -> dict | None:
     }
 
 
+def _query_value(url: str, name: str) -> str:
+    for key, value in parse_qsl(urlsplit(url).query, keep_blank_values=True):
+        if key == name:
+            return value
+    return ""
+
+
+def _looks_like_xml(value: str) -> bool:
+    stripped = (value or "").strip()
+    return stripped.startswith("<") and ">" in stripped
+
+
+def check_xxe(fetch, url: str, parameter: str, budget) -> dict | None:
+    """Send an entity pointing at a non-existent file; never reads a real one."""
+    budget.take()
+    control_value = f'<?xml version="1.0"?><cs_probe>{XXE_MARKER}</cs_probe>'
+    control = fetch(set_query_param(url, parameter, control_value), method="GET") or {}
+    budget.take()
+    payload_value = (f'<?xml version="1.0"?><!DOCTYPE cs_probe [<!ENTITY xxe SYSTEM '
+                     f'"file://{XXE_TARGET}">]><cs_probe>&xxe;</cs_probe>')
+    payload = fetch(set_query_param(url, parameter, payload_value), method="GET") or {}
+    control_body = str(control.get("body") or "")
+    payload_body = str(payload.get("body") or "")
+    if "<!ENTITY" in payload_body or "<!DOCTYPE" in payload_body:
+        return None  # the input is echoed back, which proves nothing about parsing
+    error_seen = (any(regex.search(payload_body) for regex in _XXE_ERROR_SIGNATURES)
+                  and not any(regex.search(control_body) for regex in _XXE_ERROR_SIGNATURES))
+    if not error_seen:
+        return None
+    located = XXE_TARGET in payload_body
+    return {
+        "fingerprint": f"xxe:{urlsplit(url).path}:{parameter}",
+        "check_id": "WEB-XXE",
+        "category": "Web Application",
+        "severity": "medium",
+        "confidence": "medium" if located else "low",
+        "title": "XML external entity processing detected",
+        "description": "The XML parser tried to resolve an external entity supplied in the request. The entity pointed at a file that does not exist, so no real file was read.",
+        "evidence": {"path": urlsplit(url).path, "parameter": parameter,
+                     "control_status": control.get("status"), "payload_status": payload.get("status"),
+                     "marker_path_in_error": located, "parser_error": error_seen},
+        "recommendation": "Disable DTD and external entity resolution in the XML parser (for example defusedxml), and never parse untrusted XML with entity expansion enabled.",
+    }
+
+
 def run_supplemental_web_tests(fetch, parameters: list[dict], forms: list[dict],
                                responses: list[dict], budget,
                                discovered_urls: list[str] | None = None,
                                max_redirect_params: int = 3, max_traversal_params: int = 2,
-                               max_ssrf_params: int = 2) -> dict:
+                               max_ssrf_params: int = 2, max_xxe_params: int = 2) -> dict:
     """Run every supplemental check within the shared request budget."""
     findings = scan_sensitive_data(responses) + audit_forms(forms)
-    counters = {"redirect_tested": 0, "traversal_tested": 0, "ssrf_tested": 0}
+    counters = {"redirect_tested": 0, "traversal_tested": 0, "ssrf_tested": 0, "xxe_tested": 0}
     exhausted = False
-    redirects = traversals = ssrf = 0
+    redirects = traversals = ssrf = xxe = 0
     for row in parameters or []:
         if budget.used >= budget.limit:
             exhausted = True
@@ -283,6 +339,12 @@ def run_supplemental_web_tests(fetch, parameters: list[dict], forms: list[dict],
                 ssrf += 1
                 counters["ssrf_tested"] += 1
                 finding = check_ssrf_surface(fetch, url, name, budget)
+                if finding:
+                    findings.append(finding)
+            elif xxe < max_xxe_params and (XML_PARAM_RE.match(name) or _looks_like_xml(_query_value(url, name))):
+                xxe += 1
+                counters["xxe_tested"] += 1
+                finding = check_xxe(fetch, url, name, budget)
                 if finding:
                     findings.append(finding)
         except Exception:

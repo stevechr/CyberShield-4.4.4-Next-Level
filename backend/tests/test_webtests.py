@@ -1,10 +1,13 @@
 """Supplemental web/API check tests, fully offline."""
 from app.active_engine import RequestBudget
 from app.webtests import (
+    XXE_MARKER,
+    XXE_TARGET,
     audit_forms,
     check_open_redirect,
     check_path_traversal,
     check_ssrf_surface,
+    check_xxe,
     inventory_idor_surface,
     mask_secret,
     rate_limit_headers,
@@ -115,6 +118,65 @@ def test_rate_limit_headers_reports_only_observed_values():
     observed = rate_limit_headers([{"headers": {"X-RateLimit-Limit": "100", "server": "nginx"}}])
     assert observed == {"X-RateLimit-Limit": "100"}
     assert rate_limit_headers([]) == {}
+
+
+def test_check_xxe_flags_entity_resolution_with_the_marker_path():
+    def fetch(url, method="GET", headers=None, body=None):
+        if "DOCTYPE" in url:
+            return {"status": 500, "headers": {},
+                    "body": f'failed to load external entity "file://{XXE_TARGET}"'}
+        return {"status": 200, "headers": {}, "body": "parsed: probe"}
+
+    finding = check_xxe(fetch, "https://target.test/api?xml=%3Cx%3E", "xml", RequestBudget(5))
+    assert finding["check_id"] == "WEB-XXE"
+    assert finding["confidence"] == "medium"
+    assert finding["evidence"]["marker_path_in_error"] is True
+
+
+def test_check_xxe_flags_generic_parser_error_with_low_confidence():
+    def fetch(url, method="GET", headers=None, body=None):
+        if "DOCTYPE" in url:
+            return {"status": 500, "headers": {}, "body": "failed to load external entity"}
+        return {"status": 200, "headers": {}, "body": "ok"}
+
+    finding = check_xxe(fetch, "https://target.test/api?xml=%3Cx%3E", "xml", RequestBudget(5))
+    assert finding["check_id"] == "WEB-XXE"
+    assert finding["confidence"] == "low"
+    assert finding["evidence"]["marker_path_in_error"] is False
+
+
+def test_check_xxe_ignores_echo_and_rejection():
+    from urllib.parse import parse_qs, urlsplit
+
+    def echo(url, method="GET", headers=None, body=None):
+        value = parse_qs(urlsplit(url).query).get("xml", [""])[0]
+        return {"status": 200, "headers": {}, "body": f"you sent: {value}"}
+
+    assert check_xxe(echo, "https://target.test/api?xml=%3Cx%3E", "xml", RequestBudget(5)) is None
+
+    def reject(url, method="GET", headers=None, body=None):
+        return {"status": 400, "headers": {}, "body": "DOCTYPE is disallowed"}
+
+    assert check_xxe(reject, "https://target.test/api?xml=%3Cx%3E", "xml", RequestBudget(5)) is None
+
+    def plain(url, method="GET", headers=None, body=None):
+        return {"status": 200, "headers": {}, "body": "ok"}
+
+    assert check_xxe(plain, "https://target.test/api?xml=%3Cx%3E", "xml", RequestBudget(5)) is None
+
+
+def test_run_supplemental_tests_xml_parameters():
+    seen = []
+
+    def fetch(url, method="GET", headers=None, body=None):
+        seen.append(url)
+        return {"status": 200, "headers": {}, "body": "ok"}
+
+    result = run_supplemental_web_tests(fetch, [{"url": "https://target.test/api?xml=%3Cx%3E", "parameter": "xml"}],
+                                        [], [], RequestBudget(10))
+    assert result["xxe_tested"] == 1
+    assert any("DOCTYPE" in url for url in seen)
+    assert XXE_MARKER in XXE_TARGET
 
 
 def test_run_supplemental_respects_the_budget():
