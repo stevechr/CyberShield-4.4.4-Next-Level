@@ -281,12 +281,14 @@ def download_all_desktop_apps():
             DESKTOP_DIR.parent / "backend" / "app" / "source_audit.py": "backend/app/source_audit.py",
             DESKTOP_DIR.parent / "backend" / "app" / "resource_budget.py": "backend/app/resource_budget.py",
             DESKTOP_DIR.parent / "backend" / "app" / "active_engine.py": "backend/app/active_engine.py",
+            DESKTOP_DIR.parent / "backend" / "app" / "coverage.py": "backend/app/coverage.py",
+            DESKTOP_DIR.parent / "backend" / "app" / "retest.py": "backend/app/retest.py",
         }
         for source, dest in files.items():
             if source.is_file():
                 zf.write(source, dest)
         project_root = DESKTOP_DIR.parent
-        for rel in ("docs/RELEASE-NOTES-4.8.0.md",):
+        for rel in ("docs/RELEASE-NOTES-4.9.0.md",):
             source = project_root / rel
             if source.is_file():
                 zf.write(source, rel)

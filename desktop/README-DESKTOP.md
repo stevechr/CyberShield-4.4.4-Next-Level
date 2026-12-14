@@ -1,4 +1,4 @@
-# CyberSoft Shield Desktop Applications - 4.8.0
+# CyberSoft Shield Desktop Applications - 4.9.0
 
 This release contains two desktop security tools with improved policy checks, more precise exposure validation, higher-confidence local secret detection, and memory-aware scan concurrency.
 

@@ -1,3 +1,8 @@
+## Release 4.9.0: coverage ledger, report bundles and retest screen (2026-12-14)
+
+- Desktop 4.9.0 ships the coverage ledger, the ZIP report bundle with a hashed manifest, the Retest & Verify Fixes screen and optional device-bound licensing. Release notes: `docs/RELEASE-NOTES-4.9.0.md`.
+- The desktop source download now includes the `coverage` and `retest` modules it imports.
+
 ## Coverage ledger, report bundles and retest screen (2026-12-14)
 
 - Coverage ledger (`backend/app/coverage.py`): groups the counters a scan already records into tested/untested asset rows (parameters, discovery paths, forms, subdomains, ports, source files, archive entries, nested archives) with a reason for every untested count, plus a headline "X of Y assets tested, Z not tested". Available as `POST /api/tools/coverage-ledger` with a Markdown render.
