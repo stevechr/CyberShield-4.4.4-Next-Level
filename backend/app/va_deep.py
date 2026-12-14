@@ -9,11 +9,13 @@ import ipaddress
 import re
 import socket
 import ssl
+import urllib.request
 from urllib.parse import urlsplit
 import dns.resolver
 from app.config import settings
 from app.active_engine import run_active_assessment
 from app.surface import discover_surface
+from app.vulnintel import assess_products, extract_products
 
 
 def _make_finding(host: str, title: str, severity: str, description: str, evidence: dict, recommendation: str) -> dict:
@@ -27,6 +29,14 @@ def _make_finding(host: str, title: str, severity: str, description: str, eviden
         "evidence": evidence,
         "recommendation": recommendation,
     }
+
+
+def _intel_http_get(url: str, headers: dict | None = None) -> str:
+    """Short-timeout fetch used by the vulnerability-intelligence lookups."""
+    request = urllib.request.Request(
+        url, headers={"User-Agent": "CybersoftShield-VA/3.0", **(headers or {})})
+    with urllib.request.urlopen(request, timeout=3) as response:
+        return response.read(2_000_000).decode("utf-8", "replace")
 
 
 def _http_probe_path(host: str, ip: str, port: int, method: str, path: str,
@@ -548,6 +558,25 @@ def run_deep_va(host: str, tier: str, base_result: dict) -> dict:
         base_result["tls_cipher"] = infra["tls_cipher"]
         base_result["open_ports"] = infra["open_ports"]
         checks.append({"type": "tls_cipher_and_ports", "status": "passed", "evidence": {"open_ports": len(infra["open_ports"]), "tls": infra["tls_cipher"].get("protocol")}})
+
+    # Advanced: vulnerability intelligence from banner versions (NVD + EPSS + KEV).
+    # One product and short timeouts keep the serverless scan bounded.
+    if tier == "advanced-scan" and headers:
+        try:
+            products = extract_products(headers)
+            if products:
+                intel = assess_products(products, http_get=_intel_http_get,
+                                        max_products=1, min_cvss=7.0)
+                base_result["vuln_intel"] = {"products": intel["products"], "cves": intel["cves"],
+                                             "kev_checked": intel["kev_checked"],
+                                             "epss_checked": intel["epss_checked"]}
+                findings.extend(intel["findings"])
+                checks.append({"type": "vulnerability_intelligence", "status": "passed",
+                               "evidence": {"products": len(products), "cves": len(intel["cves"]),
+                                            "reported": len(intel["findings"])}})
+        except Exception as exc:
+            checks.append({"type": "vulnerability_intelligence", "status": "failed",
+                           "evidence": {"reason": type(exc).__name__}})
 
     # Advanced: bounded active engine (crawl, templates, API import, GET parameter diffs).
     # The request budget keeps this within a serverless time limit; the desktop app

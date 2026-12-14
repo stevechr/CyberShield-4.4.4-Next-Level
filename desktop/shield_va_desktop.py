@@ -41,6 +41,7 @@ from app.source_audit import scan_source_folder, scan_source_zip
 from app.resource_budget import scan_workers
 from app.active_engine import run_active_assessment
 from app.surface import discover_surface
+from app.vulnintel import assess_products, extract_products
 
 
 def resource_path(relative: str) -> pathlib.Path:
@@ -506,6 +507,7 @@ def scan_host(target: str, advanced: bool = False, profile: str | None = None, p
     checks: list[dict] = []
     https_res = http_res = None
     surface = None
+    vuln_intel = None
 
     # External attack surface: DNS inventory, resolving subdomains and ASN.
     # Passive DNS only; discovered hosts are never connected to.
@@ -765,6 +767,19 @@ def scan_host(target: str, advanced: bool = False, profile: str | None = None, p
                 except Exception:
                     pass
 
+            # Vulnerability intelligence: banner products -> CPE -> NVD, EPSS, KEV.
+            try:
+                products = extract_products(web_res.get("headers", {}), web_res.get("body", ""))
+                if products:
+                    intel = assess_products(products, max_products=3, min_cvss=4.0)
+                    findings.extend(intel["findings"])
+                    vuln_intel = {"products": intel["products"], "cves": intel["cves"],
+                                  "kev_checked": intel["kev_checked"], "epss_checked": intel["epss_checked"]}
+                    checks.append({"check": "vulnerability_intelligence", "status": "passed",
+                                   "detail": f"{len(intel['cves'])} CVEs matched, {len(intel['findings'])} reported"})
+            except Exception as exc:
+                checks.append({"check": "vulnerability_intelligence", "status": "failed", "detail": type(exc).__name__})
+
             # Bounded active engine: crawl the scanned origin, match evidence templates,
             # import API documents, and diff GET parameters with benign markers.
             try:
@@ -813,6 +828,7 @@ def scan_host(target: str, advanced: bool = False, profile: str | None = None, p
         "open_ports": open_ports,
         "active_scan": active_scan,
         "surface": surface,
+        "vuln_intel": vuln_intel,
         "checks": checks,
         "risk_score": compute_risk_score(sorted_f),
         "findings": sorted_f,
@@ -826,6 +842,7 @@ def scan_host(target: str, advanced: bool = False, profile: str | None = None, p
             "parameters_tested": (active_scan or {}).get("parameters_tested", 0),
             "paths_discovered": ((active_scan or {}).get("discovery") or {}).get("paths_found", 0),
             "subdomains_discovered": len((surface or {}).get("subdomains") or []),
+            "cves_matched": len((vuln_intel or {}).get("cves") or []),
             "active_requests": (active_scan or {}).get("requests_made", 0),
             "elapsed_seconds": round(time.monotonic() - started_at, 1),
         },
@@ -1099,6 +1116,8 @@ def render_html_report(report: dict, variant: str = "with_recommendations") -> s
         cov_bits.append(f"<span><b>Hidden paths:</b> {int(cov['paths_discovered'])}</span>")
     if cov.get("subdomains_discovered"):
         cov_bits.append(f"<span><b>Subdomains:</b> {int(cov['subdomains_discovered'])}</span>")
+    if cov.get("cves_matched"):
+        cov_bits.append(f"<span><b>CVEs matched:</b> {int(cov['cves_matched'])}</span>")
     if cov.get("elapsed_seconds"):
         cov_bits.append(f"<span><b>Duration:</b> {cov['elapsed_seconds']}s</span>")
     coverage_meta = "".join(cov_bits)
