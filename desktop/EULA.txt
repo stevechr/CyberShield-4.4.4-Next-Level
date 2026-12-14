@@ -1,23 +1,203 @@
-CYBERSOFT SHIELD DESKTOP SOFTWARE TERMS
+CYBERSOFT SHIELD DESKTOP SOFTWARE LICENSE AGREEMENT
 
-Please read these terms before installing. The installer requires you to accept them.
+Version 2.0 - December 2026
 
-1. Permission to use
-You may install and use these desktop applications for lawful security testing, including on systems you own or are explicitly authorised to assess. You are responsible for obtaining permission and complying with applicable law and third-party terms.
+IMPORTANT: READ THIS AGREEMENT CAREFULLY BEFORE INSTALLING OR USING THE
+SOFTWARE. This is a legal agreement between you, as an individual or on
+behalf of the organization you represent ("you"), and Cybersoft Shield
+Solutions ("Cybersoft Shield", "we", "us", "our") for the Cybersoft Shield
+desktop applications, including all updates, upgrades, documentation and
+related components (together, the "Software").
 
-2. Safe operation
-The applications perform security checks that may contact the targets you specify. Use conservative settings and test only within your authorised scope. Do not use the applications to disrupt services, bypass access controls, or access information without permission.
+By selecting "I accept the agreement", installing, copying or using the
+Software, you confirm that you have read, understood and agree to be bound
+by this Agreement. If you do not agree, do not install or use the Software.
 
-3. Data and reports
-Scan results and reports are saved on your device unless you choose to share them. Review reports before sharing because they may contain hostnames, addresses, configuration details, or other sensitive evidence.
+1. OUR COMMITMENT TO YOU
 
-4. No warranty
-The software is provided "as is", without warranties to the extent permitted by law. Automated checks can miss issues or report false positives. Results are not a guarantee that a system is secure.
+We build security software that we expect to be trusted, and we hold it to
+that standard:
 
-5. Liability
-To the extent permitted by law, the authors and contributors are not liable for indirect or consequential loss arising from use of the software. Nothing in these terms limits liability where the law does not allow it.
+  - Security by design. The Software runs on your workstation. It does not
+    execute the code it inspects, and credentials you enter for a scan are
+    kept in memory only - never written to reports, history or disk.
+  - Evidence over assumptions. Findings are tied to the evidence actually
+    collected. We do not fabricate results, and we mark what is uncertain
+    for review rather than presenting it as confirmed.
+  - Your data stays yours. Scan results and reports are stored locally on
+    your device unless you choose to share them.
+  - Honest limits. Automated assessment reduces risk; it cannot prove that a
+    system is secure, and it can miss issues or report false positives.
+  - Verifiable releases. Published downloads are accompanied by SHA-256
+    checksums, and the Software verifies updates before installing them.
+  - Responsible handling. We welcome security reports through our
+    responsible disclosure page, and we will respond in good faith.
 
-6. Other notices
-This software may include third-party components under their own licenses. Their notices and license terms continue to apply.
+2. LICENSE GRANT
 
-By selecting “I accept the agreement” in the installer, you confirm that you have read and agree to these terms.
+Subject to this Agreement, we grant you a worldwide, royalty-free,
+non-exclusive, non-transferable and revocable licence to install and use the
+Software on devices that you own or control, for lawful security assessment
+of systems you are authorized to test.
+
+This is a licence, not a sale. No ownership of the Software is transferred
+to you. You may make a reasonable number of copies for backup and archival
+purposes, provided that every copy contains this Agreement and all
+proprietary notices.
+
+3. YOUR RESPONSIBILITY FOR AUTHORIZED USE
+
+You are responsible for where, when and how you run the Software. Before
+using it, you must:
+
+  - hold the ownership of, or prior written permission to test, every system,
+    network and application you target;
+  - define and respect the agreed scope, test windows, rate limits and any
+    other rules of engagement;
+  - comply with all applicable laws, contracts and third-party terms.
+
+You must not use the Software to:
+
+  - access, alter or disrupt systems without authorization;
+  - establish persistence, conceal activity, or evade detection;
+  - exfiltrate data, deploy malware, or cause service disruption;
+  - scan, probe or attack any target in violation of law or of another
+    party's rights.
+
+We are responsible for the Software we build. You are responsible for the
+targets you choose and for the authority under which you test them.
+
+4. RESTRICTIONS
+
+Except where applicable law expressly permits it, you must not:
+
+  - sell, rent, lease, sublicense, distribute or otherwise make the Software
+    available to third parties;
+  - reverse engineer, decompile or disassemble the Software;
+  - remove, alter or obscure any copyright, trademark or other proprietary
+    notice;
+  - use the Software to build a competing product from its code or output.
+
+5. YOUR DATA, REPORTS AND PRIVACY
+
+  - Scan results, profiles, projects and reports are stored on your device.
+  - Credentials provided for a scan are held in memory for that scan only and
+    are not saved to reports, history or project files.
+  - Reports and project files may contain sensitive evidence such as
+    hostnames, addresses, configuration details and configuration weaknesses.
+    You are responsible for storing, sharing and retaining them securely, and
+    for any data-protection obligations that apply to them.
+  - The Software may contact our update service to check for new versions and
+    may send limited technical information as described in our Privacy Policy
+    at https://cybersoftshield.com/privacy-policy.html. By using the Software
+    you accept that processing.
+
+6. INTELLECTUAL PROPERTY
+
+The Software, including its code, design, trademarks, documentation and all
+related intellectual property, is owned by Cybersoft Shield or its
+licensors. All rights not expressly granted are reserved. If you provide
+feedback or suggestions, you grant us a perpetual, worldwide, royalty-free
+licence to use them without obligation to you.
+
+7. THIRD-PARTY COMPONENTS
+
+The Software may include third-party or open-source components, each
+governed by its own licence. Those licences continue to apply and prevail
+over this Agreement where they conflict.
+
+8. UPDATES AND SUPPORT
+
+We may provide updates, which may be installed automatically or on request.
+Updates are governed by this Agreement unless accompanied by new terms.
+Older versions may stop working or stop receiving security fixes. Support,
+if any, is provided on a reasonable-efforts basis through the channels
+published at https://cybersoftshield.com, without any guarantee of response
+time.
+
+9. TERM AND TERMINATION
+
+This Agreement is effective until terminated. It ends automatically if you
+materially breach it, and we may terminate the licence if you use the
+Software unlawfully. On termination you must stop using the Software and
+delete all copies. Sections 3 to 6 and 10 to 15 survive termination. You may
+keep your own scan results and reports, subject to your legal obligations.
+
+10. NO WARRANTY
+
+To the maximum extent permitted by law, the Software is provided "as is"
+and "as available", without warranties of any kind, express or implied,
+including merchantability, fitness for a particular purpose, title,
+non-infringement, accuracy, completeness, or uninterrupted and error-free
+operation.
+
+We do not warrant that the Software will detect every vulnerability or
+compromise, that its findings are complete or free of false positives, or
+that any system you scan will be secure. Its output is technical information,
+not a certification, audit opinion, or legal or compliance advice.
+
+Nothing in this Agreement excludes or limits any warranty or consumer right
+that cannot be excluded or limited by law.
+
+11. LIMITATION OF LIABILITY
+
+To the maximum extent permitted by law, we are not liable for any indirect,
+incidental, special, consequential, exemplary or punitive damages, or for
+loss of profits, revenue, business, goodwill, data, or interruption of
+operations, however caused and under any theory of liability, even if we
+have been advised of the possibility of such damages.
+
+Our total aggregate liability arising out of or relating to the Software or
+this Agreement is limited to the greater of (a) the amount you paid to us
+for the Software in the twelve months before the event giving rise to the
+claim, and (b) EUR 100.
+
+Nothing in this Agreement limits liability for death or personal injury
+caused by negligence, for fraud or willful misconduct, or for any liability
+that cannot be limited by law. Mandatory consumer protections of your country
+of residence remain unaffected.
+
+12. INDEMNIFICATION
+
+To the extent permitted by law, you agree to indemnify and hold harmless
+Cybersoft Shield from claims, damages, losses and reasonable legal costs
+arising from your unlawful or unauthorized use of the Software, or from your
+material breach of this Agreement or of another party's rights. We will
+notify you of any such claim and reasonably cooperate in its defense.
+
+13. EXPORT AND SANCTIONS
+
+You must comply with applicable export-control and sanctions laws. You
+represent that you are not located in, or acting on behalf of, a person
+subject to comprehensive sanctions or an embargo where use of the Software
+would be prohibited.
+
+14. CHANGES TO THIS AGREEMENT
+
+We may revise this Agreement for future releases. The version presented at
+installation is the one that applies to that release. Material changes will
+be published at https://cybersoftshield.com. Continued use after an update
+means you accept the revised terms; if you do not, stop using the Software.
+
+15. GOVERNING LAW, DISPUTES AND GENERAL
+
+This Agreement is governed by the laws applicable at Cybersoft Shield's place
+of establishment, excluding conflict-of-law rules and the United Nations
+Convention on Contracts for the International Sale of Goods. Courts at that
+seat have non-exclusive jurisdiction, without prejudice to mandatory
+protections available to consumers in their country of residence.
+
+This Agreement is the entire agreement between us regarding the Software
+and replaces any prior statement on the subject. If any provision is held
+invalid or unenforceable by a court, it will be enforced to the maximum
+extent permitted and the remainder stays in force. Our failure to enforce a
+provision is not a waiver. You may not assign this Agreement without our
+written consent; we may assign it in connection with a merger or sale of
+assets. Notices to you may be given through the installer, the Software or
+https://cybersoftshield.com.
+
+Questions about this Agreement: https://cybersoftshield.com
+
+By selecting "I accept the agreement" you confirm that you are at least 18
+years old, that you have authority to bind yourself or your organization,
+and that you accept these terms.
