@@ -1,3 +1,12 @@
+## Monitoring ownership verification and paid plans (2026-12-14)
+
+- Domain ownership verification before any monitoring check runs: a DNS TXT record (`_cybershield-challenge.<host>` = `cybershield-verify=<token>`) or a six-digit code sent to an email address at the website's own domain. Existing monitors are grandfathered; unverified monitors are deferred, not probed.
+- Incident-only notifications are now explicit and tested: checks run every 40 minutes by default, but email/Telegram is sent only when an incident opens (down, slowed, SSL expiry, content/DNS change, new scan findings, recovery). A repeated condition is not re-sent.
+- Plan layer (`billing.py`, no SDK): Stripe Checkout session creation and a signed webhook (`t=<timestamp>,v1=<hmac>`, 5-minute tolerance) that stores plan state per user. Checks pause while a required plan is inactive and resume when the subscription is active.
+- New API: `GET /billing`, `POST /billing/checkout`, `POST /billing/webhook`, and monitor verification endpoints (`/monitors/{id}/verify/dns`, `/verify/email`, `/verify/email/confirm`).
+- Monitoring page: verification instructions and buttons per website, 40-minute default interval, plan pill and upgrade button.
+- Six new tests (verification, incident-only email, webhook signature, plan gating); full backend suite: 233 passed, 2 skipped.
+
 ## Correlation, server hardening and report comparison (2026-12-14)
 
 - Cross-engine finding correlation (`finding_correlation`): findings from different engines that describe the same issue at the same location are merged into one row with every source check id, the highest severity and the best confidence. Template and wordlist exposure matches share a family, and CVE findings merge by CVE id. The free-scan result now carries `finding_correlation` stats, and the benchmark reports how many duplicates were merged.

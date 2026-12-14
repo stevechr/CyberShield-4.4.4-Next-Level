@@ -2,12 +2,14 @@
 from __future__ import annotations
 
 import hmac
+import json
 import os
 from typing import Any
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
+from app import billing
 from app import user_monitoring as service
 from app.config import settings
 
@@ -40,6 +42,14 @@ class TelegramWebhookIn(BaseModel):
     update_id: int | None = None
     message: dict[str, Any] | None = None
     edited_message: dict[str, Any] | None = None
+
+
+class DomainEmailIn(BaseModel):
+    email: str = Field(min_length=3, max_length=320)
+
+
+class DomainCodeIn(BaseModel):
+    code: str = Field(min_length=4, max_length=10)
 
 
 def current_user(request: Request) -> dict:
@@ -150,9 +160,75 @@ def add_monitor(payload: MonitorIn, user: dict = Depends(current_user)):
 
 @router.post("/monitors/{monitor_id}/run")
 def run_monitor(monitor_id: str, user: dict = Depends(current_user)):
-    if not service.run_monitor_now(monitor_id, user["id"]):
-        raise HTTPException(404, "Monitor not found.")
+    try:
+        if not service.run_monitor_now(monitor_id, user["id"]):
+            raise HTTPException(404, "Monitor not found.")
+    except ValueError as exc:
+        raise _bad_value(exc) from exc
     return {"ok": True, "status": "check finished"}
+
+
+@router.get("/monitors/{monitor_id}/verification")
+def verification(monitor_id: str, user: dict = Depends(current_user)):
+    monitor = service.get_monitor(monitor_id, user["id"])
+    if not monitor:
+        raise HTTPException(404, "Monitor not found.")
+    return {"monitor": service._monitor_out(monitor)}
+
+
+@router.post("/monitors/{monitor_id}/verify/dns")
+def verify_dns(monitor_id: str, user: dict = Depends(current_user)):
+    try:
+        return {"monitor": service.verify_monitor_dns(monitor_id, user["id"])}
+    except ValueError as exc:
+        raise _bad_value(exc) from exc
+
+
+@router.post("/monitors/{monitor_id}/verify/email")
+def verify_email(payload: DomainEmailIn, monitor_id: str, user: dict = Depends(current_user)):
+    try:
+        return service.send_domain_verification_email(monitor_id, user["id"], payload.email)
+    except ValueError as exc:
+        raise _bad_value(exc) from exc
+
+
+@router.post("/monitors/{monitor_id}/verify/email/confirm")
+def verify_email_confirm(payload: DomainCodeIn, monitor_id: str, user: dict = Depends(current_user)):
+    try:
+        return {"monitor": service.confirm_domain_verification_email(monitor_id, user["id"], payload.code)}
+    except ValueError as exc:
+        raise _bad_value(exc) from exc
+
+
+@router.get("/billing")
+def billing_status(user: dict = Depends(current_user)):
+    return {"plan": service.user_plan(user["id"]), "configured": billing.stripe_configured()}
+
+
+@router.post("/billing/checkout")
+def billing_checkout(user: dict = Depends(current_user)):
+    try:
+        return billing.create_checkout_session(user)
+    except ValueError as exc:
+        raise _bad_value(exc) from exc
+    except RuntimeError as exc:
+        raise HTTPException(502, str(exc)) from exc
+
+
+@router.post("/billing/webhook")
+async def billing_webhook(
+    request: Request,
+    stripe_signature: str = Header(default="", alias="Stripe-Signature"),
+):
+    payload = await request.body()
+    secret = settings.stripe_webhook_secret.strip()
+    if not billing.verify_webhook_signature(payload, stripe_signature, secret):
+        raise HTTPException(400, "Invalid webhook signature.")
+    try:
+        event = json.loads(payload)
+    except (TypeError, ValueError):
+        raise HTTPException(400, "Invalid webhook payload.")
+    return billing.apply_event(event)
 
 
 @router.post("/monitors/{monitor_id}/pause")

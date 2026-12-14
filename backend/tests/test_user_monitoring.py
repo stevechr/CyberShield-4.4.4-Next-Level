@@ -7,6 +7,8 @@ import app.user_monitoring as service
 def setup_db(tmp_path, monkeypatch):
     monkeypatch.setattr(service, "_DB", str(tmp_path / "user-monitoring.sqlite3"))
     monkeypatch.setattr(service, "_LOGIN_RATE", {})
+    # Older tests exercise checks directly; ownership verification has its own tests.
+    monkeypatch.setattr(service.settings, "monitoring_require_domain_verification", False)
     service.init_db()
 
 

@@ -33,6 +33,13 @@ class Settings(BaseSettings):
     telegram_bot_token: str = Field(default="", validation_alias="TELEGRAM_BOT_TOKEN")
     telegram_webhook_secret: str = Field(default="", validation_alias="TELEGRAM_WEBHOOK_SECRET")
     monitoring_scheduler_token: str = Field(default="", validation_alias="MONITORING_SCHEDULER_TOKEN")
+    # Users must prove they own a website (DNS TXT record or email at its domain) before checks run.
+    monitoring_require_domain_verification: bool = True
+    # Force a paid monitoring plan even when Stripe settings are absent.
+    monitoring_require_plan: bool = False
+    stripe_secret_key: str = ""
+    stripe_webhook_secret: str = ""
+    stripe_price_id_monitoring: str = ""
 
     model_config = SettingsConfigDict(env_file="../.env", extra="ignore", populate_by_name=True)
 

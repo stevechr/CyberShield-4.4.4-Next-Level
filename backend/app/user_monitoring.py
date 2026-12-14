@@ -35,6 +35,10 @@ CHECKS = {"up_down", "ssl_expiry", "content_changed", "dns_change", "scheduled_s
 NOTIFICATION_CHANNELS = {"telegram", "email", "both", "off"}
 SSL_REMINDER_DAYS = (90, 30, 14, 7, 1)
 SLOW_RESPONSE_MS_DEFAULT = 3000
+VERIFY_TXT_PREFIX = "_cybershield-challenge"
+VERIFY_VALUE_PREFIX = "cybershield-verify="
+DOMAIN_CODE_MINUTES = 15
+DOMAIN_CODE_MAX_ATTEMPTS = 5
 EMAIL_RE = re.compile(r"^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$")
 
 _DB = settings.automation_db
@@ -152,7 +156,51 @@ def init_db():
           updated_at TEXT NOT NULL,
           FOREIGN KEY(monitor_id) REFERENCES user_monitoring_monitors(id)
         );
+        CREATE TABLE IF NOT EXISTS user_monitoring_domain_codes (
+          monitor_id TEXT PRIMARY KEY,
+          email TEXT NOT NULL,
+          code_hash TEXT NOT NULL,
+          created_at TEXT NOT NULL,
+          expires_at REAL NOT NULL,
+          attempts INTEGER NOT NULL DEFAULT 0,
+          FOREIGN KEY(monitor_id) REFERENCES user_monitoring_monitors(id)
+        );
         """)
+        _migrate_columns(con)
+
+
+def _table_columns(con, table: str) -> set[str]:
+    return {row[1] for row in con.execute(f"PRAGMA table_info({table})")}
+
+
+def _add_columns(con, table: str, columns: dict[str, str]) -> list[str]:
+    existing = _table_columns(con, table)
+    added = []
+    for name, ddl in columns.items():
+        if name not in existing:
+            con.execute(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}")
+            added.append(name)
+    return added
+
+
+def _migrate_columns(con):
+    added = _add_columns(con, "user_monitoring_monitors", {
+        "verification_token": "TEXT",
+        "verified_at": "TEXT",
+        "verification_method": "TEXT",
+    })
+    if "verified_at" in added:
+        # Monitors created before verification existed were already explicitly authorised.
+        con.execute(
+            "UPDATE user_monitoring_monitors SET verified_at=created_at, verification_method='legacy' WHERE verified_at IS NULL"
+        )
+    _add_columns(con, "user_monitoring_users", {
+        "plan": "TEXT NOT NULL DEFAULT 'free'",
+        "plan_status": "TEXT NOT NULL DEFAULT 'inactive'",
+        "plan_period_end": "REAL",
+        "stripe_customer_id": "TEXT",
+        "stripe_subscription_id": "TEXT",
+    })
 
 
 def _public_user(row: sqlite3.Row | dict) -> dict:
@@ -187,6 +235,14 @@ def _monitor_out(row: sqlite3.Row | dict) -> dict:
         "ssl_days_left": row["ssl_days_left"],
         "ssl_expires_at": row["ssl_expires_at"],
         "last_latency_ms": row["last_latency_ms"],
+        "verified": bool(row["verified_at"]),
+        "verified_at": row["verified_at"],
+        "verification_method": row["verification_method"],
+        "verification": {
+            "dns_name": f"{VERIFY_TXT_PREFIX}.{row['hostname']}",
+            "dns_value": f"{VERIFY_VALUE_PREFIX}{row['verification_token']}" if row["verification_token"] else None,
+            "email_domain": row["hostname"],
+        },
     }
 
 
@@ -376,6 +432,11 @@ def destroy_session(session_token: str):
 
 def delete_account(user_id: str):
     with _connect() as con:
+        con.execute(
+            "DELETE FROM user_monitoring_domain_codes WHERE monitor_id IN "
+            "(SELECT id FROM user_monitoring_monitors WHERE user_id=?)",
+            (user_id,),
+        )
         con.execute("DELETE FROM user_monitoring_incidents WHERE user_id=?", (user_id,))
         con.execute("DELETE FROM user_monitoring_monitors WHERE user_id=?", (user_id,))
         con.execute("DELETE FROM user_monitoring_magic_links WHERE user_id=?", (user_id,))
@@ -390,6 +451,192 @@ def set_notification_channel(user_id: str, channel: str) -> dict:
         con.execute("UPDATE user_monitoring_users SET notification_channel=? WHERE id=?", (channel, user_id))
         row = con.execute("SELECT * FROM user_monitoring_users WHERE id=?", (user_id,)).fetchone()
     return _public_user(row)
+
+
+def _verification_required() -> bool:
+    return bool(settings.monitoring_require_domain_verification)
+
+
+def _plan_required() -> bool:
+    return bool(
+        settings.monitoring_require_plan
+        or (settings.stripe_secret_key.strip() and settings.stripe_price_id_monitoring.strip())
+    )
+
+
+def user_plan(user_id: str) -> dict:
+    init_db()
+    with _connect() as con:
+        row = con.execute(
+            "SELECT plan,plan_status,plan_period_end FROM user_monitoring_users WHERE id=?", (user_id,)
+        ).fetchone()
+    plan = (row["plan"] if row else "free") or "free"
+    status = (row["plan_status"] if row else "inactive") or "inactive"
+    period_end = row["plan_period_end"] if row else None
+    active = (
+        plan != "free"
+        and status in ("active", "trialing")
+        and (period_end is None or float(period_end) > time.time())
+    )
+    return {
+        "plan": plan,
+        "status": status,
+        "active": active,
+        "access": active or not _plan_required(),
+        "billing_required": _plan_required(),
+        "period_end": period_end,
+    }
+
+
+def _plan_allows(user_id: str) -> bool:
+    return bool(user_plan(user_id)["access"])
+
+
+def set_user_plan(user_id: str, plan: str, status: str, period_end: float | None = None,
+                  customer_id: str | None = None, subscription_id: str | None = None) -> dict:
+    init_db()
+    with _connect() as con:
+        con.execute(
+            """UPDATE user_monitoring_users
+               SET plan=?,plan_status=?,plan_period_end=?,
+                   stripe_customer_id=COALESCE(?,stripe_customer_id),
+                   stripe_subscription_id=COALESCE(?,stripe_subscription_id)
+               WHERE id=?""",
+            (plan, status, period_end, customer_id, subscription_id, user_id),
+        )
+    return user_plan(user_id)
+
+
+def find_user_by_stripe_customer(customer_id: str) -> str | None:
+    if not customer_id:
+        return None
+    with _connect() as con:
+        row = con.execute(
+            "SELECT id FROM user_monitoring_users WHERE stripe_customer_id=?", (customer_id,)
+        ).fetchone()
+    return row["id"] if row else None
+
+
+def _domain_matches(hostname: str, email_domain: str) -> bool:
+    host = hostname.strip().lower().removeprefix("www.")
+    domain = email_domain.strip().lower().removeprefix("www.")
+    return bool(host and domain) and (host == domain or host.endswith("." + domain) or domain.endswith("." + host))
+
+
+def _dns_txt_values(name: str) -> list[str]:
+    try:
+        import dns.resolver
+    except Exception:
+        return []
+    resolver = dns.resolver.Resolver()
+    resolver.lifetime = resolver.timeout = 5
+    values = []
+    try:
+        answers = resolver.resolve(name, "TXT", lifetime=5)
+    except Exception:
+        return []
+    for answer in answers:
+        strings = getattr(answer, "strings", None)
+        if strings is not None:
+            values.append(b"".join(strings).decode("utf-8", "replace"))
+        else:
+            values.append(str(answer).strip('"'))
+    return values
+
+
+def _mark_monitor_verified(monitor_id: str, user_id: str, method: str) -> dict:
+    with _connect() as con:
+        cur = con.execute(
+            """UPDATE user_monitoring_monitors
+               SET verified_at=?,verification_method=?,verification_token=NULL,next_check_at=?
+               WHERE id=? AND user_id=?""",
+            (_now_iso(), method, time.time(), monitor_id, user_id),
+        )
+        if cur.rowcount == 0:
+            raise ValueError("Website not found.")
+        con.execute("DELETE FROM user_monitoring_domain_codes WHERE monitor_id=?", (monitor_id,))
+        row = con.execute("SELECT * FROM user_monitoring_monitors WHERE id=?", (monitor_id,)).fetchone()
+    return _monitor_out(row)
+
+
+def verify_monitor_dns(monitor_id: str, user_id: str) -> dict:
+    monitor = get_monitor(monitor_id, user_id)
+    if not monitor:
+        raise ValueError("Website not found.")
+    if monitor["verified_at"]:
+        return _monitor_out(monitor)
+    token = monitor["verification_token"]
+    if not token:
+        raise ValueError("This website has no pending verification. Add it again.")
+    expected = f"{VERIFY_VALUE_PREFIX}{token}"
+    values = _dns_txt_values(f"{VERIFY_TXT_PREFIX}.{monitor['hostname']}")
+    if not any(value.strip() == expected for value in values):
+        raise ValueError(
+            f"TXT record not found yet. Add {VERIFY_TXT_PREFIX}.{monitor['hostname']} = {expected}, "
+            "wait for DNS propagation, then try again."
+        )
+    return _mark_monitor_verified(monitor_id, user_id, "dns")
+
+
+def send_domain_verification_email(monitor_id: str, user_id: str, email: str) -> dict:
+    monitor = get_monitor(monitor_id, user_id)
+    if not monitor:
+        raise ValueError("Website not found.")
+    if monitor["verified_at"]:
+        raise ValueError("This website is already verified.")
+    email = (email or "").strip().lower()
+    if not _valid_email(email):
+        raise ValueError("Enter a valid email address.")
+    if not _domain_matches(monitor["hostname"], email.rsplit("@", 1)[1]):
+        raise ValueError("Use an email address at the website's own domain, or verify with a DNS record.")
+    code = f"{secrets.randbelow(1_000_000):06d}"
+    with _connect() as con:
+        con.execute(
+            """INSERT INTO user_monitoring_domain_codes(monitor_id,email,code_hash,created_at,expires_at,attempts)
+               VALUES(?,?,?,?,?,0)
+               ON CONFLICT(monitor_id) DO UPDATE SET
+                 email=excluded.email,code_hash=excluded.code_hash,created_at=excluded.created_at,
+                 expires_at=excluded.expires_at,attempts=0""",
+            (monitor_id, email, _sha(f"{monitor_id}:{code}"), _now_iso(), time.time() + DOMAIN_CODE_MINUTES * 60),
+        )
+    body = (
+        f"Verify ownership of {monitor['hostname']}\n\n"
+        f"Your verification code is: {code}\n\n"
+        f"It expires in {DOMAIN_CODE_MINUTES} minutes. If you did not request it, ignore this email."
+    )
+    sent = _send_email(email, f"Verify {monitor['hostname']} for website monitoring", body)
+    result: dict[str, Any] = {"ok": True, "email_sent": sent, "expires_in_minutes": DOMAIN_CODE_MINUTES}
+    if not sent and settings.app_env != "production":
+        result["development_code"] = code
+    return result
+
+
+def confirm_domain_verification_email(monitor_id: str, user_id: str, code: str) -> dict:
+    monitor = get_monitor(monitor_id, user_id)
+    if not monitor:
+        raise ValueError("Website not found.")
+    if monitor["verified_at"]:
+        return _monitor_out(monitor)
+    code = (code or "").strip()
+    if not code.isdigit() or len(code) != 6:
+        raise ValueError("Enter the six-digit code from the email.")
+    with _connect() as con:
+        row = con.execute(
+            "SELECT * FROM user_monitoring_domain_codes WHERE monitor_id=?", (monitor_id,)
+        ).fetchone()
+        if not row or float(row["expires_at"]) < time.time():
+            raise ValueError("The verification code expired. Request a new one.")
+        if int(row["attempts"]) >= DOMAIN_CODE_MAX_ATTEMPTS:
+            raise ValueError("Too many attempts. Request a new code.")
+        if not hmac.compare_digest(row["code_hash"], _sha(f"{monitor_id}:{code}")):
+            con.execute("UPDATE user_monitoring_domain_codes SET attempts=attempts+1 WHERE monitor_id=?", (monitor_id,))
+            raise ValueError("Incorrect verification code.")
+    return _mark_monitor_verified(monitor_id, user_id, "email")
+
+
+def _defer_monitor(monitor_id: str, minutes: int = 10):
+    with _connect() as con:
+        con.execute("UPDATE user_monitoring_monitors SET next_check_at=? WHERE id=?", (time.time() + minutes * 60, monitor_id))
 
 
 def _validate_request_target(raw_path: str) -> str:
@@ -445,6 +692,7 @@ def create_monitor(user_id: str, name: str, target: str, checks: list[str], inte
     name = (name or hostname).strip()[:120] or hostname
     now = time.time()
     monitor_id = uuid.uuid4().hex
+    verification_token = secrets.token_hex(16)
     with _connect() as con:
         count = con.execute("SELECT COUNT(*) FROM user_monitoring_monitors WHERE user_id=?", (user_id,)).fetchone()[0]
         if count >= MAX_MONITORS_PER_USER:
@@ -452,11 +700,13 @@ def create_monitor(user_id: str, name: str, target: str, checks: list[str], inte
         con.execute(
             """INSERT INTO user_monitoring_monitors(
                  id,user_id,name,hostname,check_path,checks_json,interval_minutes,scan_interval_hours,
-                 response_threshold_ms,enabled,confirmed_authorised,created_at,next_check_at,next_scan_at,status
-               ) VALUES(?,?,?,?,?,?,?,?,?,1,1,?,?,?,'pending')""",
+                 response_threshold_ms,enabled,confirmed_authorised,created_at,next_check_at,next_scan_at,status,
+                 verification_token
+               ) VALUES(?,?,?,?,?,?,?,?,?,1,1,?,?,?,'pending',?)""",
             (
                 monitor_id, user_id, name, hostname, check_path, json.dumps(checks), interval_minutes,
                 scan_interval_hours, response_threshold_ms, _now_iso(), now, now + scan_interval_hours * 3600,
+                verification_token,
             ),
         )
         row = con.execute("SELECT * FROM user_monitoring_monitors WHERE id=?", (monitor_id,)).fetchone()
@@ -491,6 +741,7 @@ def set_monitor_enabled(monitor_id: str, user_id: str, enabled: bool) -> bool:
 
 def delete_monitor(monitor_id: str, user_id: str) -> bool:
     with _connect() as con:
+        con.execute("DELETE FROM user_monitoring_domain_codes WHERE monitor_id=?", (monitor_id,))
         con.execute("DELETE FROM user_monitoring_incidents WHERE monitor_id=? AND user_id=?", (monitor_id, user_id))
         cur = con.execute("DELETE FROM user_monitoring_monitors WHERE id=? AND user_id=?", (monitor_id, user_id))
     return cur.rowcount > 0
@@ -821,6 +1072,12 @@ def _check_monitor(monitor_id: str):
             monitor["user_id"] = monitor["user_id"]
     if not monitor:
         return
+    if _verification_required() and not monitor.get("verified_at"):
+        _defer_monitor(monitor_id, int(monitor["interval_minutes"]))
+        return
+    if not _plan_allows(monitor["user_id"]):
+        _defer_monitor(monitor_id, 10)
+        return
     checks = set(monitor["checks"])
     hostname = monitor["hostname"]
     request_path = monitor.get("check_path") or "/"
@@ -961,6 +1218,14 @@ def _run_scheduled_scan(monitor_id: str):
             monitor["checks"] = json.loads(monitor.pop("checks_json") or "[]")
     if not monitor:
         return
+    if _verification_required() and not monitor.get("verified_at"):
+        with _connect() as con:
+            con.execute("UPDATE user_monitoring_monitors SET next_scan_at=? WHERE id=?", (time.time() + 3600, monitor_id))
+        return
+    if not _plan_allows(monitor["user_id"]):
+        with _connect() as con:
+            con.execute("UPDATE user_monitoring_monitors SET next_scan_at=? WHERE id=?", (time.time() + 3600, monitor_id))
+        return
     try:
         aggregate, findings, severity, total_findings = _scan_findings(monitor)
         previous = monitor.get("scan_fingerprint")
@@ -997,6 +1262,10 @@ def run_monitor_now(monitor_id: str, user_id: str) -> bool:
     monitor = get_monitor(monitor_id, user_id)
     if not monitor:
         return False
+    if _verification_required() and not monitor.get("verified_at"):
+        raise ValueError("Verify that you own this website before running checks.")
+    if not _plan_allows(user_id):
+        raise ValueError("An active monitoring plan is required. Open Billing to subscribe.")
     _check_monitor(monitor_id)
     checks = json.loads(monitor["checks_json"] or "[]")
     if "scheduled_scan" in checks:
