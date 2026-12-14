@@ -53,7 +53,7 @@ def test_asset_selection_prefers_setup_on_windows(monkeypatch):
     assert up.asset_for(info, "guard") == ("/gl", "f" * 64, "CybersoftShieldGuard-linux")
 
     monkeypatch.setattr(up.sys, "frozen", False, raising=False)
-    assert up.asset_for(info, "va") == ("/s", "d" * 64, "shield_va_desktop.py")
+    assert up.asset_for(info, "va") is None
     assert up.asset_for(info, "guard") is None
 
 

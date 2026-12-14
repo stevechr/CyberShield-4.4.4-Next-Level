@@ -94,8 +94,7 @@ def asset_for(info: dict, app: str) -> tuple[str, str, str] | None:
             return (guard.get("download_urls") or {}).get("linux"), guard.get("linux_sha256"), "CybersoftShieldGuard-linux"
         return urls.get("linux"), info.get("linux_build_sha256"), "CybersoftShieldVA-linux"
 
-    if app == "va":
-        return urls.get("script"), info.get("script_sha256"), "shield_va_desktop.py"
+    # Source installs are no longer distributed, so only packaged builds update.
     return None
 
 

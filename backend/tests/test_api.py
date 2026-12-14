@@ -235,9 +235,8 @@ def test_pwned_password_range_only_accepts_sha1_prefix(monkeypatch):
 
 
 def test_desktop_downloads_and_version():
-    import hashlib
     from app.desktop_api import (
-        DESKTOP_SCRIPT_PATH, GUARD_LINUX_RELEASE_URL, GUARD_WINDOWS_RELEASE_URL,
+        GUARD_LINUX_RELEASE_URL, GUARD_WINDOWS_RELEASE_URL,
         LINUX_CHECKSUM_PATH, LINUX_VA_MEMBER, SETUP_RELEASE_URL,
         VA_LINUX_RELEASE_URL, VA_WINDOWS_RELEASE_URL, WINDOWS_CHECKSUM_PATH,
         _sha256_from_manifest,
@@ -245,16 +244,15 @@ def test_desktop_downloads_and_version():
     with client() as c:
         v = c.get("/api/desktop/version").json()
         assert v["free"] is True
-        assert v["script_sha256"] == hashlib.sha256(DESKTOP_SCRIPT_PATH.read_bytes()).hexdigest()
+        assert "script_sha256" not in v and "agent" not in v
+        assert set(v["download_urls"]) == {"windows", "windows_setup", "linux"}
         assert v["build_sha256"] == _sha256_from_manifest(WINDOWS_CHECKSUM_PATH, "CybersoftShieldVA-windows.exe")
         assert v["linux_build_sha256"] == _sha256_from_manifest(LINUX_CHECKSUM_PATH, LINUX_VA_MEMBER)
-        agent = c.get("/api/desktop/agent")
-        assert agent.status_code == 200 and b"makes no network requests" in agent.content
-        assert v["agent_sha256"] == hashlib.sha256(agent.content).hexdigest()
-        assert v["agent"]["version"] == "1.1.0"
         assert v["guard"]["version"] == "1.2.0"
-        script = c.get("/api/desktop/download/script")
-        assert script.status_code == 200 and f'APP_VERSION = "{v["version"]}"'.encode() in script.content
+        assert c.get("/api/desktop/agent").status_code == 404
+        assert c.get("/api/desktop/download/script").status_code == 404
+        assert c.get("/api/desktop/guard/source").status_code == 404
+        assert c.get("/api/desktop/download/all").status_code == 404
         linux = c.get("/api/desktop/download/linux", follow_redirects=False)
         assert linux.status_code == 307 and linux.headers["location"] == VA_LINUX_RELEASE_URL
         assert "macos" not in v["platforms"]
@@ -265,15 +263,6 @@ def test_desktop_downloads_and_version():
         setup = c.get("/api/desktop/setup", follow_redirects=False)
         assert setup.status_code == 307
         assert setup.headers["location"] == SETUP_RELEASE_URL
-        all_apps = c.get("/api/desktop/download/all")
-        assert all_apps.status_code == 200
-        with zipfile.ZipFile(io.BytesIO(all_apps.content)) as bundle:
-            names = bundle.namelist()
-            assert "docs/RELEASE-NOTES-4.11.0.md" in names
-            assert "backend/app/source_audit.py" in names
-            assert "backend/app/resource_budget.py" in names
-            assert "backend/app/active_engine.py" in names
-            assert not any("4.4.4" in name for name in names)
         guard = c.get("/api/desktop/guard/windows", follow_redirects=False)
         assert guard.status_code == 307 and guard.headers["location"] == GUARD_WINDOWS_RELEASE_URL
         linux_guard = c.get("/api/desktop/guard/linux", follow_redirects=False)
