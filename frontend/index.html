@@ -98,7 +98,7 @@
         <span class="eyebrow">WEBSITE SECURITY CHECK</span>
         <h1>Check your website security.</h1>
         <p class="eyebrow" style="margin:8px 0 0;font-size:12px">Stay Aware. Defend with Care.</p>
-        <p class="lead">Check TLS certificates, security headers and HTTP redirect behavior. The free baseline scan takes seconds and requires no login.</p>
+        <p class="lead">Enter your domain and we'll look at your TLS certificate, security headers and redirect setup. It takes a few seconds, and you don't need an account.</p>
         <form class="hero-check" onsubmit="event.preventDefault();const h=document.getElementById('heroHost').value.trim();location.href='/free-scan.html'+(h?'?host='+encodeURIComponent(h):'');">
           <input id="heroHost" type="text" placeholder="Enter your domain (e.g. yoursite.com)" aria-label="Target domain">
           <button class="btn primary" type="submit">Check Now (Free)</button>
@@ -119,8 +119,8 @@
           <span class="eyebrow">COMMON BLIND SPOTS</span>
           <span class="risk-pill rp-ok"><span class="live-dot"></span>LIVE VERIFICATION</span>
         </div>
-        <h3 style="margin:10px 0 4px">What Could Be Exposed Right Now?</h3>
-        <p class="muted small" style="margin:0 0 12px">Most teams assume they are protected, until an external check proves otherwise.</p>
+        <h3 style="margin:10px 0 4px">What is exposed right now?</h3>
+        <p class="muted small" style="margin:0 0 12px">Most of us assume the site is fine. An outside check is the only way to know.</p>
         <div class="risk-row">
           <div><b>Exposed Configs &amp; Secrets</b><small>Public <code>/.env</code>, <code>/.git/HEAD</code>, or leaked API keys</small></div>
           <span class="risk-pill rp-crit">CRITICAL</span>
@@ -144,44 +144,44 @@
       <div class="container">
         <div class="section-head">
           <span class="eyebrow">WHY TEAMS TRUST CYBERSOFT SHIELD</span>
-          <h2>Stop assuming you're safe. Verify with traceable proof.</h2>
-          <p class="muted">Built for founders, DevOps, and security teams who need real evidence, not vague marketing scores.</p>
+          <h2>Don't take our word for it. Check the evidence.</h2>
+          <p class="muted">We built this for founders, DevOps people and security teams who want the actual evidence instead of a vague score.</p>
         </div>
         <div class="cards">
           <article class="card">
             <span class="eyebrow">01 · ZERO BLIND SPOTS</span>
             <h3 style="margin-top:10px">Free Web VA Scan</h3>
-            <p>Instant baseline audit for TLS validity, 14-day expiry, all 6 security headers, HTTP-to-HTTPS redirect, and CMS/hosting fingerprint.</p>
+            <p>A quick baseline audit: TLS validity and 14-day expiry, all six security headers, the HTTP-to-HTTPS redirect, and which CMS or host is behind the site.</p>
             <div style="margin-top:16px"><a class="btn secondary" href="/free-scan.html">Run Free Scan</a></div>
           </article>
           <article class="card">
             <span class="eyebrow">02 · GO DEEPER</span>
             <h3 style="margin-top:10px">Deep &amp; Full Scans</h3>
-            <p>Need more than the baseline? Pick Basic, Standard or Advanced. Every scope is free and returns full evidence.</p>
+            <p>Need more than the baseline? Pick Basic, Standard or Advanced. All three are free, and each one hands back the full evidence.</p>
             <div style="margin-top:16px"><a class="btn secondary" href="/scan-scopes.html">Choose a Scope</a></div>
           </article>
           <article class="card">
             <span class="eyebrow">03 · EMAIL &amp; DNS</span>
             <h3 style="margin-top:10px">Email Spoofing Check</h3>
-            <p>Check your domain's SPF and DMARC records and see whether attackers can send mail that looks like yours.</p>
+            <p>Look up your domain's SPF and DMARC records, and see whether someone could send mail that looks like it came from you.</p>
             <div style="margin-top:16px"><a class="btn secondary" href="/tools.html">Open Free Tools</a></div>
           </article>
           <article class="card">
             <span class="eyebrow">04 · INSTANT CHECKERS</span>
             <h3 style="margin-top:10px">URL Spam &amp; Malware Tools</h3>
-            <p>Verify suspicious links for phishing/spam and inspect uploaded files for malware signatures and executable spoofing.</p>
+            <p>Paste a suspicious link to check it for phishing or spam, or upload a file to look for malware signatures and disguised executables.</p>
             <div style="margin-top:16px"><a class="btn secondary" href="/tools.html">Open Free Tools</a></div>
           </article>
           <article class="card">
             <span class="eyebrow">05 · NEXT-LEVEL OFFLINE</span>
             <h3 style="margin-top:10px">Desktop VA Suite</h3>
-            <p>Run Cybersoft Shield risk-scored web and LAN audits, CIDR subnet discovery, ZIP/source SAST, scheduled scans, and PDF/HTML/CSV reports offline.</p>
+            <p>Run risk-scored web and LAN audits, discover hosts across a subnet, scan source and ZIP files, schedule scans, and export PDF, HTML or CSV reports, all offline.</p>
             <div style="margin-top:16px"><a class="btn primary" href="/download.html">Download for Your OS</a></div>
           </article>
           <article class="card">
             <span class="eyebrow">06 · ALWAYS FREE</span>
             <h3 style="margin-top:10px">No Accounts. No Payments.</h3>
-            <p>Web scans, security tools and the desktop app are free for everyone. No sign-up, no license keys.</p>
+            <p>Web scans, the tools and the desktop app are free. No sign-up, no license key, no upsell.</p>
             <div style="margin-top:16px"><a class="btn secondary" href="/download.html">Get the Desktop App</a></div>
           </article>
         </div>
@@ -194,7 +194,7 @@
           <div>
             <span class="eyebrow">ARE YOU SURE YOUR SITE IS SAFE TODAY?</span>
             <h2 style="margin:10px 0 6px">Don't wait for a breach notice to find out.</h2>
-            <p class="muted" style="margin:0">Run your first security baseline check in seconds, with no login, account, or payment required.</p>
+            <p class="muted" style="margin:0">Run your first baseline check in seconds. No login, no account, no payment.</p>
           </div>
           <div class="home-cta-actions" style="display:flex;gap:10px;flex-wrap:wrap;flex-shrink:0">
             <a class="btn primary" href="/free-scan.html">Check My Website Free</a>
@@ -208,24 +208,24 @@
       <div class="container">
         <div class="section-head">
           <span class="eyebrow">WHY WE EXIST</span>
-          <h2>Security should create confidence, not confusion.</h2>
-          <p class="muted">Every control, finding and recommendation is designed to be understandable, evidence-led and useful.</p>
+          <h2>Security should leave you calmer, not more confused.</h2>
+          <p class="muted">Every finding is written so you can understand it, check it and act on it.</p>
         </div>
         <div class="cards">
           <article class="card">
             <span class="eyebrow">OUR MISSION</span>
-            <h3 style="margin-top:10px">Make security visibility available to every organization.</h3>
-            <p>We provide clear, authorized and practical assessments that help people understand real exposure, prioritize action and make informed security decisions without unnecessary fear or technical jargon.</p>
+            <h3 style="margin-top:10px">Make security visible to every organization.</h3>
+            <p>We run clear, authorized assessments that show you what is actually exposed, what to fix first, and what it means, without fear or jargon.</p>
           </article>
           <article class="card">
             <span class="eyebrow">OUR VISION</span>
-            <h3 style="margin-top:10px">Build a world where trust is continuously verified.</h3>
-            <p>We envision a future where websites and digital services earn trust through transparent evidence, continuous verification and responsible action, while people remain in control of every consequential decision.</p>
+            <h3 style="margin-top:10px">A world where trust is checked, not assumed.</h3>
+            <p>We want websites and services to earn trust by showing their evidence, and people to stay in control of the decisions that matter.</p>
           </article>
           <article class="card">
             <span class="eyebrow">THE TRUST STANDARD</span>
-            <h3 style="margin-top:10px">Proof before pressure.</h3>
-            <p>We communicate what was observed, how it was tested and what remains uncertain. No finding is presented as confirmed vulnerability or compromise without supporting evidence.</p>
+            <h3 style="margin-top:10px">Show the proof.</h3>
+            <p>We say what we saw, how we tested it and what we still don't know. Nothing gets called a confirmed vulnerability or a compromise without evidence behind it.</p>
           </article>
         </div>
       </div>
@@ -235,7 +235,7 @@
       <div class="container">
         <div class="section-head">
           <span class="eyebrow">FREQUENTLY ASKED QUESTIONS</span>
-          <h2>Website security scanning, answered.</h2>
+          <h2>Questions people actually ask.</h2>
         </div>
         <div class="cards">
           <article class="card"><h3>Is the website security scan really free?</h3><p>Yes. The Basic, Standard and Advanced web scans and the desktop apps are free, with no account or payment.</p></article>
