@@ -694,3 +694,15 @@ def pwned_password_range(prefix: str, request: Request):
         "source": "Have I Been Pwned Pwned Passwords (k-anonymity)",
         "privacy_note": "Only the first 5 characters of the SHA-1 hash are sent. The password never leaves your browser.",
     }
+
+class ReportCompareIn(BaseModel):
+    previous: dict = Field(default_factory=dict)
+    current: dict = Field(default_factory=dict)
+
+
+@router.post("/report-compare")
+def report_compare(payload: ReportCompareIn):
+    """Compare two scan reports and return new, fixed and persisting findings."""
+    from app.report_compare import compare_reports, render_comparison_markdown
+    comparison = compare_reports(payload.previous, payload.current)
+    return {"comparison": comparison, "markdown": render_comparison_markdown(comparison)}

@@ -1,3 +1,10 @@
+## Correlation, server hardening and report comparison (2026-12-14)
+
+- Cross-engine finding correlation (`finding_correlation`): findings from different engines that describe the same issue at the same location are merged into one row with every source check id, the highest severity and the best confidence. Template and wordlist exposure matches share a family, and CVE findings merge by CVE id. The free-scan result now carries `finding_correlation` stats, and the benchmark reports how many duplicates were merged.
+- Product-specific hardening hints (`server_hardening`): Apache, Nginx, IIS, PHP, Express and OpenSSH disclosures produce targeted configuration advice. Header values (and versions) are never echoed into the finding.
+- Before/after report comparison (`report_compare`): two reports are matched by fingerprint into new, fixed, persisting and severity-changed findings, with a Markdown render. Available as `POST /api/tools/report-compare`.
+- Benchmark: recall stays 11/11 with 0 false positives, and 14 findings are correlated to 12. Full suite: 227 passed, 2 skipped.
+
 ## Gap-closing slice: network, web, surface, intel, AI and compliance (2026-12-14)
 
 - UDP discovery (`udp_discovery`): protocol probes for DNS, NTP, SNMP, SSDP, mDNS and TFTP. A reply proves an open service, silence is reported as open-or-filtered, and ICMP unreachable as closed. Wired into the advanced network audit, with findings for responding SNMP, SSDP and mDNS.

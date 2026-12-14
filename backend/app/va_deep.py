@@ -18,6 +18,7 @@ from app.surface import discover_surface
 from app.vulnintel import assess_components, assess_products, extract_products
 from app.udp_discovery import discover_udp_services
 from app.exposure import assess_origin_exposure, discover_virtual_hosts
+from app.server_hardening import audit_server_hardening
 from app.email_surface import audit_email_infrastructure, exchange_findings, probe_exchange
 from app.cms_audit import audit_cms
 
@@ -558,6 +559,8 @@ def run_deep_va(host: str, tier: str, base_result: dict) -> dict:
 
     # Basic, Standard, Advanced: header/cookie audit + WAF detection
     base_result["header_audit"] = _audit_headers_and_cookies(host, headers, findings)
+    base_result["server_hardening"] = audit_server_hardening(headers)
+    findings.extend(base_result["server_hardening"])
     base_result["waf"] = _detect_waf(headers)
 
     # Standard + Advanced: HTTP methods, DNS security (SPF/DMARC/CAA), sensitive paths, HTML mixed-content/SRI

@@ -20,6 +20,7 @@ from app.scanner import UnsafeTarget, extract_hostname_from_target, run_safe_ass
 from app.va_deep import run_deep_va
 from app.resource_budget import acquire_scan_slot, release_scan_slot
 from app.compliance import compliance_summary, map_findings
+from app.finding_correlation import correlate_findings
 
 router = APIRouter(prefix="/api/free-scan", tags=["free-scan"])
 
@@ -107,6 +108,9 @@ def run_free_scan(payload: FreeScanIn, request: Request):
             result["authenticated_page"] = auth_result
             result.setdefault("findings", []).extend(auth_result.get("findings", []))
         result = _sort_findings(result)
+        correlation = correlate_findings(result.get("findings") or [])
+        result["findings"] = correlation["findings"]
+        result["finding_correlation"] = correlation["stats"]
         mapping = map_findings(result.get("findings") or [])
         result["compliance"] = {
             "summary": compliance_summary(mapping),

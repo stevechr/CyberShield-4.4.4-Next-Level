@@ -22,6 +22,7 @@ from urllib.parse import urlsplit
 from fastapi.testclient import TestClient
 
 from app.active_engine import run_active_assessment
+from app.finding_correlation import correlate_findings
 from benchmark.ground_truth import BENCHMARK_WORDLIST, CLEAN_PATHS, EXPECTED
 from benchmark.vulnerable_app import create_app
 
@@ -98,6 +99,7 @@ def run_benchmark(wordlist: list[str] | None = None) -> dict:
     return {
         "target": BASE_URL,
         "generated_at": datetime.now(timezone.utc).isoformat(),
+        "correlation": correlate_findings(findings)["stats"],
         "requests_made": (result.get("summary") or {}).get("requests_made"),
         "pages_crawled": (result.get("summary") or {}).get("pages_crawled"),
         "expected": len(EXPECTED),
@@ -118,6 +120,8 @@ def render_markdown(report: dict) -> str:
         f"- Target: `{report['target']}` (in-process, deliberately vulnerable)",
         f"- Generated: {report['generated_at']}",
         f"- Requests made: {report['requests_made']} across {report['pages_crawled']} crawled pages",
+        f"- Correlation: {report['correlation']['input']} findings -> "
+        f"{report['correlation']['output']} after merging {report['correlation']['merged']} duplicate(s)",
         f"- Recall: **{report['detected']}/{report['expected']}** ({report['recall']:.0%})",
         f"- False positives on clean endpoints: **{report['clean_endpoint_false_positives']}**",
         "",
