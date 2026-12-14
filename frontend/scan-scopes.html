@@ -27,7 +27,7 @@
 <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebPage","@id":"https://cybersoftshield.com/scan-scopes.html#webpage","url":"https://cybersoftshield.com/scan-scopes.html","name":"Scan Scopes: Basic, Standard & Advanced | Cybersoft Shield","description":"Compare the free Basic, Standard and Advanced website scan scopes. See exactly what each tier checks before you run your security scan.","isPartOf":{"@id":"https://cybersoftshield.com/#website"},"inLanguage":"en"}]}</script>
 <link rel="stylesheet" href="/site.css?v=5">
 <script>try{document.documentElement.setAttribute("data-theme",localStorage.getItem("cs_theme")==="dark"?"dark":"light");}catch(_){}</script>
-<script defer src="/site.js?v=3"></script>
+<script defer src="/site.js?v=4"></script>
 <style>
 .ps-wrap{max-width:900px;margin:0 auto;padding:24px 24px 80px}
 .ps-hero{text-align:left;padding:32px 0 24px}
@@ -52,7 +52,7 @@
 </style>
 </head><body>
 <header class="site-header"><div class="container nav">
-<a class="brand" href="/"><span class="brand-mark"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3z"/></svg></span><span>CYBERSOFT SHIELD<small style="display:block;color:var(--muted);font-size:9px;letter-spacing:.2em;font-weight:600">SECURITY COMMAND</small></span></a>
+<a class="brand" href="/"><span class="brand-mark"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3z"/></svg></span><span>CYBERSOFT SHIELD<small style="display:block;color:var(--muted);font-size:9px;letter-spacing:.12em;font-weight:600">STAY AWARE. DEFEND WITH CARE.</small></span></a>
 <nav class="nav-links"><a href="/free-scan.html">Free Scan</a><a href="/scan-scopes.html" class="active-nav">Scan Scopes</a><a href="/tools.html">Free Tools</a><a href="/download.html">Download</a></nav>
 </div></header>
 
@@ -60,14 +60,14 @@
   <div class="ps-hero">
     <span class="eyebrow">FREE SCAN SCOPES · no login or account required.</span>
     <h1>Choose a scan scope.</h1>
-    <p class="lead muted" style="margin:0 auto">Pick the scope that fits your target. Every scan is production-grade, evidence-led, and free.</p>
+    <p class="lead muted" style="margin:0 auto">Pick the scope that fits your target. Each tier adds checks on top of the one before, and every scan is read-only, evidence-led and free.</p>
   </div>
 
   <div class="tier-grid" id="tierGrid">Loading scan scopes…</div>
   <div class="box" style="margin-bottom:20px">
     <span class="eyebrow">NEED THE FULL VA REPORT?</span>
     <h2 style="font-size:20px;margin:8px 0 8px">Go deeper with the desktop apps.</h2>
-    <p class="muted small" style="margin:0 0 14px">The Advanced tier is the deepest scan that runs on the web. For a full VA report with recommendations, PDF/HTML export, authenticated crawling, port inventory and unlimited local scans, download the desktop apps - they use your own PC, so there are no web timeouts or hourly limits.</p>
+    <p class="muted small" style="margin:0 0 14px">The Advanced tier is the deepest scan that runs on the web. For a full VA report with recommendations, PDF/HTML/JSON/CSV export, a ZIP report bundle with an integrity manifest, a coverage ledger (tested vs untested assets), per-finding retest after a fix, authenticated crawling, port inventory and unlimited local scans, download the desktop apps - they use your own PC, so there are no web timeouts or hourly limits.</p>
     <a class="btn primary" href="/download.html">Download the desktop apps</a>
   </div>
 
@@ -143,7 +143,7 @@ async function loadTiers(){
   plans=[
     {slug:"basic-scan",name:"Basic",label:"WEB & TLS BASIC",description:"Automated Web & TLS VA basic: IP/CMS detection, SSL/TLS expiry, HTTPS redirect and security headers.",features:{"IP and CMS detection":true,"TLS certificate audit":true,"HTTP security headers":true,"HTTPS redirect check":true,"Evidence summary":true}},
     {slug:"standard-scan",name:"Standard",label:"WEB & DNS STANDARD",description:"Standard automated Web & DNS VA: everything in Basic plus cookie/CORS audit, SPF/DMARC DNS check and sensitive path exposure.",features:{"IP and CMS detection":true,"TLS certificate audit":true,"HTTP security headers":true,"Cookie and CORS audit":true,"DNS SPF/DMARC audit":true,"Sensitive path exposure":true}},
-    {slug:"advanced-scan",name:"Advanced",label:"INFRASTRUCTURE & WEB ADVANCED",description:"Advanced automated Infrastructure & Web VA: everything in Standard plus TCP port/banner scan, TLS cipher audit and full JSON evidence.",features:{"IP and CMS detection":true,"TLS certificate audit":true,"Cookie and CORS audit":true,"DNS SPF/DMARC audit":true,"Sensitive path exposure":true,"TCP port/banner scan":true,"TLS cipher audit":true,"Full JSON evidence":true}}
+    {slug:"advanced-scan",name:"Advanced",label:"INFRASTRUCTURE & WEB ADVANCED",description:"Advanced automated Infrastructure & Web VA: everything in Standard plus TCP port/banner scan, TLS cipher audit and full JSON evidence.",features:{"IP and CMS detection":true,"TLS certificate audit":true,"HTTP security headers":true,"HTTPS redirect check":true,"Cookie and CORS audit":true,"DNS SPF/DMARC audit":true,"Sensitive path exposure":true,"TCP port/banner scan":true,"TLS cipher audit":true,"Full JSON evidence":true}}
   ];
   const alias={"baseline-scan":"basic-scan","deep-scan":"standard-scan","full-scan":"advanced-scan"};
   if(alias[selectedSlug]) selectedSlug=alias[selectedSlug];

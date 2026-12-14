@@ -24,6 +24,21 @@
 
   applyTheme(getTheme());
 
+  // Single source of truth for the site tabs. Every page gets this same fixed
+  // header nav, so pages never drift apart again.
+  const NAV_LINKS = [
+    ["/free-scan.html", "Free Scan"],
+    ["/scan-scopes.html", "Scan Scopes"],
+    ["/tools.html", "Free Tools"],
+    ["/download.html", "Download"],
+    ["/monitor.html", "Monitoring"],
+    ["/about.html", "About"]
+  ];
+
+  function canonicalNavHtml() {
+    return NAV_LINKS.map(([href, label]) => `<a href="${href}">${label}</a>`).join("");
+  }
+
   function syncActiveTabs() {
     const cur = location.pathname.replace(/\.html$/, "").replace(/\/+$/, "") || "/";
     document.querySelectorAll(".nav-links a, .mobile-nav-drawer a").forEach(a => {
@@ -65,6 +80,8 @@
     }
 
     const navLinks = container.querySelector(".nav-links");
+    if (navLinks) navLinks.innerHTML = canonicalNavHtml();
+
     if (header && navLinks && !document.getElementById("navMenuBtn")) {
       const menuBtn = document.createElement("button");
       menuBtn.type = "button";
