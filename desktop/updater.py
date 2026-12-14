@@ -26,6 +26,8 @@ import urllib.request
 DEFAULT_UPDATE_BASE = os.environ.get("CS_SHIELD_URL", "https://cybersoftshield.com").rstrip("/")
 USER_AGENT = "CybersoftShield-Desktop-Updater"
 CHUNK = 256 * 1024
+GITHUB_REPO = "stevechr/CyberShield-4.4.4-Next-Level"
+GITHUB_LATEST_API = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 
 
 def version_key(value: str) -> tuple[int, ...]:
@@ -50,15 +52,105 @@ def require_secure_url(base_url: str) -> str:
     raise ValueError("Update server must use https:// (http:// is allowed only for localhost).")
 
 
-def fetch_version_info(base_url: str, timeout: float = 8.0) -> dict:
-    """Read the published version, hashes and download paths."""
-    base = require_secure_url(base_url)
-    request = urllib.request.Request(base + "/api/desktop/version", headers={"User-Agent": USER_AGENT})
+def _read_json(url: str, timeout: float) -> dict:
+    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
     with urllib.request.urlopen(request, timeout=timeout) as response:
-        info = json.loads(response.read().decode("utf-8"))
-    if not isinstance(info, dict) or not info.get("version"):
+        data = json.loads(response.read().decode("utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError("The update server returned an unexpected response.")
+    return data
+
+
+def _fetch_api_version(base: str, timeout: float) -> dict:
+    info = _read_json(base + "/api/desktop/version", timeout)
+    if not info.get("version"):
         raise ValueError("The update server returned an unexpected response.")
     return info
+
+
+def _read_checksums(url: str, timeout: float) -> dict:
+    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        text = response.read().decode("ascii", "replace")
+    sums = {}
+    for line in text.splitlines():
+        match = re.match(r"([a-fA-F0-9]{64})\s+\*?(.+?)\s*$", line)
+        if match:
+            sums[match.group(2)] = match.group(1).lower()
+    return sums
+
+
+def _github_version_info(timeout: float = 8.0) -> dict:
+    """Same version payload, built from the public GitHub release.
+
+    Used when cybersoftshield.com cannot be reached (for example a broken
+    local DNS resolver). Checksums still come from the release manifest, so
+    every download stays verified.
+    """
+    release = _read_json(GITHUB_LATEST_API, timeout)
+    tag = str(release.get("tag_name") or "").strip().lstrip("vV")
+    if not tag:
+        raise ValueError("GitHub returned a release without a version tag.")
+    assets = {a.get("name"): a.get("browser_download_url")
+              for a in release.get("assets") or [] if a.get("name")}
+    sums: dict = {}
+    for name in ("SHA256SUMS-windows.txt", "SHA256SUMS-linux.txt"):
+        if assets.get(name):
+            try:
+                sums.update(_read_checksums(assets[name], timeout))
+            except Exception:
+                pass  # missing checksums make download() refuse, never install unverified
+
+    def asset(name: str) -> str | None:
+        return assets.get(name)
+
+    return {
+        "version": tag,
+        "build_sha256": sums.get("CybersoftShieldVA-windows.exe"),
+        "setup_sha256": sums.get("CybersoftShield-Setup.exe"),
+        "linux_build_sha256": sums.get("CybersoftShieldVA-linux"),
+        "download_urls": {
+            "windows": asset("CybersoftShieldVA-windows.exe"),
+            "windows_setup": asset("CybersoftShield-Setup.exe"),
+            "linux": asset("CybersoftShieldVA-linux"),
+        },
+        "notes": f"v{tag}: free for everyone, all scan modes unlocked, no license or account needed.",
+        "free": True,
+        "platforms": ["windows", "linux"],
+        "guard": {
+            "version": tag,
+            "windows_sha256": sums.get("CybersoftShieldGuard-windows.exe"),
+            "linux_sha256": sums.get("CybersoftShieldGuard-linux"),
+            "download_urls": {
+                "windows": asset("CybersoftShieldGuard-windows.exe"),
+                "linux": asset("CybersoftShieldGuard-linux"),
+            },
+        },
+        "source": "github",
+    }
+
+
+def fetch_version_info(base_url: str, timeout: float = 8.0) -> dict:
+    """Read the published version, hashes and download paths.
+
+    Tries the configured server, then the official one, then the GitHub
+    release, so a stale setting or a broken resolver does not block updates.
+    """
+    base = require_secure_url(base_url)
+    candidates = [base]
+    if DEFAULT_UPDATE_BASE not in candidates:
+        candidates.append(DEFAULT_UPDATE_BASE)
+    errors = []
+    for candidate in candidates:
+        try:
+            return _fetch_api_version(candidate, timeout)
+        except Exception as exc:
+            errors.append(f"{candidate}: {exc}")
+    try:
+        return _github_version_info(timeout)
+    except Exception as exc:
+        errors.append(f"GitHub releases: {exc}")
+    raise ValueError("Could not reach any update source. " + " | ".join(errors))
 
 
 def app_version(info: dict, app: str) -> str:
@@ -109,13 +201,15 @@ def download(base_url: str, path: str, expected_sha: str | None, progress=None, 
         raise ValueError("The update server did not publish a download for this app.")
     if not expected_sha:
         raise ValueError("The update server did not publish a checksum for this build, so the update was refused.")
+    url = path if urllib.parse.urlparse(path).scheme in ("http", "https") else base + path
+    require_secure_url(url)
     suffix = pathlib.Path(urllib.parse.urlparse(path).path).suffix or ".bin"
     handle, temp_name = tempfile.mkstemp(prefix="cs_shield_update_", suffix=suffix)
     temp_path = pathlib.Path(temp_name)
     digest = hashlib.sha256()
     try:
         with os.fdopen(handle, "wb") as out:
-            request = urllib.request.Request(base + path, headers={"User-Agent": USER_AGENT})
+            request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
             with urllib.request.urlopen(request, timeout=timeout) as response:
                 total = int(response.headers.get("Content-Length") or 0)
                 done = 0

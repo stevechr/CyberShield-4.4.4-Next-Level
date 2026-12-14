@@ -150,3 +150,83 @@ def test_api_publishes_update_hashes():
     assert info["setup_sha256"]
     assert info["guard"]["windows_sha256"]
     assert info["guard"]["linux_sha256"]
+
+
+class _FakeResponse:
+    def __init__(self, body: bytes):
+        self.body = body
+
+    def read(self) -> bytes:
+        return self.body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+def test_fetch_version_info_uses_the_server_when_it_answers(monkeypatch):
+    seen = []
+
+    def fake_urlopen(request, timeout=None):
+        seen.append(request.full_url)
+        return _FakeResponse(b'{"version": "4.7.0"}')
+
+    monkeypatch.setattr(up.urllib.request, "urlopen", fake_urlopen)
+    info = up.fetch_version_info("https://updates.test")
+    assert info["version"] == "4.7.0"
+    assert seen == ["https://updates.test/api/desktop/version"]
+
+
+def test_fetch_version_info_falls_back_to_github_release(monkeypatch):
+    import json
+
+    seen = []
+
+    def fake_urlopen(request, timeout=None):
+        url = request.full_url
+        seen.append(url)
+        if "/api/desktop/version" in url:
+            raise OSError("name resolution failed")
+        if url == up.GITHUB_LATEST_API:
+            return _FakeResponse(json.dumps({
+                "tag_name": "v9.9.9",
+                "assets": [
+                    {"name": "CybersoftShieldVA-windows.exe", "browser_download_url": "https://example.test/va.exe"},
+                    {"name": "SHA256SUMS-windows.txt", "browser_download_url": "https://example.test/sums.txt"},
+                ],
+            }).encode())
+        if url == "https://example.test/sums.txt":
+            return _FakeResponse(("a" * 64 + " *CybersoftShieldVA-windows.exe\n").encode())
+        raise OSError("unexpected " + url)
+
+    monkeypatch.setattr(up, "DEFAULT_UPDATE_BASE", "https://official.test")
+    monkeypatch.setattr(up.urllib.request, "urlopen", fake_urlopen)
+    info = up.fetch_version_info("https://broken.test")
+    assert info["version"] == "9.9.9"
+    assert info["build_sha256"] == "a" * 64
+    assert info["download_urls"]["windows"] == "https://example.test/va.exe"
+    assert info["source"] == "github"
+    assert seen[0] == "https://broken.test/api/desktop/version"
+    assert "https://official.test/api/desktop/version" in seen
+    assert up.GITHUB_LATEST_API in seen
+
+
+def test_fetch_version_info_reports_every_source(monkeypatch):
+    def fake_urlopen(request, timeout=None):
+        raise OSError("offline")
+
+    monkeypatch.setattr(up.urllib.request, "urlopen", fake_urlopen)
+    with pytest.raises(ValueError, match="Could not reach any update source"):
+        up.fetch_version_info("https://broken.test")
+
+
+def test_download_accepts_an_absolute_asset_url(file_server):
+    base, state = file_server
+    expected = hashlib.sha256(state["payload"]).hexdigest()
+    path = up.download("https://unused.test", base + "/update.bin", expected)
+    try:
+        assert path.read_bytes() == state["payload"]
+    finally:
+        path.unlink(missing_ok=True)
