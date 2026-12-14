@@ -23,6 +23,7 @@ import tkinter as tk
 import urllib.error
 import urllib.request
 import uuid
+import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlparse
@@ -45,6 +46,8 @@ if _BACKEND_PATH not in sys.path:
 from app.source_audit import scan_source_folder, scan_source_zip
 from app.resource_budget import scan_workers
 from app.active_engine import run_active_assessment
+from app.coverage import STATUS_LABELS, build_coverage_ledger, render_coverage_markdown
+from app.retest import build_retest, render_retest_markdown
 from app.surface import discover_surface
 from app.vulnintel import assess_products, extract_products
 from app.email_surface import audit_email_infrastructure, exchange_findings, probe_exchange
@@ -1062,6 +1065,7 @@ def report_variant(report: dict, variant: str = "with_recommendations") -> dict:
         raise ValueError("Choose scan_only, with_recommendations, or without_recommendations.")
     result = copy.deepcopy(report)
     result["report_style"] = mode
+    result["coverage_ledger"] = build_coverage_ledger(report)
     for finding in result.get("findings", []):
         if mode == "scan_only":
             finding.pop("evidence", None)
@@ -1114,6 +1118,88 @@ def save_report_file(report: dict, fmt: str, output_path: str | pathlib.Path,
         path.write_text(json.dumps(report_variant(report, variant), indent=2, ensure_ascii=False), encoding="utf-8")
     if not path.is_file() or path.stat().st_size == 0:
         raise OSError(f"The report file was not created: {path}")
+    return path
+
+
+def _bundle_evidence(report: dict, limit: int = 200) -> list[dict]:
+    """Keep the proof for each finding, trimmed so a bundle stays small."""
+    rows = []
+    for finding in (report.get("findings") or [])[:limit]:
+        if not isinstance(finding, dict):
+            continue
+        rows.append({
+            "check_id": finding.get("check_id"),
+            "title": finding.get("title"),
+            "severity": finding.get("severity"),
+            "cvss": finding.get("cvss"),
+            "confidence": finding.get("confidence"),
+            "evidence": finding.get("evidence"),
+        })
+    return rows
+
+
+def save_report_bundle(report: dict, output_path: str | pathlib.Path,
+                       variant: str = "with_recommendations",
+                       source_files: list[str | pathlib.Path] | None = None) -> pathlib.Path:
+    """Write one signed-by-hash ZIP with every report format, evidence and manifest.
+
+    The manifest records the SHA-256 of each member so a customer can confirm
+    that the report they received is the report that was produced. ``source_files``
+    is optional and only included when the customer supplied the code.
+    """
+    path = pathlib.Path(output_path).expanduser()
+    if path.suffix.lower() != ".zip":
+        path = path.with_suffix(".zip")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    variant_report = report_variant(report, variant)
+    ledger = variant_report.get("coverage_ledger") or build_coverage_ledger(report)
+    members = {
+        "report.html": render_html_report(report, variant).encode("utf-8"),
+        "report.pdf": render_pdf_report(report, variant),
+        "report.json": json.dumps(variant_report, indent=2, ensure_ascii=False).encode("utf-8"),
+        "report.csv": render_csv_report(report, variant).encode("utf-8-sig"),
+        "coverage.md": render_coverage_markdown(ledger).encode("utf-8"),
+        "evidence.json": json.dumps(_bundle_evidence(report), indent=2, ensure_ascii=False).encode("utf-8"),
+    }
+    source_notes = []
+    if source_files:
+        included_bytes = 0
+        for item in source_files[:200]:
+            src = pathlib.Path(item).expanduser()
+            if not src.is_file():
+                continue
+            size = src.stat().st_size
+            if size > 5 * 1024 * 1024 or included_bytes + size > 50 * 1024 * 1024:
+                source_notes.append(f"Skipped {src.name}: size limit.")
+                continue
+            included_bytes += size
+            members[f"source/{src.name}"] = src.read_bytes()
+
+    manifest = {
+        "tool": "CyberSoft Shield Desktop VA",
+        "version": APP_VERSION,
+        "target": report.get("target"),
+        "mode": report.get("mode"),
+        "scanned_at": report.get("scanned_at"),
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "report_style": variant_report.get("report_style"),
+        "coverage": ledger.get("summary"),
+        "findings": len(report.get("findings") or []),
+        "source_files_included": sum(1 for name in members if name.startswith("source/")),
+        "source_notes": source_notes,
+        "files": {name: {"sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data)}
+                  for name, data in sorted(members.items())},
+    }
+    manifest["integrity"] = hashlib.sha256(
+        "".join(f"{name}:{info['sha256']}\n" for name, info in manifest["files"].items()).encode("ascii")
+    ).hexdigest()
+    members["manifest.json"] = json.dumps(manifest, indent=2, ensure_ascii=False).encode("utf-8")
+
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name, data in members.items():
+            archive.writestr(name, data)
+    if not path.is_file() or path.stat().st_size == 0:
+        raise OSError(f"The report bundle was not created: {path}")
     return path
 
 
@@ -1187,6 +1273,23 @@ def render_html_report(report: dict, variant: str = "with_recommendations") -> s
     if cov.get("elapsed_seconds"):
         cov_bits.append(f"<span><b>Duration:</b> {cov['elapsed_seconds']}s</span>")
     coverage_meta = "".join(cov_bits)
+    ledger = report.get("coverage_ledger")
+    ledger = ledger if isinstance(ledger, dict) else build_coverage_ledger(report)
+    ledger_summary = ledger.get("summary") or {}
+    status_color = {"tested": "#0f7b4f", "partial": "#9a5b00", "not_tested": "#a20f2b"}
+    ledger_rows = "".join(
+        f"<tr><td class='finding'>{html.escape(str(row.get('asset', '')))}</td>"
+        f"<td>{int(row.get('tested', 0)):,}</td><td>{int(row.get('untested', 0)):,}</td>"
+        f"<td><b style='color:{status_color.get(row.get('status'), '#52627c')}'>"
+        f"{html.escape(STATUS_LABELS.get(row.get('status'), str(row.get('status') or '')))}</b></td>"
+        f"<td>{html.escape(str(row.get('reason') or '-'))}</td></tr>"
+        for row in (ledger.get("rows") or [])
+    )
+    ledger_panel = ""
+    if ledger_rows:
+        ledger_panel = f"""<section class="panel" style="margin:16px 0">
+<div class="panel-head"><h2>Coverage ledger</h2><span class="style">{int(ledger_summary.get('assets_tested', 0)):,} of {int(ledger_summary.get('assets_total', 0)):,} assets tested ({int(ledger_summary.get('percent_tested', 0))}%)</span></div>
+<table><thead><tr><th>Asset group</th><th>Tested</th><th>Not tested</th><th>Status</th><th>Reason</th></tr></thead><tbody>{ledger_rows}</tbody></table></section>"""
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>CyberSoft Shield | Vulnerability Assessment Report</title>
@@ -1224,6 +1327,7 @@ th{{background:#f7f9fd;color:#52627c;font-size:10px;letter-spacing:.08em;text-tr
 <div class="card low"><small>LOW</small><b>{counts['low']}</b></div>
 <div class="card info"><small>INFO</small><b>{counts['info']}</b></div>
 </section>
+{ledger_panel}
 <section class="panel"><div class="panel-head"><h2>Scan findings</h2><span class="style">{len(findings)} FINDINGS</span></div>
 <table><thead><tr>{headers}</tr></thead><tbody>{rows}</tbody></table></section>
 <footer>Confidential security assessment · Generated by CyberSoft Shield · Validate findings before remediation decisions</footer>
@@ -1323,7 +1427,12 @@ def render_pdf_report(report: dict, variant: str = "with_recommendations") -> by
                 ops.append(rect(x, 625, 98, 27, (0.94, 0.96, 0.99)))
                 ops.append(text_op(f"{label}: {counts[key]}", x+7, 635, 8, True, color))
                 x += 105
-            y = 602
+            ledger_summary = (build_coverage_ledger(report).get("summary") or {})
+            ops.append(text_op(
+                f"Coverage: {ledger_summary.get('assets_tested', 0)} of {ledger_summary.get('assets_total', 0)} assets tested "
+                f"({ledger_summary.get('percent_tested', 0)}%), {ledger_summary.get('assets_untested', 0)} not tested"[:105],
+                42, 610, 8, False, (0.30, 0.36, 0.46)))
+            y = 590
         else:
             ops.append(text_op(f"Target: {report.get('target', 'N/A')}"[:100], 42, 680, 9, True))
             y = 650
@@ -1629,6 +1738,7 @@ def launch_gui() -> None:
     _add_nav_item("zip", "◈", "ZIP & Source Audit")
     _add_nav_item("assets", "⛨", "Asset & Compliance")
     _add_nav_item("schedule", "⏱", "Scheduled Scans")
+    _add_nav_item("retest", "↺", "Retest & Verify Fixes")
     _add_nav_section("SYSTEM")
     _add_nav_item("about", "★", "Updates & About")
 
@@ -1860,6 +1970,27 @@ def launch_gui() -> None:
         except Exception as exc:
             messagebox.showerror("Export failed", f"Could not export report: {type(exc).__name__}: {exc}")
 
+    def export_bundle(variant: str) -> None:
+        if not last_report:
+            messagebox.showinfo("No Report", "Run a scan first.")
+            return
+        safe_target = re.sub(r"[^A-Za-z0-9_.-]+", "_", str(last_report.get("target", "scan")))[:48]
+        fp = filedialog.asksaveasfilename(
+            title="Save the full report bundle",
+            initialfile=f"CyberSoftShield_{safe_target}_{variant}_bundle.zip",
+            initialdir=str(pathlib.Path.home()),
+            defaultextension=".zip",
+            filetypes=[("ZIP bundle", "*.zip")],
+        )
+        if not fp:
+            return
+        try:
+            saved_path = save_report_bundle(last_report, fp, variant)
+            messagebox.showinfo("Bundle saved",
+                                f"Report bundle saved with HTML, PDF, JSON, CSV, evidence and manifest:\n{saved_path}")
+        except Exception as exc:
+            messagebox.showerror("Bundle failed", f"Could not save the report bundle: {type(exc).__name__}: {exc}")
+
     def build_export_menu(parent, button):
         menu = tk.Menu(parent, tearoff=0, font=("Segoe UI", 9))
         report_styles = [
@@ -1872,6 +2003,10 @@ def launch_gui() -> None:
             for label, variant in report_styles:
                 submenu.add_command(label=label, command=lambda f=fmt, v=variant: export_report(f, v))
             menu.add_cascade(label=fmt, menu=submenu)
+        bundle_menu = tk.Menu(menu, tearoff=0, font=("Segoe UI", 9))
+        for label, variant in report_styles:
+            bundle_menu.add_command(label=label, command=lambda v=variant: export_bundle(v))
+        menu.add_cascade(label="Report bundle (ZIP)", menu=bundle_menu)
         def show_menu():
             try:
                 menu.tk_popup(button.winfo_rootx(), button.winfo_rooty() + button.winfo_height())
@@ -2216,6 +2351,137 @@ def launch_gui() -> None:
                 except ValueError:
                     pass
         root.after(15000, _tick_scheduler)
+
+    # Page 5: Retest & Verify Fixes
+    p_retest = reg("bg", tk.Frame(main_container))
+    pages["retest"] = p_retest
+    reg("heading", tk.Label(p_retest, text="Retest & Verify Fixes", font=("Segoe UI", 16, "bold"), anchor="w")).pack(fill="x")
+    reg("muted", tk.Label(p_retest, text="Compare an earlier JSON report with a fresh re-scan: each finding is marked still reproducible, fixed, or cannot confirm, with the original evidence kept.", font=("Segoe UI", 9), anchor="w")).pack(fill="x", pady=(2, 12))
+
+    rcard = reg("card", tk.Frame(p_retest, bd=1, relief="solid", padx=14, pady=12))
+    rcard.pack(fill="x", pady=(0, 12))
+    prev_report_var = tk.StringVar()
+    curr_report_var = tk.StringVar()
+    retest_state: dict = {"previous": None, "current": None, "result": None, "entries": [], "verdicts": {}}
+
+    def _pick_json(var: tk.StringVar) -> None:
+        fp = filedialog.askopenfilename(title="Choose a JSON report", filetypes=[("JSON report", "*.json"), ("All files", "*.*")])
+        if fp:
+            var.set(fp)
+
+    for rlabel, rvar in (("Previous report (JSON)", prev_report_var), ("Re-scan report (JSON, optional)", curr_report_var)):
+        reg("label", tk.Label(rcard, text=rlabel, font=("Segoe UI", 9, "bold"), anchor="w")).pack(fill="x")
+        rrow = reg("card_inner", tk.Frame(rcard))
+        rrow.pack(fill="x", pady=(4, 8))
+        reg("input", tk.Entry(rrow, textvariable=rvar, font=("Consolas", 10), relief="solid", bd=1)).pack(side="left", fill="x", expand=True, ipady=6, padx=(0, 8))
+        reg("btn_sec", tk.Button(rrow, text="Browse", relief="flat", bd=1, font=("Segoe UI", 9), padx=10, pady=6, cursor="hand2", command=lambda v=rvar: _pick_json(v))).pack(side="left")
+
+    ractions = reg("bg", tk.Frame(p_retest))
+    ractions.pack(fill="x", pady=(0, 8))
+    run_retest_btn = reg("btn_primary", tk.Button(ractions, text="Run Retest", relief="flat", bd=0, font=("Segoe UI", 9, "bold"), padx=14, pady=5, cursor="hand2"))
+    run_retest_btn.pack(side="left", padx=(0, 8))
+    export_retest_btn = reg("btn_sec", tk.Button(ractions, text="Export Markdown", relief="flat", bd=1, font=("Segoe UI", 9, "bold"), padx=12, pady=5, cursor="hand2"))
+    export_retest_btn.pack(side="left", padx=(0, 8))
+    for rstatus, rtext in (("fixed", "Mark Fixed"), ("still_reproducible", "Still Reproducible"), ("cannot_confirm", "Cannot Confirm")):
+        reg("btn_sec", tk.Button(ractions, text=rtext, relief="flat", bd=1, font=("Segoe UI", 9), padx=10, pady=5, cursor="hand2", command=lambda s=rstatus: _set_verdict(s))).pack(side="left", padx=2)
+
+    rtree_card = reg("card", tk.Frame(p_retest, bd=1, relief="solid", padx=2, pady=2))
+    rtree_card.pack(fill="both", expand=True, pady=(0, 10))
+    rcols = ("status", "severity", "check", "finding")
+    rtree = ttk.Treeview(rtree_card, columns=rcols, show="headings", height=10)
+    for cname, chead, cw in [("status", "Status", 150), ("severity", "Severity", 80), ("check", "Check", 90), ("finding", "Finding", 480)]:
+        rtree.heading(cname, text=chead)
+        rtree.column(cname, width=cw, anchor="w" if cname == "finding" else "center")
+    rtree.tag_configure("fixed", background="#f0fdf4", foreground="#166534")
+    rtree.tag_configure("still_reproducible", background="#fef2f2", foreground="#991b1b")
+    rtree.tag_configure("cannot_confirm", background="#f8fafc", foreground="#334155")
+    rtree_vsb = ttk.Scrollbar(rtree_card, orient="vertical", command=rtree.yview)
+    rtree.configure(yscrollcommand=rtree_vsb.set)
+    rtree.pack(side="left", fill="both", expand=True)
+    rtree_vsb.pack(side="right", fill="y")
+
+    reg("label", tk.Label(p_retest, text="Selected Finding Detail", font=("Segoe UI", 9, "bold"), anchor="w")).pack(fill="x")
+    rdetail = scrolledtext.ScrolledText(p_retest, height=7, font=("Consolas", 9), relief="solid", bd=1)
+    rdetail.pack(fill="x", pady=(4, 8))
+    reg("code", rdetail)
+
+    def _populate_retest(result: dict) -> None:
+        rtree.delete(*rtree.get_children())
+        rdetail.delete("1.0", "end")
+        retest_state["entries"] = result.get("entries") or []
+        labels = {"still_reproducible": "STILL REPRODUCIBLE", "fixed": "FIXED", "cannot_confirm": "CANNOT CONFIRM"}
+        for idx, entry in enumerate(retest_state["entries"]):
+            status = entry.get("status", "cannot_confirm")
+            rtree.insert("", "end", iid=str(idx), values=(
+                labels.get(status, status), (entry.get("severity") or "").upper(),
+                entry.get("check_id") or "", entry.get("title") or "",
+            ), tags=(status,))
+        if retest_state["entries"]:
+            rtree.selection_set("0")
+            rdetail.insert("end", json.dumps(retest_state["entries"][0], indent=2))
+        summary = result.get("summary") or {}
+        summary_var.set(f"Retest: {summary.get('fixed', 0)} fixed | {summary.get('still_reproducible', 0)} still reproducible | "
+                        f"{summary.get('cannot_confirm', 0)} cannot confirm | {summary.get('new_total', 0)} new")
+
+    def _read_json(path_text: str):
+        if not path_text.strip():
+            return None
+        return json.loads(pathlib.Path(path_text.strip()).read_text(encoding="utf-8"))
+
+    def _rerun_with_verdicts() -> None:
+        if retest_state["previous"] is None:
+            return
+        result = build_retest(retest_state["previous"], retest_state["current"], retest_state["verdicts"])
+        retest_state["result"] = result
+        _populate_retest(result)
+
+    def run_retest() -> None:
+        try:
+            previous = _read_json(prev_report_var.get())
+            current = _read_json(curr_report_var.get())
+        except Exception as exc:
+            messagebox.showerror("Report Error", f"Could not read a report: {type(exc).__name__}: {exc}")
+            return
+        if not previous:
+            messagebox.showwarning("Previous Report Required", "Choose the earlier JSON report first.")
+            return
+        retest_state["previous"], retest_state["current"] = previous, current
+        _rerun_with_verdicts()
+
+    def _set_verdict(status: str) -> None:
+        sel = rtree.selection()
+        if not sel:
+            messagebox.showinfo("Select Finding", "Select a finding in the list first.")
+            return
+        idx = int(sel[0])
+        if idx >= len(retest_state["entries"]):
+            return
+        retest_state["verdicts"][retest_state["entries"][idx]["key"]] = status
+        _rerun_with_verdicts()
+
+    def export_retest() -> None:
+        if not retest_state["result"]:
+            messagebox.showinfo("No Retest", "Run a retest first.")
+            return
+        fp = filedialog.asksaveasfilename(title="Save retest report", initialfile="retest-report.md",
+                                          defaultextension=".md", filetypes=[("Markdown", "*.md"), ("Text", "*.txt")])
+        if not fp:
+            return
+        pathlib.Path(fp).write_text(render_retest_markdown(retest_state["result"]), encoding="utf-8")
+        messagebox.showinfo("Saved", f"Retest report saved:\n{fp}")
+
+    def _on_retest_select(_evt=None) -> None:
+        sel = rtree.selection()
+        if not sel:
+            return
+        idx = int(sel[0])
+        if 0 <= idx < len(retest_state["entries"]):
+            rdetail.delete("1.0", "end")
+            rdetail.insert("end", json.dumps(retest_state["entries"][idx], indent=2))
+
+    rtree.bind("<<TreeviewSelect>>", _on_retest_select)
+    run_retest_btn.configure(command=run_retest)
+    export_retest_btn.configure(command=export_retest)
 
     # Page 4: Updates & About
     p3 = reg("bg", tk.Frame(main_container))

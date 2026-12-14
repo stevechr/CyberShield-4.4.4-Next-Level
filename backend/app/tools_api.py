@@ -721,3 +721,15 @@ def retest(payload: RetestIn):
     from app.retest import build_retest, render_retest_markdown
     result = build_retest(payload.previous, payload.current, payload.verdicts)
     return {"retest": result, "markdown": render_retest_markdown(result)}
+
+
+class CoverageLedgerIn(BaseModel):
+    report: dict = Field(default_factory=dict)
+
+
+@router.post("/coverage-ledger")
+def coverage_ledger(payload: CoverageLedgerIn):
+    """State which asset groups a report tested and which it left untested."""
+    from app.coverage import build_coverage_ledger, render_coverage_markdown
+    ledger = build_coverage_ledger(payload.report)
+    return {"ledger": ledger, "markdown": render_coverage_markdown(ledger)}

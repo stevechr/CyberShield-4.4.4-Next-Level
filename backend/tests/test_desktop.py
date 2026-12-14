@@ -1,4 +1,5 @@
 """Desktop app tests: optional licensing, offline audits."""
+import json
 import sys
 import threading
 import zipfile
@@ -45,6 +46,44 @@ def test_report_shows_scan_coverage():
     page = desk.render_html_report(report)
     assert "Ports probed:" in page and "65,535" in page
     assert "Open ports:" in page and "Web requests:" in page and "Duration:" in page
+
+
+def test_report_shows_coverage_ledger_headline():
+    report = {
+        "target": "example.test", "mode": "was", "scanned_at": "2026-12-14T00:00:00Z",
+        "findings": [],
+        "coverage": {"ports_probed": 1000, "pages_crawled": 4},
+        "active_scan": {"parameters_discovered": 5, "parameters_tested": 2,
+                        "forms_discovered": 1, "discovery": {"wordlist_entries": 10, "paths_tested": 4},
+                        "limitations": []},
+    }
+    page = desk.render_html_report(report)
+    assert "Coverage ledger" in page
+    assert "assets tested" in page
+    assert "HTTP parameters" in page
+
+
+def test_report_bundle_has_every_format_evidence_and_manifest(tmp_path):
+    report = {
+        "target": "example.test", "mode": "basic", "scanned_at": "2026-12-14T00:00:00Z",
+        "findings": [{"check_id": "HDR-001", "title": "Missing HSTS", "severity": "medium",
+                      "evidence": {"header": "strict-transport-security"}}],
+        "coverage": {"ports_probed": 20, "pages_crawled": 1},
+    }
+    path = desk.save_report_bundle(report, tmp_path / "bundle.zip")
+    assert path.suffix == ".zip" and path.stat().st_size > 0
+    with zipfile.ZipFile(path) as archive:
+        names = set(archive.namelist())
+        assert {"report.html", "report.pdf", "report.json", "report.csv",
+                "coverage.md", "evidence.json", "manifest.json"} <= names
+        manifest = json.loads(archive.read("manifest.json"))
+        assert manifest["target"] == "example.test"
+        assert manifest["files"]["report.pdf"]["sha256"]
+        assert manifest["integrity"]
+        pdf = archive.read("report.pdf")
+        assert pdf.startswith(b"%PDF-1.4")
+        evidence = json.loads(archive.read("evidence.json"))
+        assert evidence[0]["check_id"] == "HDR-001"
 
 
 def test_licensing_has_no_hardcoded_secrets_and_is_opt_in():

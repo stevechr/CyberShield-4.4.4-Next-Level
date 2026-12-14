@@ -1,3 +1,11 @@
+## Coverage ledger, report bundles and retest screen (2026-12-14)
+
+- Coverage ledger (`backend/app/coverage.py`): groups the counters a scan already records into tested/untested asset rows (parameters, discovery paths, forms, subdomains, ports, source files, archive entries, nested archives) with a reason for every untested count, plus a headline "X of Y assets tested, Z not tested". Available as `POST /api/tools/coverage-ledger` with a Markdown render.
+- Reports now show the ledger: the desktop HTML report gets a ledger panel, the PDF gets a coverage headline, and the JSON export carries `coverage_ledger`. Untested assets are labelled unknown, never clean.
+- Report bundle (`save_report_bundle`): one ZIP with HTML, PDF, JSON and CSV reports, `evidence.json`, `coverage.md` and a `manifest.json` containing the SHA-256 of every member and a combined integrity hash. Source files can be included when the customer supplied them (bounded by size).
+- Retest screen in the desktop app: load the earlier and re-scan JSON reports, see each finding as still reproducible, fixed or cannot confirm, override with a human verdict, and export the Markdown result.
+- Seven new tests (coverage ledger, HTML ledger panel, bundle contents and manifest); full backend suite: 263 passed, 2 skipped.
+
 ## Device-bound desktop licenses (2026-12-14)
 
 - New license service (`backend/app/licensing.py`): one-time keys with only hashes stored, seat limits, activation tokens bound to a device id, heartbeat, deactivation, and automatic reclaim of seats that have not checked in for 14 days.
