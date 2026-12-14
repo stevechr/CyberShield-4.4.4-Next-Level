@@ -14,7 +14,8 @@ Copy-Item dist/CybersoftShieldVA.exe desktop/dist/CybersoftShieldVA-windows.exe 
 Copy-Item dist/CybersoftShieldGuard.exe desktop/dist/CybersoftShieldGuard-windows.exe -Force
 $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe", "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
 if ($iscc) {
-  & $iscc desktop/installer.iss
+  $version = (Get-Content VERSION -Raw).Trim()
+  & $iscc "/DAppVersion=$version" desktop/installer.iss
   if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE" }
 } else {
   Write-Warning 'Inno Setup is not installed; the standalone .exe files were built, but the guided setup installer was skipped.'

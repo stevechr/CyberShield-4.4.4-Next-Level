@@ -43,7 +43,8 @@ jobs:
           New-Item -ItemType Directory -Force release | Out-Null
           Copy-Item dist/CybersoftShieldVA.exe release/CybersoftShieldVA-windows.exe
           Copy-Item dist/CybersoftShieldGuard.exe release/CybersoftShieldGuard-windows.exe
-          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" desktop/installer.iss
+          $version = (Get-Content VERSION -Raw).Trim()
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$version" desktop/installer.iss
           Copy-Item desktop/dist/CybersoftShield-Setup.exe release/CybersoftShield-Setup.exe
       - name: Build Linux applications
         if: matrix.platform == 'linux'
