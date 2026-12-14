@@ -115,6 +115,11 @@
   }
 
   document.addEventListener("DOMContentLoaded", () => {
+    // One motto on every page, so the brand width never shifts the tabs.
+    document.querySelectorAll(".site-header .brand small").forEach(el => {
+      el.textContent = "STAY AWARE. DEFEND WITH CARE.";
+      el.removeAttribute("style");
+    });
     document.querySelectorAll(".brand-mark").forEach(mark => {
       mark.innerHTML = '<img src="/cybersoft-shield-logo.svg" alt="Cybersoft Shield logo">';
     });
