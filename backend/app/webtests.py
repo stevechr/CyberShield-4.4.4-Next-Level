@@ -8,6 +8,7 @@ These complement the active engine and never read other users' data:
 * XXE: an entity pointing at a non-existent local file, judged only by expansion
   or parser errors, so no real file is read;
 * CSRF: POST forms without an anti-CSRF token field;
+* mixed content: http:// subresources on already-fetched HTTPS pages;
 * sensitive data: secrets accidentally rendered in crawled responses, masked;
 * IDOR surface: enumerable identifiers are listed, never requested with other IDs;
 * rate limiting: observed headers only, no request flooding.
@@ -117,6 +118,44 @@ def scan_sensitive_data(responses: list[dict], max_findings: int = 10) -> list[d
                 })
                 if len(findings) >= max_findings:
                     return findings
+    return findings
+
+
+_INSECURE_RESOURCE_RE = re.compile(
+    r"""(?:src|href|action)\s*=\s*["'](http://[^"' >]+)""", re.I)
+
+
+def scan_mixed_content(responses: list[dict], max_findings: int = 5) -> list[dict]:
+    """Find http:// resources loaded by already-fetched HTTPS pages."""
+    findings: list[dict] = []
+    seen: set[str] = set()
+    for response in responses or []:
+        page = response.get("url") or ""
+        if urlsplit(page).scheme != "https":
+            continue
+        path = urlsplit(page).path or "/"
+        insecure = []
+        for match in _INSECURE_RESOURCE_RE.finditer(response.get("body") or ""):
+            resource = match.group(1)
+            if resource not in insecure:
+                insecure.append(resource)
+        if not insecure or path in seen:
+            continue
+        seen.add(path)
+        findings.append({
+            "fingerprint": f"mixed-content:{path}",
+            "check_id": "WEB-MIXED",
+            "category": "Web Application",
+            "severity": "low",
+            "confidence": "high",
+            "title": "Mixed content: insecure resources on an HTTPS page",
+            "description": "The HTTPS page loads subresources over plain HTTP. Browsers block or warn about active mixed content, and the resources can be modified in transit.",
+            "evidence": {"path": path, "insecure_resources": insecure[:5],
+                         "count": len(insecure)},
+            "recommendation": "Serve every subresource over HTTPS (or protocol-relative URLs), enable HSTS, and add a Content-Security-Policy with upgrade-insecure-requests.",
+        })
+        if len(findings) >= max_findings:
+            break
     return findings
 
 
@@ -311,7 +350,7 @@ def run_supplemental_web_tests(fetch, parameters: list[dict], forms: list[dict],
                                max_redirect_params: int = 3, max_traversal_params: int = 2,
                                max_ssrf_params: int = 2, max_xxe_params: int = 2) -> dict:
     """Run every supplemental check within the shared request budget."""
-    findings = scan_sensitive_data(responses) + audit_forms(forms)
+    findings = scan_sensitive_data(responses) + audit_forms(forms) + scan_mixed_content(responses)
     counters = {"redirect_tested": 0, "traversal_tested": 0, "ssrf_tested": 0, "xxe_tested": 0}
     exhausted = False
     redirects = traversals = ssrf = xxe = 0
@@ -361,6 +400,7 @@ def run_supplemental_web_tests(fetch, parameters: list[dict], forms: list[dict],
         "exhausted": exhausted,
         "csrf_forms": len([f for f in findings if f.get("check_id") == "WEB-CSRF"]),
         "sensitive_matches": len([f for f in findings if f.get("check_id") == "WEB-DATA"]),
+        "mixed_content_pages": len([f for f in findings if f.get("check_id") == "WEB-MIXED"]),
         "idor_surface": inventory_idor_surface(parameters, discovered_urls or []),
         "rate_limit_headers": rate_limit_headers(responses),
     }

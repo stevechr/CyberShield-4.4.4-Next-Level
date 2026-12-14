@@ -5,6 +5,7 @@
 - The first run found two real defects, both fixed: a parameter named `url` was consumed by the redirect check so SSRF was never tested on it, and the fixture itself returned a SQL error for benign non-numeric input.
 - Current result: 10/10 planted signals detected, 0 false positives on clean endpoints (44 requests over 10 pages). `backend/tests/test_benchmark.py` enforces both gates as a regression test.
 - Added `docs/COMPETITIVE_ANALYSIS.md`: platform profiles, a capability matrix against Qualys, Tenable, Invicti, Acunetix, Burp Suite and Aikido, the implemented and gap lists, and the benchmark methodology. Competitor capabilities are documentation-level, not measured.
+- New mixed-content check (`WEB-MIXED`): already-fetched HTTPS pages are inspected for `http://` subresources, with no extra requests.
 
 ## XXE and authenticated IDOR/BOLA checks (2026-12-14)
 

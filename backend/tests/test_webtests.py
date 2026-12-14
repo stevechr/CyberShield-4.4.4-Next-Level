@@ -39,6 +39,22 @@ def test_scan_sensitive_data_skips_placeholders():
     assert scan_sensitive_data(responses) == []
 
 
+def test_scan_mixed_content_flags_http_resources_on_https_pages():
+    from app.webtests import scan_mixed_content
+
+    responses = [
+        {"url": "https://target.test/page", "status": 200,
+         "body": '<script src="http://cdn.example.com/app.js"></script><img src="http://img.example.com/a.png">'},
+        {"url": "http://target.test/plain", "status": 200, "body": '<img src="http://img.example.com/a.png">'},
+        {"url": "https://target.test/clean", "status": 200, "body": '<script src="https://cdn.example.com/app.js"></script>'},
+    ]
+    findings = scan_mixed_content(responses)
+    assert len(findings) == 1
+    assert findings[0]["check_id"] == "WEB-MIXED"
+    assert findings[0]["evidence"]["path"] == "/page"
+    assert findings[0]["evidence"]["count"] == 2
+
+
 def test_audit_forms_flags_post_without_token():
     forms = [
         {"action": "/profile", "method": "post", "fields": [{"name": "email"}, {"name": "name"}]},
