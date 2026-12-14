@@ -237,15 +237,15 @@ def test_pwned_password_range_only_accepts_sha1_prefix(monkeypatch):
 def test_desktop_downloads_and_version():
     from app.desktop_api import (
         LINUX_CHECKSUM_PATH, LINUX_VA_MEMBER, SETUP_RELEASE_URL,
-        VA_LINUX_RELEASE_URL, VA_WINDOWS_RELEASE_URL, WINDOWS_CHECKSUM_PATH,
+        VA_LINUX_RELEASE_URL, WINDOWS_CHECKSUM_PATH,
         _sha256_from_manifest,
     )
     with client() as c:
         v = c.get("/api/desktop/version").json()
         assert v["free"] is True
         assert "script_sha256" not in v and "agent" not in v
-        assert set(v["download_urls"]) == {"windows", "windows_setup", "linux"}
-        assert v["build_sha256"] == _sha256_from_manifest(WINDOWS_CHECKSUM_PATH, "CybersoftShieldVA-windows.exe")
+        assert set(v["download_urls"]) == {"windows_setup", "linux"}
+        assert "build_sha256" not in v
         assert v["linux_build_sha256"] == _sha256_from_manifest(LINUX_CHECKSUM_PATH, LINUX_VA_MEMBER)
         assert "guard" not in v
         assert c.get("/api/desktop/agent").status_code == 404
@@ -256,11 +256,9 @@ def test_desktop_downloads_and_version():
         assert linux.status_code == 307 and linux.headers["location"] == VA_LINUX_RELEASE_URL
         assert "macos" not in v["platforms"]
         assert c.get("/api/desktop/download/macos").status_code == 404
-        windows = c.get("/api/desktop/download/windows", follow_redirects=False)
-        assert windows.status_code == 307 and windows.headers["location"] == VA_WINDOWS_RELEASE_URL
+        assert c.get("/api/desktop/download/windows").status_code == 404
         setup = c.get("/api/desktop/setup", follow_redirects=False)
-        assert setup.status_code == 307
-        assert setup.headers["location"] == SETUP_RELEASE_URL
+        assert setup.status_code == 307 and setup.headers["location"] == SETUP_RELEASE_URL
         assert c.get("/api/desktop/download/nope").status_code == 404
 
 

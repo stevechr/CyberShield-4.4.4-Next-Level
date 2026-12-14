@@ -62,7 +62,7 @@ CyberShield provides one desktop application:
 
 - **Cybersoft Shield Desktop VA** - web/LAN/subnet and source/ZIP assessment, scheduled local scans and report export.
 
-The `Build Cybersoft Shield Desktop Apps` GitHub Actions workflow builds the application as standalone Windows and Linux executables. It generates SHA-256 manifests, uploads CI artifacts, and attaches assets to GitHub Releases when a `v*` tag is pushed. Run it manually from Actions for test builds. The source archive includes Windows and Linux local build scripts. Native binaries are not checked into this source archive; build them on their target OS or download the matching CI/release artifact.
+The `Build Cybersoft Shield Desktop Apps` GitHub Actions workflow builds the Windows setup installer and the Linux executable. It generates SHA-256 manifests, uploads CI artifacts, and attaches assets to GitHub Releases when a `v*` tag is pushed. Run it manually from Actions for test builds. The source archive includes Windows and Linux local build scripts. Native binaries are not checked into this source archive; build them on their target OS or download the matching CI/release artifact.
 
 Windows executables are not Authenticode-signed. Production distribution should add publisher signing and publish verified release assets before directing end users to install them.
 

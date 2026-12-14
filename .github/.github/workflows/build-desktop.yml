@@ -40,7 +40,6 @@ jobs:
         run: |
           pyinstaller --noconfirm --clean --onefile --windowed --name CybersoftShieldVA --paths backend --icon desktop/assets/cybersoft-shield.ico --add-data "desktop/assets/cyber-soft-shield-logo.png;assets" --add-data "desktop/assets/cybersoft-shield.ico;assets" desktop/shield_va_desktop.py
           New-Item -ItemType Directory -Force release | Out-Null
-          Copy-Item dist/CybersoftShieldVA.exe release/CybersoftShieldVA-windows.exe
           $version = (Get-Content VERSION -Raw).Trim()
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$version" desktop/installer.iss
           Copy-Item desktop/dist/CybersoftShield-Setup.exe release/CybersoftShield-Setup.exe
@@ -52,12 +51,6 @@ jobs:
           cp dist/CybersoftShieldVA release/CybersoftShieldVA-linux
           tar -czf release/CybersoftShield-Linux.tar.gz -C dist CybersoftShieldVA
           chmod 755 release/*
-      - name: Copy Windows builds to desktop dist staging
-        if: matrix.platform == 'windows'
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force desktop/dist | Out-Null
-          Copy-Item release/CybersoftShieldVA-windows.exe desktop/dist/CybersoftShieldVA-windows.exe
       - name: Copy Linux builds to desktop dist staging
         if: matrix.platform == 'linux'
         run: |

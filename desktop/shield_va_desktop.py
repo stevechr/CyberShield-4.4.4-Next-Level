@@ -98,7 +98,7 @@ def apply_app_icon(root: tk.Tk) -> None:
         except Exception:
             pass
 
-APP_VERSION = "4.13.0"
+APP_VERSION = "4.14.0"
 LICENSE_REQUIRED = os.environ.get("CS_REQUIRE_LICENSE", "").strip() == "1"
 DEFAULT_SERVER_URL = os.environ.get("CS_SHIELD_URL", "https://cybersoftshield.com")  # used only for "Check for Updates"
 CONFIG_DIR = pathlib.Path.home() / ".cybersoft-shield"
@@ -1829,7 +1829,7 @@ def launch_gui() -> None:
 
     root = tk.Tk()
     apply_app_icon(root)
-    root.title(f"Cybersoft Shield Desktop  v{APP_VERSION}")
+    root.title(f"Cybersoft Shield Vulnerability Scanner  v{APP_VERSION}")
     root.geometry("1160x800")
     root.minsize(960, 660)
 
@@ -1838,7 +1838,7 @@ def launch_gui() -> None:
         style.theme_use("clam")
 
     def _about_va():
-        messagebox.showinfo("About", f"Cybersoft Shield Desktop v{APP_VERSION}\n\nLocal web, network, and source security scanning.\nNo account required. Scans run on this computer.")
+        messagebox.showinfo("About", f"Cybersoft Shield Vulnerability Scanner v{APP_VERSION}\n\nStay Aware. Defend with Care.\n\nLocal web, network, and source security scanning.\nNo account required. Scans run on this computer.")
 
     def _open_license_dialog():
         if license_support is None:
@@ -1950,8 +1950,11 @@ def launch_gui() -> None:
 
     titlebar = tk.Frame(root, bg="#0a1422", padx=14, pady=7)
     titlebar.pack(side="top", fill="x")
-    tk.Label(titlebar, text="Cybersoft Shield  |  Desktop Security Scanner", bg="#0a1422", fg="#e7eefb", font=("Segoe UI", 10, "bold")).pack(side="left")
-    tk.Label(titlebar, text=f"v{APP_VERSION}  ?  local scan engine", bg="#0a1422", fg="#69d6b0", font=("Segoe UI", 9)).pack(side="right")
+    title_box = tk.Frame(titlebar, bg="#0a1422")
+    title_box.pack(side="left")
+    tk.Label(title_box, text="Cybersoft Shield  |  Vulnerability Scanner", bg="#0a1422", fg="#e7eefb", font=("Segoe UI", 10, "bold"), anchor="w").pack(anchor="w")
+    tk.Label(title_box, text="STAY AWARE. DEFEND WITH CARE.", bg="#0a1422", fg="#9fb0c9", font=("Segoe UI", 7, "bold"), anchor="w").pack(anchor="w")
+    tk.Label(titlebar, text=f"v{APP_VERSION}  ·  local scan engine", bg="#0a1422", fg="#69d6b0", font=("Segoe UI", 9)).pack(side="right")
 
     prefs = load_preferences()
     current_theme = [prefs["theme"]]
@@ -1990,7 +1993,7 @@ def launch_gui() -> None:
         return True
 
     # Root layout: Left Sidebar + 1px Divider + Right Workspace
-    sidebar = tk.Frame(root, width=248)
+    sidebar = tk.Frame(root, width=288)
     sidebar.pack(side="left", fill="y")
     sidebar.pack_propagate(False)
 
@@ -2015,7 +2018,7 @@ def launch_gui() -> None:
     brand_text.pack(side="left", fill="x", expand=True)
     brand_title = tk.Label(brand_text, text="CYBERSOFT SHIELD", font=("Segoe UI", 10, "bold"), anchor="w")
     brand_title.pack(fill="x")
-    brand_sub = tk.Label(brand_text, text="ENTERPRISE VA SUITE", font=("Segoe UI", 7, "bold"), anchor="w")
+    brand_sub = tk.Label(brand_text, text="ENTERPRISE", font=("Segoe UI", 7, "bold"), anchor="w")
     brand_sub.pack(fill="x")
 
     brand_sep = tk.Frame(sidebar, height=1)

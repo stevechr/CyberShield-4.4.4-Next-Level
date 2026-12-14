@@ -98,8 +98,6 @@ def _desktop_version() -> str:
 
 
 DESKTOP_VERSION = _desktop_version()
-DESKTOP_WIN_EXE_PATH = DESKTOP_DIST_DIR / "CybersoftShieldVA-windows.exe"
-DESKTOP_LINUX_BIN_PATH = DESKTOP_DIR / "dist" / "CybersoftShieldVA-linux"
 DESKTOP_SETUP_PATH = DESKTOP_DIST_DIR / "CybersoftShield-Setup.exe"
 WINDOWS_CHECKSUM_PATH = DESKTOP_DIR.parent / "frontend" / "downloads" / "SHA256SUMS-windows.txt"
 # Native builds are published as release assets: GitHub's browser uploader
@@ -107,7 +105,6 @@ WINDOWS_CHECKSUM_PATH = DESKTOP_DIR.parent / "frontend" / "downloads" / "SHA256S
 RELEASE_ASSET_BASE = ("https://github.com/stevechr/CyberShield-4.4.4-Next-Level"
                       "/releases/latest/download")
 SETUP_RELEASE_URL = f"{RELEASE_ASSET_BASE}/CybersoftShield-Setup.exe"
-VA_WINDOWS_RELEASE_URL = f"{RELEASE_ASSET_BASE}/CybersoftShieldVA-windows.exe"
 VA_LINUX_RELEASE_URL = f"{RELEASE_ASSET_BASE}/CybersoftShieldVA-linux"
 
 
@@ -126,15 +123,12 @@ def _sha256_from_manifest(path: pathlib.Path, filename: str) -> str | None:
 @router.get("/version")
 def desktop_version():
     """Return the latest desktop VA version and binary checksums for the in-app updater."""
-    exe_sha = _sha256_from_manifest(WINDOWS_CHECKSUM_PATH, "CybersoftShieldVA-windows.exe")
     setup_sha = _sha256_from_manifest(WINDOWS_CHECKSUM_PATH, "CybersoftShield-Setup.exe")
     return {
         "version": DESKTOP_VERSION,
-        "build_sha256": exe_sha,
         "setup_sha256": setup_sha,
         "linux_build_sha256": _sha256_from_manifest(LINUX_CHECKSUM_PATH, LINUX_VA_MEMBER),
         "download_urls": {
-            "windows": "/api/desktop/download/windows",
             "windows_setup": "/api/desktop/setup",
             "linux": "/api/desktop/download/linux",
         },
@@ -152,10 +146,8 @@ def download_windows_setup():
 
 @router.get("/download/{platform_name}")
 def download_desktop_tool(platform_name: str):
-    """Stream the standalone Windows or Linux desktop VA package."""
+    """Redirect to the Linux desktop VA package (Windows uses the setup installer)."""
     plat = platform_name.lower().strip()
-    if plat == "windows":
-        return RedirectResponse(VA_WINDOWS_RELEASE_URL, status_code=307)
     if plat == "linux":
         return RedirectResponse(VA_LINUX_RELEASE_URL, status_code=307)
-    raise HTTPException(404, "Supported platforms: windows, linux.")
+    raise HTTPException(404, "Supported platform: linux. Windows uses /api/desktop/setup.")

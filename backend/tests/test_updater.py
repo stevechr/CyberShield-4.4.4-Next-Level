@@ -120,23 +120,6 @@ def test_windows_setup_install_uses_all_users_for_program_files(monkeypatch, tmp
     assert str(exe) in captured[1]
 
 
-def test_windows_portable_install_stages_next_to_exe(monkeypatch, tmp_path):
-    captured = []
-    monkeypatch.setattr(up, "_start_windows_helper", lambda lines: captured.extend(lines))
-    monkeypatch.setattr(up.platform, "system", lambda: "Windows")
-    monkeypatch.setattr(up.sys, "frozen", True, raising=False)
-    exe = tmp_path / "CybersoftShieldVA.exe"
-    exe.write_bytes(b"MZ-old")
-    monkeypatch.setattr(up.sys, "executable", str(exe))
-    downloaded = tmp_path / "download.exe"
-    downloaded.write_bytes(b"MZ-new")
-
-    up.install(downloaded, {}, "va", "CybersoftShieldVA-windows.exe")
-
-    assert (tmp_path / "CybersoftShieldVA.exe.new").read_bytes() == b"MZ-new"
-    assert "move /y" in captured[0]
-
-
 def test_api_publishes_update_hashes():
     from app import desktop_api
 
@@ -187,20 +170,20 @@ def test_fetch_version_info_falls_back_to_github_release(monkeypatch):
             return _FakeResponse(json.dumps({
                 "tag_name": "v9.9.9",
                 "assets": [
-                    {"name": "CybersoftShieldVA-windows.exe", "browser_download_url": "https://example.test/va.exe"},
+                    {"name": "CybersoftShield-Setup.exe", "browser_download_url": "https://example.test/setup.exe"},
                     {"name": "SHA256SUMS-windows.txt", "browser_download_url": "https://example.test/sums.txt"},
                 ],
             }).encode())
         if url == "https://example.test/sums.txt":
-            return _FakeResponse(("a" * 64 + " *CybersoftShieldVA-windows.exe\n").encode())
+            return _FakeResponse(("a" * 64 + " *CybersoftShield-Setup.exe\n").encode())
         raise OSError("unexpected " + url)
 
     monkeypatch.setattr(up, "DEFAULT_UPDATE_BASE", "https://official.test")
     monkeypatch.setattr(up.urllib.request, "urlopen", fake_urlopen)
     info = up.fetch_version_info("https://broken.test")
     assert info["version"] == "9.9.9"
-    assert info["build_sha256"] == "a" * 64
-    assert info["download_urls"]["windows"] == "https://example.test/va.exe"
+    assert info["setup_sha256"] == "a" * 64
+    assert info["download_urls"]["windows_setup"] == "https://example.test/setup.exe"
     assert info["source"] == "github"
     assert seen[0] == "https://broken.test/api/desktop/version"
     assert "https://official.test/api/desktop/version" in seen

@@ -1,4 +1,4 @@
-# CyberSoft Shield Desktop Application - 4.13.0
+# CyberSoft Shield Desktop Application - 4.14.0
 
 This release contains one desktop security tool with improved policy checks, more precise exposure validation, higher-confidence local secret detection, and memory-aware scan concurrency.
 
@@ -21,7 +21,7 @@ The desktop app runs on your own PC, so it scans a much wider surface than the s
 
 Python 3.12+ and Tk support are recommended. The desktop app has no third-party runtime dependencies.
 
-**Windows:** run `CybersoftShield-Setup.exe`, read and accept the terms, continue through the setup pages, then select **Install**. The wizard installs the app, adds Start Menu shortcuts, and can add an optional desktop shortcut. The standalone `CybersoftShieldVA-windows.exe` is also available for portable use.
+**Windows:** run `CybersoftShield-Setup.exe`, read and accept the terms, continue through the setup pages, then select **Install**. The wizard installs the app, adds Start Menu shortcuts, and can add an optional desktop shortcut.
 
 **macOS:** a native macOS application bundle is not currently provided. The published desktop downloads are for Windows and Linux.
 

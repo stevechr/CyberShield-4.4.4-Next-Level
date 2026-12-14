@@ -7,7 +7,6 @@ pyinstaller --noconfirm --clean --onefile --windowed --name CybersoftShieldVA `
   --icon desktop/assets/cybersoft-shield.ico `
   --add-data "backend/app/wordlists;app/wordlists" `
   --add-data "desktop/assets/cyber-soft-shield-logo.png;assets" --add-data "desktop/assets/cybersoft-shield-emblem.png;assets" desktop/shield_va_desktop.py
-Copy-Item dist/CybersoftShieldVA.exe desktop/dist/CybersoftShieldVA-windows.exe -Force
 $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe", "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
 if ($iscc) {
   $version = (Get-Content VERSION -Raw).Trim()

@@ -106,11 +106,9 @@ def _github_version_info(timeout: float = 8.0) -> dict:
 
     return {
         "version": tag,
-        "build_sha256": sums.get("CybersoftShieldVA-windows.exe"),
         "setup_sha256": sums.get("CybersoftShield-Setup.exe"),
         "linux_build_sha256": sums.get("CybersoftShieldVA-linux"),
         "download_urls": {
-            "windows": asset("CybersoftShieldVA-windows.exe"),
             "windows_setup": asset("CybersoftShield-Setup.exe"),
             "linux": asset("CybersoftShieldVA-linux"),
         },
@@ -164,7 +162,7 @@ def asset_for(info: dict) -> tuple[str, str, str] | None:
         setup_url = urls.get("windows_setup")
         if setup_sha and setup_url:
             return setup_url, setup_sha, "CybersoftShield-Setup.exe"
-        return urls.get("windows"), info.get("build_sha256"), "CybersoftShieldVA-windows.exe"
+        return None
 
     if system == "Linux" and frozen:
         return urls.get("linux"), info.get("linux_build_sha256"), "CybersoftShieldVA-linux"
@@ -243,17 +241,7 @@ def install(downloaded: pathlib.Path, info: dict, app: str, filename: str) -> st
                 f'start "" "{exe}"',
             ])
             return "The installer will finish the update and reopen the app."
-        exe = pathlib.Path(sys.executable).resolve()
-        staged = exe.with_name(exe.name + ".new")
-        try:
-            shutil.copyfile(downloaded, staged)
-        except OSError as exc:
-            raise RuntimeError(
-                "Windows did not allow writing next to the app. Close other copies, "
-                "or install the update with the setup installer."
-            ) from exc
-        _start_windows_helper([f'move /y "{staged}" "{exe}" >nul', f'start "" "{exe}"'])
-        return "The app will restart with the new version."
+        raise RuntimeError("Windows updates must use the setup installer.")
 
     if system == "Linux" and frozen:
         exe = pathlib.Path(sys.executable).resolve()
