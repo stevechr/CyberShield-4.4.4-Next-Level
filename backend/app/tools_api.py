@@ -706,3 +706,18 @@ def report_compare(payload: ReportCompareIn):
     from app.report_compare import compare_reports, render_comparison_markdown
     comparison = compare_reports(payload.previous, payload.current)
     return {"comparison": comparison, "markdown": render_comparison_markdown(comparison)}
+
+
+class RetestIn(BaseModel):
+    previous: dict = Field(default_factory=dict)
+    current: dict | None = None
+    # Optional human verdicts: finding key -> still_reproducible, fixed, cannot_confirm.
+    verdicts: dict = Field(default_factory=dict)
+
+
+@router.post("/retest")
+def retest(payload: RetestIn):
+    """State each earlier finding as still reproducible, fixed, or cannot confirm."""
+    from app.retest import build_retest, render_retest_markdown
+    result = build_retest(payload.previous, payload.current, payload.verdicts)
+    return {"retest": result, "markdown": render_retest_markdown(result)}

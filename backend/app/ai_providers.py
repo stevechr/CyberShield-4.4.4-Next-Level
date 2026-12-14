@@ -21,6 +21,15 @@ PROVIDERS = {
 }
 
 
+def _bounded_int(name: str, default: int, low: int, high: int) -> int:
+    """Read a bounded integer budget from the environment, never trusting it raw."""
+    try:
+        value = int(os.getenv(name, str(default)))
+    except (TypeError, ValueError):
+        value = default
+    return max(low, min(high, value))
+
+
 def provider_catalog() -> list[dict]:
     configured = os.getenv("CYBERSHIELD_AI_PROVIDER", "").strip().lower()
     return [{"id": key, **{k: v for k, v in meta.items() if k != "base_url"},
@@ -48,4 +57,8 @@ def get_provider_config():
         timeout = 25.0
     return {"provider": provider, "label": meta["label"], "base_url": base,
             "model": model, "api_key": key, "timeout": timeout,
-            "local": meta["kind"] == "local", "multi_agent": os.getenv("CYBERSHIELD_AI_AGENT_MODE", "multi").lower() != "single"}
+            "local": meta["kind"] == "local", "multi_agent": os.getenv("CYBERSHIELD_AI_AGENT_MODE", "multi").lower() != "single",
+            # Hard per-assessment budgets: model calls, total tokens and prompt size.
+            "max_calls": _bounded_int("CYBERSHIELD_AI_MAX_CALLS", 3, 1, 8),
+            "max_tokens": _bounded_int("CYBERSHIELD_AI_MAX_TOKENS", 60000, 1000, 500000),
+            "max_prompt_chars": _bounded_int("CYBERSHIELD_AI_MAX_PROMPT_CHARS", 24000, 2000, 200000)}
