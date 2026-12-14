@@ -565,12 +565,14 @@ def run_deep_va(host: str, tier: str, base_result: dict) -> dict:
                         "body": res.get("body_snippet", ""), "error": None}
 
             active = run_active_assessment(_active_fetch, active_base, max_pages=4, max_params=2,
-                                           max_requests=30, max_template_probes=6)
+                                           max_requests=60, max_template_probes=6,
+                                           max_discovery_paths=20)
             findings.extend(active["findings"])
             base_result["active_scan"] = active["summary"]
             checks.append({"type": "active_web_assessment", "status": "passed",
                            "evidence": {"pages": active["summary"]["pages_crawled"],
                                         "parameters": active["summary"]["parameters_tested"],
+                                        "paths": (active["summary"].get("discovery") or {}).get("paths_found", 0),
                                         "requests": active["summary"]["requests_made"]}})
         except Exception as exc:
             checks.append({"type": "active_web_assessment", "status": "failed", "evidence": {"reason": type(exc).__name__}})

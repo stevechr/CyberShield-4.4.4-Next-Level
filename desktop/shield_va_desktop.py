@@ -756,12 +756,13 @@ def scan_host(target: str, advanced: bool = False, profile: str | None = None, p
                             "body": probe_res.get("body", ""), "error": None}
 
                 active = run_active_assessment(_active_fetch, active_base, max_pages=20, max_params=8,
-                                               max_requests=140)
+                                               max_requests=500, max_discovery_paths=250)
                 findings.extend(active["findings"])
                 active_scan = active["summary"]
                 checks.append({"check": "active_web_assessment", "status": "passed",
                                "detail": f"{active_scan['pages_crawled']} pages, "
                                          f"{active_scan['parameters_tested']} parameters, "
+                                         f"{((active_scan.get('discovery') or {}).get('paths_found', 0))} hidden paths, "
                                          f"{active_scan['requests_made']} requests"})
             except Exception as exc:
                 checks.append({"check": "active_web_assessment", "status": "failed", "detail": type(exc).__name__})
@@ -794,6 +795,7 @@ def scan_host(target: str, advanced: bool = False, profile: str | None = None, p
             "http_probes": sum(1 for c in checks if "_probe:" in str(c.get("check", ""))),
             "pages_crawled": (active_scan or {}).get("pages_crawled", 0),
             "parameters_tested": (active_scan or {}).get("parameters_tested", 0),
+            "paths_discovered": ((active_scan or {}).get("discovery") or {}).get("paths_found", 0),
             "active_requests": (active_scan or {}).get("requests_made", 0),
             "elapsed_seconds": round(time.monotonic() - started_at, 1),
         },
@@ -1063,6 +1065,8 @@ def render_html_report(report: dict, variant: str = "with_recommendations") -> s
         cov_bits.append(f"<span><b>Web requests:</b> {int(cov['active_requests'])}</span>")
     if cov.get("pages_crawled"):
         cov_bits.append(f"<span><b>Pages crawled:</b> {int(cov['pages_crawled'])}</span>")
+    if cov.get("paths_discovered"):
+        cov_bits.append(f"<span><b>Hidden paths:</b> {int(cov['paths_discovered'])}</span>")
     if cov.get("elapsed_seconds"):
         cov_bits.append(f"<span><b>Duration:</b> {cov['elapsed_seconds']}s</span>")
     coverage_meta = "".join(cov_bits)

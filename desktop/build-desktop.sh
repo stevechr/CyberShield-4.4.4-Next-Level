@@ -5,6 +5,7 @@ python -m pip install --upgrade pyinstaller
 mkdir -p desktop/dist
 pyinstaller --noconfirm --clean --onefile --windowed --name CybersoftShieldVA \
   --paths backend \
+  --add-data "backend/app/wordlists:app/wordlists" \
   --add-data "desktop/assets/cyber-soft-shield-logo.png:assets" --add-data "desktop/assets/cybersoft-shield-emblem.png:assets" desktop/shield_va_desktop.py
 pyinstaller --noconfirm --clean --onefile --windowed --name CybersoftShieldGuard \
   --paths desktop --collect-submodules agent \

@@ -30,10 +30,14 @@ import json
 import re
 from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
 
+from app.wordlists import load_wordlist
+
 MAX_BODY_CHARS = 262_144
 DEFAULT_MAX_PAGES = 20
 DEFAULT_MAX_PARAMS = 8
 DEFAULT_MAX_REQUESTS = 160
+DEFAULT_MAX_DISCOVERY_PATHS = 0
+DEFAULT_MAX_DISCOVERY_FINDINGS = 40
 
 _SKIP_EXTENSIONS = {
     ".7z", ".avi", ".bmp", ".css", ".csv", ".doc", ".docx", ".eot", ".exe", ".gif",
@@ -281,6 +285,182 @@ def crawl_site(fetch, base_url: str, max_pages: int = DEFAULT_MAX_PAGES,
         "sitemap_urls": sitemap_urls[:100],
         "robots": robots,
         "requests": budget.used,
+        "_responses": responses,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Wordlist path discovery
+# ---------------------------------------------------------------------------
+
+_SOFT_404_TOKEN = "__cybershield_probe_7f3a9c__"
+_INTERESTING_STATUS = {200, 201, 204, 301, 302, 303, 307, 308, 401, 403}
+
+_SENSITIVE_PATH_RE = re.compile(
+    r"(?:^|/)(?:\.env|\.git|\.svn|\.hg|\.bzr|\.ds_store|\.htaccess|\.htpasswd|"
+    r"id_rsa|\.ssh|\.aws|\.kube|\.docker|credentials|secrets?|passwd|shadow|"
+    r"wp-config)(?:[./]|$)|\.(?:pem|key)$|(?:^|/)token", re.I)
+_BACKUP_PATH_RE = re.compile(
+    r"backup|(?:^|/)(?:bak|old|archive|dump|db|database|sql)(?:[./]|$)|"
+    r"\.(?:sql|zip|tar|tgz|gz|rar|7z|bak)$", re.I)
+_ADMIN_PATH_RE = re.compile(
+    r"admin|phpinfo|server-(?:status|info)|actuator|console|manager|"
+    r"h2-console|druid|jolokia|debug|profiler|telescope|horizon|_debugbar|"
+    r"login|signin|dashboard|webmail|phpmyadmin|adminer", re.I)
+_DOCS_PATH_RE = re.compile(
+    r"swagger|openapi|api-docs|apidocs|graphql|graphiql|wsdl|\.well-known|"
+    r"metrics|prometheus|health", re.I)
+
+
+def _page_signature(body: str, drop: tuple[str, ...] = ()) -> str:
+    """Normalize a body so a custom error page matches itself across paths."""
+    text = re.sub(r"\s+", " ", (body or "").lower())
+    for item in drop:
+        value = (item or "").lower().rstrip("/")
+        if value and value != "/":
+            text = text.replace(value, "")
+    text = text.replace(_SOFT_404_TOKEN, "")
+    return re.sub(r"\d+", "#", text)[:4000]
+
+
+def _title_of(body: str) -> str:
+    match = re.search(r"<title[^>]*>(.*?)</title>", body or "", re.I | re.S)
+    return re.sub(r"\s+", " ", html.unescape(match.group(1)).lower()).strip()[:200] if match else ""
+
+
+def _is_soft_404(candidate: dict, baseline: dict) -> bool:
+    """True when the server answers the same way for every unknown path."""
+    if not baseline.get("status") or candidate.get("status") != baseline["status"]:
+        return False
+    if candidate["status"] in (301, 302, 303, 307, 308):
+        base_loc = (baseline.get("headers") or {}).get("location", "").replace(_SOFT_404_TOKEN, "")
+        loc = (candidate.get("headers") or {}).get("location", "").replace(_SOFT_404_TOKEN, "")
+        return base_loc.rstrip("/") == loc.rstrip("/")
+    if candidate["status"] != 200:
+        return False
+    drop = (urlsplit(candidate.get("url") or "").path, urlsplit(baseline.get("url") or "").path)
+    base_sig = _page_signature(baseline.get("body"), drop)
+    sig = _page_signature(candidate.get("body"), drop)
+    if base_sig and sig == base_sig:
+        return True
+    base_title, title = _title_of(baseline.get("body")), _title_of(candidate.get("body"))
+    if base_title and base_title == title:
+        return True
+    return (bool(base_sig) and len(base_sig) < 5000
+            and abs(len(sig) - len(base_sig)) <= max(16, int(len(base_sig) * 0.02)))
+
+
+def _classify_discovered(path: str) -> tuple[str, str]:
+    """Map a discovered path to a severity and a short kind."""
+    if _SENSITIVE_PATH_RE.search(path):
+        return "high", "sensitive file"
+    if _BACKUP_PATH_RE.search(path):
+        return "high", "backup or data dump"
+    if _ADMIN_PATH_RE.search(path):
+        return "medium", "admin interface"
+    if _DOCS_PATH_RE.search(path):
+        return "low", "documentation endpoint"
+    return "info", "reachable path"
+
+
+def _discovery_finding(row: dict, severity: str, kind: str) -> dict | None:
+    if severity == "info" or row.get("status") not in (200, 201, 204):
+        return None
+    titles = {
+        "high": f"Sensitive file or backup is publicly accessible: {row['path']}",
+        "medium": f"Administrative or diagnostic interface is accessible: {row['path']}",
+        "low": f"API documentation or metrics endpoint is accessible: {row['path']}",
+    }
+    recommendations = {
+        "high": "Remove the file from the web root, block dotfiles and backup extensions at the server, and rotate any exposed secrets.",
+        "medium": "Require authentication, restrict the interface by network or role, and remove diagnostics from production.",
+        "low": "Restrict documentation and metrics endpoints to trusted networks or authenticated users.",
+    }
+    return {
+        "fingerprint": f"discovery:{row['path']}",
+        "check_id": "ACT-DISC",
+        "category": "Active Web Assessment",
+        "severity": severity,
+        "confidence": "high",
+        "title": titles.get(severity, f"Hidden path discovered: {row['path']}"),
+        "description": f"Wordlist discovery found a {kind} that responds openly to unauthenticated GET requests.",
+        "evidence": {"path": row["path"], "status": row["status"],
+                     "content_type": row.get("content_type", ""),
+                     "body_length": row.get("body_length", 0),
+                     "redirect": row.get("redirect", "")},
+        "recommendation": recommendations.get(severity, "Review whether this path should be public."),
+    }
+
+
+def discover_paths(fetch, base_url: str, budget: RequestBudget, wordlist: list[str],
+                   max_paths: int | None = None, skip_paths: tuple | list = (),
+                   max_findings: int = DEFAULT_MAX_DISCOVERY_FINDINGS) -> dict:
+    """Probe a wordlist against one origin and report real (non-soft-404) hits."""
+    if not wordlist:
+        return {"tested": 0, "found": [], "urls": [], "findings": [], "exhausted": False,
+                "soft_404": None, "_responses": []}
+    scheme, host, port = _base_parts(base_url)
+    netloc = host if port in (80, 443) else f"{host}:{port}"
+    seed = urlunsplit((scheme, netloc, "/", "", ""))
+    skip = set()
+    for item in skip_paths:
+        value = str(item or "")
+        skip.add(value if value.startswith("/") else "/" + value)
+        skip.add((value.rstrip("/") or "/") + "/")
+
+    baseline = _fetch_checked(fetch, urljoin(seed, f"/{_SOFT_404_TOKEN}"), budget)
+    soft_404 = {
+        "status": baseline.get("status"),
+        "custom": bool(baseline.get("status") == 200),
+        "body_length": len(baseline.get("body") or ""),
+    }
+
+    limit = len(wordlist) if max_paths is None else max(0, int(max_paths))
+    rows: list[dict] = []
+    findings: list[dict] = []
+    responses: list[dict] = []
+    tested = 0
+    exhausted = False
+    try:
+        for entry in wordlist:
+            if tested >= limit:
+                break
+            path = entry if entry.startswith("/") else "/" + entry
+            if path in skip or _UNSAFE_PATH_RE.search(path):
+                continue
+            tested += 1
+            response = _fetch_checked(fetch, urljoin(seed, path), budget)
+            if response.get("status") is None:
+                continue
+            if response["status"] not in _INTERESTING_STATUS:
+                continue
+            if _is_soft_404(response, baseline):
+                continue
+            row = {
+                "path": path,
+                "url": response["url"],
+                "status": response["status"],
+                "content_type": (response["headers"].get("content-type") or "")[:80],
+                "body_length": len(response.get("body") or ""),
+                "redirect": (response["headers"].get("location") or "")[:300],
+            }
+            rows.append(row)
+            if response["status"] in (200, 201, 204):
+                responses.append(response)
+            severity, kind = _classify_discovered(path)
+            finding = _discovery_finding(row, severity, kind)
+            if finding and len(findings) < max_findings:
+                findings.append(finding)
+    except BudgetExhausted:
+        exhausted = True
+
+    return {
+        "tested": tested,
+        "found": rows,
+        "urls": [row["url"] for row in rows],
+        "findings": findings,
+        "exhausted": exhausted,
+        "soft_404": soft_404,
         "_responses": responses,
     }
 
@@ -655,16 +835,40 @@ def run_active_assessment(fetch, base_url: str, spec_text: str | None = None,
                           max_params: int = DEFAULT_MAX_PARAMS,
                           max_requests: int = DEFAULT_MAX_REQUESTS,
                           max_template_probes: int = 12,
-                          templates: list[dict] | None = None) -> dict:
-    """Run crawl, template matching, API import and bounded differential checks."""
+                          templates: list[dict] | None = None,
+                          wordlist: list[str] | None = None,
+                          max_discovery_paths: int = DEFAULT_MAX_DISCOVERY_PATHS) -> dict:
+    """Run crawl, wordlist discovery, template matching, API import and bounded differential checks."""
     budget = RequestBudget(max_requests)
     limitations: list[str] = []
     crawl = crawl_site(fetch, base_url, max_pages=max_pages, max_depth=max_depth, budget=budget)
     responses = crawl.pop("_responses", [])
+    base = crawl["base_url"]
+
+    # Wordlist discovery: real paths only, with soft-404 suppression.
+    discovery = None
+    words: list[str] = []
+    if max_discovery_paths > 0 and budget.used < budget.limit:
+        words = wordlist if wordlist is not None else load_wordlist("common")
+        fetched_paths = {urlsplit(r["url"]).path for r in responses}
+        try:
+            discovery = discover_paths(fetch, base, budget, words,
+                                       max_paths=max_discovery_paths,
+                                       skip_paths=fetched_paths)
+        except Exception as exc:
+            limitations.append(f"Wordlist discovery failed: {type(exc).__name__}.")
+        if discovery:
+            responses.extend(discovery.pop("_responses", []))
+            crawl["discovered_urls"] = list(dict.fromkeys(
+                crawl["discovered_urls"] + discovery["urls"]))[:300]
+            if discovery["exhausted"]:
+                limitations.append("Wordlist discovery stopped at the request budget.")
+            if not words:
+                limitations.append("The bundled wordlist was not found; path discovery was skipped.")
+                discovery = None
 
     # Probe the template paths once each, skipping anything already fetched.
     fetched_paths = {urlsplit(r["url"]).path for r in responses}
-    base = crawl["base_url"]
     for path in template_probe_paths(templates)[:max_template_probes]:
         if path in fetched_paths:
             continue
@@ -732,6 +936,8 @@ def run_active_assessment(fetch, base_url: str, spec_text: str | None = None,
     limitations.append("Reflection and error signatures are candidates, not proof of exploitability; confirm them manually.")
 
     findings = template_findings + differential_findings
+    if discovery:
+        findings.extend(discovery["findings"])
     if graphql:
         findings.append({
             "fingerprint": f"graphql:introspection:{graphql['endpoint']}",
@@ -755,6 +961,13 @@ def run_active_assessment(fetch, base_url: str, spec_text: str | None = None,
         "templates_matched": len(template_findings),
         "forms_discovered": len(crawl["forms"]),
         "sitemap_urls": len(crawl["sitemap_urls"]),
+        "discovery": ({
+            "wordlist_entries": len(words),
+            "paths_tested": discovery["tested"],
+            "paths_found": len(discovery["found"]),
+            "soft_404": discovery["soft_404"],
+            "found": discovery["found"][:50],
+        } if discovery else None),
         "api": ({k: v for k, v in api.items() if k != "endpoints"} | {"sample_endpoints": api["endpoints"][:20]}) if api else None,
         "graphql": graphql,
         "differential": differential,
