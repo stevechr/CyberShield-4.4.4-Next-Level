@@ -366,7 +366,7 @@ def test_branded_report_variants_and_current_desktop_version():
     assert "recommendation" not in scan_only.lower()
     assert "Configure a restrictive policy" in full
     assert "Configure a restrictive policy" not in no_recommendation
-    assert desk.APP_VERSION == "4.10.0"
+    assert desk.APP_VERSION == "4.11.0"
     assert b"CRITICAL" in desk.render_pdf_report(report, "scan_only")
 
 
@@ -392,3 +392,67 @@ def test_branded_pdf_report_paginates_without_dropping_tail_findings():
     pages = len(re.findall(rb"/Type /Page\b", pdf))
     assert pages >= 2
     assert b"Pagination test finding 45" in pdf
+
+
+def test_scan_profiles_are_basic_standard_and_deep_with_legacy_aliases():
+    assert desk.SCAN_PROFILES == ("basic", "standard", "deep")
+    assert desk.normalize_scan_profile("basic") == "basic"
+    assert desk.normalize_scan_profile("standard") == "standard"
+    assert desk.normalize_scan_profile("deep") == "deep"
+    assert desk.normalize_scan_profile("advanced") == "deep"
+    assert desk.normalize_scan_profile("was") == "deep"
+    assert desk.normalize_scan_profile(advanced=True) == "deep"
+
+
+def test_credentials_build_headers_and_never_leak_secrets():
+    basic = desk.build_auth_headers({"type": "basic", "username": "alice", "password": "s3cret"})
+    assert basic["Authorization"].startswith("Basic ")
+    assert desk.build_auth_headers({"type": "bearer", "token": "tok-123"}) == {"Authorization": "Bearer tok-123"}
+    assert desk.build_auth_headers({"type": "cookie", "cookie": "a=1; b=2"}) == {"Cookie": "a=1; b=2"}
+    assert desk.build_auth_headers({"type": "none"}) == {}
+
+    calls = []
+
+    def fake_probe(*args, **kwargs):
+        calls.append((args, kwargs))
+        return {"set_cookies": ["session=abc; Path=/; HttpOnly"], "body": "Welcome back", "status_code": 200}
+
+    headers, summary = desk.resolve_auth_headers(
+        {"type": "form", "login_url": "https://example.test/login", "username": "alice",
+         "password": "s3cret", "success_text": "Welcome back"},
+        "example.test", "127.0.0.1", 443, True, probe=fake_probe)
+    assert headers == {"Cookie": "session=abc"}
+    assert summary == {"mode": "form", "applied": True, "cookies": 1}
+    assert calls and calls[0][1]["method"] == "POST"
+    assert "s3cret" not in json.dumps(summary)
+
+
+def test_base64_credentials_are_applied_but_not_stored(local_server):
+    report = desk.scan_host(f"http://127.0.0.1:{local_server}", profile="basic",
+                            credentials={"type": "basic", "username": "alice", "password": "s3cret"})
+    assert report["authentication"] == {"mode": "basic", "applied": True}
+    dumped = json.dumps(report)
+    assert "s3cret" not in dumped and "YWxpY2U" not in dumped
+
+
+def test_scan_history_profiles_and_project_round_trip(tmp_path):
+    report = {"target": "example.test", "mode": "deep", "risk_score": 42,
+              "findings": [{"severity": "high", "title": "Missing HSTS"}]}
+    summary = desk.save_scan_profile(report, directory=tmp_path)
+    assert summary["target"] == "example.test" and summary["findings"] == 1
+    rows = desk.list_scan_profiles(tmp_path)
+    assert [row["id"] for row in rows] == [summary["id"]]
+    entry = desk.load_scan_profile(summary["id"], tmp_path)
+    assert entry["report"]["risk_score"] == 42
+
+    project = desk.save_scan_project([entry], tmp_path / "project.cssproj")
+    loaded = desk.load_scan_project(project)
+    assert loaded[0]["report"]["target"] == "example.test"
+    imported_dir = tmp_path / "imported"
+    assert desk.import_scan_profiles(loaded, imported_dir) == 1
+    assert len(desk.list_scan_profiles(imported_dir)) == 1
+
+    assert desk.delete_scan_profile(summary["id"], tmp_path) is True
+    assert desk.list_scan_profiles(tmp_path) == []
+    desk.save_scan_profile(report, directory=tmp_path)
+    assert desk.clear_scan_history(tmp_path) == 1

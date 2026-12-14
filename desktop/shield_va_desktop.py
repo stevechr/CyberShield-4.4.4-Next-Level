@@ -27,7 +27,7 @@ import webbrowser
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlencode
 
 try:
     import updater as update_support
@@ -98,7 +98,7 @@ def apply_app_icon(root: tk.Tk) -> None:
         except Exception:
             pass
 
-APP_VERSION = "4.10.0"
+APP_VERSION = "4.11.0"
 LICENSE_REQUIRED = os.environ.get("CS_REQUIRE_LICENSE", "").strip() == "1"
 DEFAULT_SERVER_URL = os.environ.get("CS_SHIELD_URL", "https://cybersoftshield.com")  # used only for "Check for Updates"
 CONFIG_DIR = pathlib.Path.home() / ".cybersoft-shield"
@@ -106,6 +106,24 @@ SCHEDULES_FILE = CONFIG_DIR / "schedules.json"
 ASSETS_FILE = CONFIG_DIR / "assets.json"
 PREFS_FILE = CONFIG_DIR / "preferences.json"
 REPORTS_DIR = CONFIG_DIR / "reports"
+HISTORY_DIR = CONFIG_DIR / "history"
+PROJECT_FORMAT = "cybersoft-shield-project"
+PROJECT_VERSION = 1
+
+# The three scan tiers shown in the desktop apps. Legacy names are still
+# accepted so old scheduled jobs, CLI calls and saved projects keep working.
+SCAN_PROFILES = ("basic", "standard", "deep")
+PROFILE_LABELS = {"basic": "Basic", "standard": "Standard", "deep": "Deep"}
+_PROFILE_ALIASES = {"advanced": "deep", "was": "deep", "vmdr": "deep", "full": "deep"}
+
+
+def normalize_scan_profile(profile: str | None = None, advanced: bool = False) -> str:
+    """Map a profile name (including legacy ones) to basic, standard, deep or exhaustive."""
+    prof = (profile or "").strip().lower()
+    if not prof:
+        prof = "deep" if advanced else "basic"
+    return _PROFILE_ALIASES.get(prof, prof)
+
 
 DEFAULT_PREFERENCES = {"theme": "light", "server_url": DEFAULT_SERVER_URL, "confirm_exit": True}
 
@@ -134,6 +152,142 @@ def save_preferences(prefs: dict, path: pathlib.Path | None = None) -> pathlib.P
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(json.dumps(clean, indent=2), encoding="utf-8")
     return target
+
+
+def _history_dir(directory: pathlib.Path | None = None) -> pathlib.Path:
+    return pathlib.Path(directory) if directory else HISTORY_DIR
+
+
+def _profile_summary(entry: dict) -> dict:
+    report = entry.get("report") or {}
+    return {
+        "id": entry.get("id"),
+        "name": entry.get("name"),
+        "target": entry.get("target") or report.get("target"),
+        "mode": entry.get("mode") or report.get("mode"),
+        "created_at": entry.get("created_at"),
+        "findings": entry.get("findings", len(report.get("findings") or [])),
+        "risk_score": entry.get("risk_score", report.get("risk_score")),
+    }
+
+
+def save_scan_profile(report: dict, name: str | None = None,
+                      directory: pathlib.Path | None = None) -> dict:
+    """Store one finished scan as a profile in the local history and return its summary."""
+    if not isinstance(report, dict):
+        raise ValueError("A scan report is required.")
+    folder = _history_dir(directory)
+    folder.mkdir(parents=True, exist_ok=True)
+    created = datetime.now(timezone.utc)
+    profile_id = created.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:8]
+    target = str(report.get("target") or "unknown target")
+    mode = str(report.get("mode") or "unknown")
+    entry = {
+        "id": profile_id,
+        "name": (name or f"{target} · {PROFILE_LABELS.get(mode, mode.title())} · "
+                 f"{created.astimezone().strftime('%Y-%m-%d %H:%M')}"),
+        "target": target,
+        "mode": mode,
+        "created_at": created.isoformat(),
+        "findings": len(report.get("findings") or []),
+        "risk_score": report.get("risk_score"),
+        "report": report,
+    }
+    (folder / f"{profile_id}.json").write_text(json.dumps(entry, indent=2), encoding="utf-8")
+    return _profile_summary(entry)
+
+
+def list_scan_profiles(directory: pathlib.Path | None = None) -> list[dict]:
+    """Summaries of saved scan profiles, newest first. Never loads secrets (none are stored)."""
+    folder = _history_dir(directory)
+    if not folder.exists():
+        return []
+    rows = []
+    for path in folder.glob("*.json"):
+        try:
+            entry = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(entry, dict) and entry.get("report") is not None:
+            rows.append(_profile_summary(entry))
+    return sorted(rows, key=lambda row: row.get("created_at") or "", reverse=True)
+
+
+def load_scan_profile(profile_id: str, directory: pathlib.Path | None = None) -> dict:
+    """Load one saved profile (summary plus the full report)."""
+    if not re.fullmatch(r"[A-Za-z0-9._-]+", str(profile_id or "")):
+        raise ValueError("Invalid profile id.")
+    path = _history_dir(directory) / f"{profile_id}.json"
+    entry = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(entry, dict) or entry.get("report") is None:
+        raise ValueError("That file is not a scan profile.")
+    return entry
+
+
+def delete_scan_profile(profile_id: str, directory: pathlib.Path | None = None) -> bool:
+    if not re.fullmatch(r"[A-Za-z0-9._-]+", str(profile_id or "")):
+        return False
+    path = _history_dir(directory) / f"{profile_id}.json"
+    try:
+        path.unlink()
+        return True
+    except OSError:
+        return False
+
+
+def clear_scan_history(directory: pathlib.Path | None = None) -> int:
+    folder = _history_dir(directory)
+    removed = 0
+    if not folder.exists():
+        return 0
+    for path in folder.glob("*.json"):
+        try:
+            path.unlink()
+            removed += 1
+        except OSError:
+            continue
+    return removed
+
+
+def save_scan_project(entries: list[dict], output_path: str | pathlib.Path) -> pathlib.Path:
+    """Write a Burp-style project file holding many scan profiles."""
+    target = pathlib.Path(output_path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    project = {
+        "format": PROJECT_FORMAT,
+        "version": PROJECT_VERSION,
+        "saved_at": datetime.now(timezone.utc).isoformat(),
+        "profiles": entries,
+    }
+    target.write_text(json.dumps(project, indent=2), encoding="utf-8")
+    return target
+
+
+def load_scan_project(input_path: str | pathlib.Path) -> list[dict]:
+    """Read a project file and return its profiles (full reports included)."""
+    data = json.loads(pathlib.Path(input_path).read_text(encoding="utf-8"))
+    if not isinstance(data, dict) or data.get("format") != PROJECT_FORMAT:
+        raise ValueError("That file is not a Cybersoft Shield scan project.")
+    profiles = data.get("profiles")
+    if not isinstance(profiles, list):
+        raise ValueError("The project file has no scan profiles.")
+    return [entry for entry in profiles if isinstance(entry, dict) and entry.get("report") is not None]
+
+
+def import_scan_profiles(entries: list[dict], directory: pathlib.Path | None = None) -> int:
+    """Copy project profiles into the local history, keeping ids that are free."""
+    folder = _history_dir(directory)
+    folder.mkdir(parents=True, exist_ok=True)
+    imported = 0
+    for entry in entries:
+        profile_id = str(entry.get("id") or "").strip()
+        if not re.fullmatch(r"[A-Za-z0-9._-]+", profile_id) or (folder / f"{profile_id}.json").exists():
+            profile_id = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:8]
+        saved = dict(entry)
+        saved["id"] = profile_id
+        (folder / f"{profile_id}.json").write_text(json.dumps(saved, indent=2), encoding="utf-8")
+        imported += 1
+    return imported
 
 SEV_ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
 CVSS_BY_SEV = {"critical": 9.8, "high": 7.5, "medium": 5.3, "low": 3.1, "info": 0.0}
@@ -241,7 +395,7 @@ def execute_scheduled_scan(item: dict, save_report: bool = True) -> dict:
     if scan_type == "zip":
         rep = scan_zip_or_folder(target)
     else:
-        rep = scan_host(target, advanced=(scan_type == "advanced"))
+        rep = scan_host(target, profile=scan_type)
     if save_report:
         REPORTS_DIR.mkdir(parents=True, exist_ok=True)
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
@@ -407,7 +561,7 @@ def _redirect_target(host: str, location: str):
     return redir, path
 
 
-def _follow_web_redirects(host: str, res: dict, max_hops: int = 3) -> dict:
+def _follow_web_redirects(host: str, res: dict, max_hops: int = 3, extra_headers: dict | None = None) -> dict:
     """Follow same-site HTTPS redirects so header checks judge the final page."""
     seen = {host.lower()}
     hops = 0
@@ -419,7 +573,7 @@ def _follow_web_redirects(host: str, res: dict, max_hops: int = 3) -> dict:
         seen.add(redir_host)
         try:
             ip = next(r[4][0] for r in socket.getaddrinfo(redir_host, 443, type=socket.SOCK_STREAM))
-            res = _http_probe(redir_host, ip, 443, path=path, use_tls=True)
+            res = _http_probe(redir_host, ip, 443, path=path, use_tls=True, extra_headers=extra_headers)
         except Exception:
             break
         host = redir_host
@@ -531,17 +685,82 @@ def _http_probe(host: str, ip: str, port: int, path: str = "/", method: str = "G
             pass
 
 
-def scan_host(target: str, advanced: bool = False, profile: str | None = None, progress=None) -> dict:
-    """Scan a web host, LAN IP, or CIDR subnet (supports Free Basic, WAS, VMDR, Full, Exhaustive).
+def build_auth_headers(credentials: dict | None) -> dict:
+    """Static request headers for basic, bearer or cookie credentials.
+
+    Secrets stay in memory and are never written into a report or history file.
+    """
+    creds = credentials or {}
+    kind = (creds.get("type") or "none").strip().lower()
+    if kind == "basic":
+        user = str(creds.get("username") or "")
+        password = str(creds.get("password") or "")
+        token = base64.b64encode(f"{user}:{password}".encode("utf-8")).decode("ascii")
+        return {"Authorization": f"Basic {token}"}
+    if kind == "bearer":
+        token = str(creds.get("token") or "").strip()
+        return {"Authorization": f"Bearer {token}"} if token else {}
+    if kind == "cookie":
+        cookie = str(creds.get("cookie") or "").strip()
+        return {"Cookie": cookie} if cookie else {}
+    return {}
+
+
+def resolve_auth_headers(credentials: dict | None, host: str, ip: str, port: int,
+                         use_tls: bool, probe=None) -> tuple[dict, dict]:
+    """Return (headers, summary) for a scan. Form login performs one POST.
+
+    The summary contains only the mode and a cookie count, never a secret.
+    """
+    creds = credentials or {}
+    kind = (creds.get("type") or "none").strip().lower()
+    if kind in ("", "none"):
+        return {}, {"mode": "none", "applied": False}
+    if kind != "form":
+        headers = build_auth_headers(creds)
+        if not headers:
+            raise ValueError("Fill in the credential fields for the selected sign-in type.")
+        return headers, {"mode": kind, "applied": True}
+    probe = probe or _http_probe
+    login_url = str(creds.get("login_url") or "").strip()
+    if not login_url:
+        raise ValueError("Enter the login page URL for form sign-in.")
+    parsed = urlparse(login_url if "://" in login_url else "https://" + login_url)
+    login_path = parsed.path or "/"
+    if parsed.query:
+        login_path += "?" + parsed.query
+    user_field = str(creds.get("username_field") or "").strip() or "username"
+    pass_field = str(creds.get("password_field") or "").strip() or "password"
+    body = urlencode({user_field: str(creds.get("username") or ""),
+                      pass_field: str(creds.get("password") or "")}).encode("utf-8")
+    res = probe(host, ip, port, path=login_path, method="POST", use_tls=use_tls, body=body,
+                extra_headers={"Content-Type": "application/x-www-form-urlencoded"})
+    cookies = []
+    for raw in res.get("set_cookies") or []:
+        pair = str(raw).split(";", 1)[0].strip()
+        if "=" in pair and pair not in cookies:
+            cookies.append(pair)
+    if not cookies:
+        raise RuntimeError("The login response set no session cookie. Check the login URL and field names, or use a cookie or token instead.")
+    success_text = str(creds.get("success_text") or "").strip()
+    if success_text and success_text not in (res.get("body") or ""):
+        raise RuntimeError("The login response did not contain the expected success text.")
+    return {"Cookie": "; ".join(cookies)}, {"mode": "form", "applied": True, "cookies": len(cookies)}
+
+
+def scan_host(target: str, advanced: bool = False, profile: str | None = None, progress=None,
+              credentials: dict | None = None) -> dict:
+    """Scan a web host, LAN IP, or CIDR subnet with a Basic, Standard or Deep tier.
 
     ``progress(done, total, open_ports)`` is called from the worker thread after
     each batch of probed ports, so a long exhaustive sweep can stay visible.
     """
     started_at = time.monotonic()
     raw_t = (target or "").strip()
-    prof = (profile or ("advanced" if advanced else "basic")).lower()
+    prof = normalize_scan_profile(profile, advanced)
     exhaustive = prof == "exhaustive"
-    is_adv = advanced or prof in ("advanced", "was", "vmdr", "full", "exhaustive")
+    is_adv = prof in ("standard", "deep", "exhaustive")
+    is_deep = prof in ("deep", "exhaustive")
 
     if "/" in raw_t and "://" not in raw_t:
         try:
@@ -578,7 +797,7 @@ def scan_host(target: str, advanced: bool = False, profile: str | None = None, p
         hostname_target = False
     except ValueError:
         hostname_target = True
-    if is_adv and hostname_target:
+    if is_deep and hostname_target:
         try:
             surface = discover_surface(host, max_subdomains=120, include_ct=True)
             subdomain_hosts = [row["host"] for row in surface["subdomains"]]
@@ -599,7 +818,7 @@ def scan_host(target: str, advanced: bool = False, profile: str | None = None, p
 
     # Email posture: DKIM selectors, MTA-STS, TLS-RPT, BIMI and MX SMTP checks.
     # SMTP is read-only (banner, EHLO, STARTTLS); no mail is sent and no AUTH attempted.
-    if is_adv and hostname_target:
+    if is_deep and hostname_target:
         try:
             mx_hosts = []
             for value in ((surface or {}).get("dns", {}).get("MX") or []):
@@ -624,9 +843,29 @@ def scan_host(target: str, advanced: bool = False, profile: str | None = None, p
     else:
         targets_to_probe = [(443, "https", True), (80, "http", False)]
 
+    auth_headers: dict = {}
+    auth_summary = {"mode": "none", "applied": False}
+    if credentials and (credentials.get("type") or "none").strip().lower() not in ("", "none"):
+        auth_port, _auth_label, auth_tls = targets_to_probe[0]
+        if ((credentials.get("type") or "").lower() == "form"
+                and str(credentials.get("login_url") or "").lower().startswith("https://")):
+            auth_port, _auth_label, auth_tls = next((t for t in targets_to_probe if t[2]),
+                                                    (auth_port, _auth_label, auth_tls))
+        try:
+            auth_headers, auth_summary = resolve_auth_headers(credentials, host, ip, auth_port, auth_tls)
+            checks.append({"check": "authentication", "status": "passed",
+                           "detail": f"{auth_summary['mode']} credentials applied"})
+        except Exception as exc:
+            checks.append({"check": "authentication", "status": "failed", "detail": str(exc)[:200]})
+
+    def probe(*args, **kwargs):
+        extra = dict(kwargs.pop("extra_headers", None) or {})
+        extra.update(auth_headers)
+        return _http_probe(*args, extra_headers=extra, **kwargs)
+
     for port, label, use_tls in targets_to_probe:
         try:
-            res = _http_probe(host, ip, port, path=base_path, use_tls=use_tls)
+            res = probe(host, ip, port, path=base_path, use_tls=use_tls)
             checks.append({"check": f"{label}_probe:{port}", "status": "passed", "detail": f"HTTP {res['status_code']} ({res['latency_ms']} ms)"})
             if use_tls:
                 https_res = res
@@ -644,7 +883,7 @@ def scan_host(target: str, advanced: bool = False, profile: str | None = None, p
 
     web_res = https_res or http_res
     if web_res:
-        web_res = _follow_web_redirects(host, web_res)
+        web_res = _follow_web_redirects(host, web_res, extra_headers=auth_headers)
         if https_res:
             https_res = web_res
     if http_res and https_res and http_res.get("status_code") in (200, 301, 302, 307, 308):
@@ -790,11 +1029,11 @@ def scan_host(target: str, advanced: bool = False, profile: str | None = None, p
                 except Exception:
                     pass
 
-        if web_res:
+        if web_res and is_deep:
             probe_port = web_res["port"]
             probe_tls = bool(web_res.get("use_tls"))
             try:
-                opt_res = _http_probe(host, ip, probe_port, path=base_path, method="OPTIONS", use_tls=probe_tls)
+                opt_res = probe(host, ip, probe_port, path=base_path, method="OPTIONS", use_tls=probe_tls)
                 allow_hdr = opt_res.get("headers", {}).get("allow", "")
                 risky_m = [m for m in ("TRACE", "PUT", "DELETE") if m in allow_hdr.upper()]
                 if risky_m:
@@ -820,7 +1059,7 @@ def scan_host(target: str, advanced: bool = False, profile: str | None = None, p
             ]
             for path, sev, title in was_paths:
                 try:
-                    pr = _http_probe(host, ip, probe_port, path=path, use_tls=probe_tls)
+                    pr = probe(host, ip, probe_port, path=path, use_tls=probe_tls)
                     body_low = pr["body"].lower()
                     body = pr["body"]
                     if path == "/.env":
@@ -856,7 +1095,7 @@ def scan_host(target: str, advanced: bool = False, profile: str | None = None, p
                 def _exchange_fetch(url: str, method: str = "GET", headers: dict | None = None,
                                     body: bytes | None = None) -> dict:
                     parsed_url = urlparse(url)
-                    probe_res = _http_probe(host, ip, probe_port, path=parsed_url.path or "/",
+                    probe_res = probe(host, ip, probe_port, path=parsed_url.path or "/",
                                             method=method, use_tls=probe_tls, body=body,
                                             extra_headers=headers)
                     return {"status": probe_res.get("status_code"), "headers": probe_res.get("headers", {}),
@@ -901,7 +1140,7 @@ def scan_host(target: str, advanced: bool = False, profile: str | None = None, p
                     req_path = parsed_url.path or "/"
                     if parsed_url.query:
                         req_path += "?" + parsed_url.query
-                    probe_res = _http_probe(host, ip, probe_port, path=req_path, method=method,
+                    probe_res = probe(host, ip, probe_port, path=req_path, method=method,
                                             use_tls=probe_tls, body=body, extra_headers=headers)
                     return {"status": probe_res.get("status_code"), "headers": probe_res.get("headers", {}),
                             "body": probe_res.get("body", ""), "error": None}
@@ -928,7 +1167,10 @@ def scan_host(target: str, advanced: bool = False, profile: str | None = None, p
 
     sorted_f = _sort_findings(findings)
     return {
-        "mode": prof if is_adv else "free_basic",
+        "mode": prof,
+        "scan_tier": PROFILE_LABELS.get(prof, prof.title()),
+        "authentication": {"mode": auth_summary.get("mode", "none"),
+                           "applied": bool(auth_summary.get("applied"))},
         "target": f"{host}:{explicit_port}" if explicit_port else host,
         "ip": ip,
         "tls_expires_at": (https_res or {}).get("tls_expires_at"),
@@ -1649,6 +1891,9 @@ def launch_gui() -> None:
     filem.add_command(label="Save report as JSON…", accelerator="Ctrl+S", command=lambda: save_current_json())
     filem.add_command(label="Save report bundle (ZIP)…", command=lambda: export_bundle("with_recommendations"))
     filem.add_separator()
+    filem.add_command(label="Open scan project…", command=lambda: open_project())
+    filem.add_command(label="Save scan project…", command=lambda: save_project())
+    filem.add_separator()
     filem.add_command(label="Preferences…", accelerator="Ctrl+,", command=lambda: open_preferences())
     filem.add_separator()
     filem.add_command(label="Exit", accelerator="Ctrl+Q", command=lambda: request_exit())
@@ -1667,6 +1912,7 @@ def launch_gui() -> None:
     viewm.add_command(label="Full screen", accelerator="F11", command=lambda: toggle_fullscreen())
     viewm.add_separator()
     viewm.add_command(label="Clear current results", command=lambda: new_session())
+    viewm.add_command(label="Scan history & projects", command=lambda: show_page("history"))
     menubar.add_cascade(label="View", menu=viewm)
 
     helpm = tk.Menu(menubar, tearoff=0)
@@ -1814,6 +2060,7 @@ def launch_gui() -> None:
     _add_nav_item("assets", "⛨", "Asset & Compliance")
     _add_nav_item("schedule", "⏱", "Scheduled Scans")
     _add_nav_item("retest", "↺", "Retest & Verify Fixes")
+    _add_nav_item("history", "▤", "Scan History & Projects")
     _add_nav_section("SYSTEM")
     _add_nav_item("about", "★", "Updates & About")
 
@@ -2110,20 +2357,94 @@ def launch_gui() -> None:
 
     r1_mode = reg("card_inner", tk.Frame(ctrl1))
     r1_mode.pack(fill="x")
-    rb1 = reg("radio", tk.Radiobutton(r1_mode, text="Basic (Web baseline)", variable=mode_var, value="basic", font=("Segoe UI", 9)))
-    rb1.pack(side="left", padx=(0, 8))
-    rb_was = reg("radio", tk.Radiobutton(r1_mode, text="Deep Web Scan", variable=mode_var, value="was", font=("Segoe UI", 9)))
-    rb_was.pack(side="left", padx=(0, 8))
-    rb2 = reg("radio", tk.Radiobutton(r1_mode, text="Advanced (port sweep / subnet CIDR)", variable=mode_var, value="advanced", font=("Segoe UI", 9)))
-    rb2.pack(side="left", padx=(0, 8))
-    rb_ex = reg("radio", tk.Radiobutton(r1_mode, text="Exhaustive (all 65,535 ports, slow)", variable=mode_var, value="exhaustive", font=("Segoe UI", 9)))
-    rb_ex.pack(side="left")
+    for val, label in (("basic", "Basic (web baseline)"),
+                       ("standard", "Standard (web + ports)"),
+                       ("deep", "Deep (full web audit)")):
+        reg("radio", tk.Radiobutton(r1_mode, text=label, variable=mode_var, value=val,
+                                   font=("Segoe UI", 9))).pack(side="left", padx=(0, 8))
+    credentials_state: dict = {}
+    credentials_label = tk.StringVar(value="No credentials")
     export_menu_button = reg("btn_sec", tk.Button(
         r1_mode, text="Download / Export  ▾", relief="flat", bd=1,
         font=("Segoe UI", 9, "bold"), padx=12, pady=5, cursor="hand2"
     ))
     export_menu_button.pack(side="right")
     export_menu = build_export_menu(r1_mode, export_menu_button)
+
+    r1_cred = reg("card_inner", tk.Frame(ctrl1))
+    r1_cred.pack(fill="x", pady=(6, 0))
+    cred_btn = reg("btn_sec", tk.Button(r1_cred, text="Credentials…", relief="flat", bd=1,
+                                       font=("Segoe UI", 9, "bold"), padx=10, pady=4, cursor="hand2"))
+    cred_btn.pack(side="left", padx=(0, 8))
+    reg("muted", tk.Label(r1_cred, textvariable=credentials_label, font=("Segoe UI", 8))).pack(side="left")
+
+    def open_credentials() -> None:
+        win = tk.Toplevel(root)
+        win.title("Scan credentials")
+        win.geometry("620x470")
+        win.transient(root)
+        types = {"None": "none", "Basic auth": "basic", "Bearer token": "bearer",
+                 "Cookie": "cookie", "Form login": "form"}
+        type_var = tk.StringVar(value=next((label for label, key in types.items()
+                                           if key == credentials_state.get("type", "none")), "None"))
+        fields = {
+            "username": tk.StringVar(value=credentials_state.get("username", "")),
+            "password": tk.StringVar(value=credentials_state.get("password", "")),
+            "token": tk.StringVar(value=credentials_state.get("token", "")),
+            "cookie": tk.StringVar(value=credentials_state.get("cookie", "")),
+            "login_url": tk.StringVar(value=credentials_state.get("login_url", "")),
+            "username_field": tk.StringVar(value=credentials_state.get("username_field", "")),
+            "password_field": tk.StringVar(value=credentials_state.get("password_field", "")),
+            "success_text": tk.StringVar(value=credentials_state.get("success_text", "")),
+        }
+        tk.Label(win, text="Scan credentials", font=("Segoe UI", 12, "bold"), anchor="w").pack(fill="x", padx=18, pady=(14, 2))
+        tk.Label(win, text="Optional, for protected pages. They are used for this scan only and are never saved or written into a report.",
+                 anchor="w", justify="left", wraplength=570, fg="#64748b").pack(fill="x", padx=18, pady=(0, 8))
+        type_row = tk.Frame(win)
+        type_row.pack(fill="x", padx=18, pady=(0, 6))
+        tk.Label(type_row, text="Sign-in type", font=("Segoe UI", 9, "bold")).pack(side="left")
+        ttk.Combobox(type_row, textvariable=type_var, values=list(types), state="readonly", width=16).pack(side="left", padx=8)
+        field_rows = [
+            ("Username", "username", False),
+            ("Password", "password", True),
+            ("Bearer token", "token", True),
+            ("Cookie header", "cookie", True),
+            ("Login page URL (form login)", "login_url", False),
+            ("Username field (form, default username)", "username_field", False),
+            ("Password field (form, default password)", "password_field", False),
+            ("Text shown after a successful login (optional)", "success_text", False),
+        ]
+        for label, key, secret in field_rows:
+            tk.Label(win, text=label, anchor="w").pack(fill="x", padx=18, pady=(4, 1))
+            entry = tk.Entry(win, textvariable=fields[key], font=("Consolas", 10), show="*" if secret else "")
+            entry.pack(fill="x", padx=18, ipady=4)
+        btns = tk.Frame(win)
+        btns.pack(fill="x", padx=18, pady=12, side="bottom")
+
+        def save_credentials() -> None:
+            kind = types.get(type_var.get(), "none")
+            values = {key: var.get().strip() for key, var in fields.items()}
+            values["type"] = kind
+            credentials_state.clear()
+            if kind != "none":
+                credentials_state.update(values)
+            if kind == "none":
+                credentials_label.set("No credentials")
+            else:
+                who = values.get("username") or values.get("login_url") or "session"
+                credentials_label.set(f"{type_var.get()} · {who}")
+            win.destroy()
+
+        def clear_credentials() -> None:
+            credentials_state.clear()
+            credentials_label.set("No credentials")
+            win.destroy()
+
+        tk.Button(btns, text="Save", command=save_credentials).pack(side="right")
+        tk.Button(btns, text="Clear", command=clear_credentials).pack(side="right", padx=(0, 8))
+        tk.Button(btns, text="Cancel", command=win.destroy).pack(side="right", padx=(0, 8))
+
+    cred_btn.configure(command=open_credentials)
 
     pbar1_slot = reg("bg", tk.Frame(p1))
     pbar1_slot.pack(fill="x")
@@ -2135,7 +2456,7 @@ def launch_gui() -> None:
         if _license_blocks_scan():
             return
         prof = mode_var.get()
-        adv = prof in ("advanced", "was", "full", "exhaustive")
+        adv = prof in ("standard", "deep")
         target_str = target_var.get().strip()
         if not target_str:
             messagebox.showwarning("Target Required", "Enter a URL, hostname, LAN IP, or CIDR subnet (e.g. 192.168.1.0/24).")
@@ -2150,8 +2471,10 @@ def launch_gui() -> None:
             try:
                 def on_progress(done: int, total: int, opened: int) -> None:
                     root.after(0, lambda: summary_var.set(f"Exhaustive sweep: {done:,} / {total:,} ports probed, {opened} open..."))
-                res = scan_host(target_str, advanced=adv, profile=prof, progress=on_progress)
+                res = scan_host(target_str, advanced=adv, profile=prof, progress=on_progress,
+                                credentials=dict(credentials_state) or None)
                 last_report = res
+                record_scan(res)
                 root.after(0, lambda: (pbar1.stop(), pbar1.pack_forget(), run_btn1.configure(state="normal", text="Run Scan"), _populate_results(tree1, detail1, fref1, res)))
             except Exception as exc:
                 err_msg = str(exc)
@@ -2212,6 +2535,7 @@ def launch_gui() -> None:
             try:
                 res = scan_zip_or_folder(zp, profile=zip_profile_var.get())
                 last_report = res
+                record_scan(res)
                 root.after(0, lambda: (pbar2.stop(), pbar2.pack_forget(), run_btn2.configure(state="normal", text="Run Audit"), _populate_results(tree2, detail2, fref2, res)))
             except Exception as exc:
                 err_msg = str(exc)
@@ -2253,6 +2577,7 @@ def launch_gui() -> None:
             try:
                 res = scan_local_compliance()
                 last_report = res
+                record_scan(res)
                 root.after(0, lambda: (run_btn_assets.configure(state="normal", text="Run Host Compliance Audit"), _populate_results(tree_assets, detail_assets, fref_assets, res)))
             except Exception as exc:
                 err_msg = str(exc)
@@ -2297,7 +2622,7 @@ def launch_gui() -> None:
     sr3 = reg("card_inner", tk.Frame(scard))
     sr3.pack(fill="x")
     reg("label", tk.Label(sr3, text="Scan Mode:", font=("Segoe UI", 9, "bold"))).pack(side="left", padx=(0, 8))
-    for stval, stlbl in [("basic", "Basic"), ("advanced", "Advanced (20-Port)"), ("zip", "ZIP / Source Audit")]:
+    for stval, stlbl in [("basic", "Basic"), ("standard", "Standard"), ("deep", "Deep"), ("zip", "ZIP / Source Audit")]:
         reg("radio", tk.Radiobutton(sr3, text=stlbl, variable=sched_type_var, value=stval, font=("Segoe UI", 9))).pack(side="left", padx=6)
 
     sched_tcard = reg("card", tk.Frame(p_sched, bd=1, relief="solid", padx=2, pady=2))
@@ -2557,6 +2882,144 @@ def launch_gui() -> None:
     rtree.bind("<<TreeviewSelect>>", _on_retest_select)
     run_retest_btn.configure(command=run_retest)
     export_retest_btn.configure(command=export_retest)
+
+    # Page: Scan history & saved projects (Burp-style)
+    p_hist = reg("bg", tk.Frame(main_container))
+    pages["history"] = p_hist
+    reg("heading", tk.Label(p_hist, text="Scan History & Projects", font=("Segoe UI", 16, "bold"), anchor="w")).pack(fill="x")
+    reg("muted", tk.Label(p_hist, text="Every finished scan is kept in a local profile on this computer. Open one, delete it, or save several as one project file you can move to another machine.", font=("Segoe UI", 9), anchor="w", justify="left", wraplength=900)).pack(fill="x", pady=(2, 12))
+
+    hbtns = reg("card", tk.Frame(p_hist, bd=1, relief="solid", padx=10, pady=8))
+    hbtns.pack(fill="x", pady=(0, 10))
+    hdetail = scrolledtext.ScrolledText(p_hist, height=6, font=("Consolas", 9), relief="solid", bd=1)
+    reg("code", hdetail)
+
+    hcard = reg("card", tk.Frame(p_hist, bd=1, relief="solid", padx=2, pady=2))
+    hcard.pack(fill="both", expand=True, pady=(0, 10))
+    hcols = ("created", "target", "mode", "findings", "risk")
+    htree = ttk.Treeview(hcard, columns=hcols, show="headings", height=9)
+    for cname, chead, cw in [("created", "Saved", 135), ("target", "Target", 300), ("mode", "Profile", 90),
+                            ("findings", "Findings", 80), ("risk", "Risk", 70)]:
+        htree.heading(cname, text=chead)
+        htree.column(cname, width=cw, anchor="w" if cname == "target" else "center")
+    hvsb = ttk.Scrollbar(hcard, orient="vertical", command=htree.yview)
+    htree.configure(yscrollcommand=hvsb.set)
+    htree.pack(side="left", fill="both", expand=True)
+    hvsb.pack(side="right", fill="y")
+    reg("label", tk.Label(p_hist, text="Selected Profile Summary", font=("Segoe UI", 9, "bold"), anchor="w")).pack(fill="x")
+    hdetail.pack(fill="x", pady=(4, 8))
+
+    def _selected_profile_id() -> str | None:
+        sel = htree.selection()
+        return sel[0] if sel else None
+
+    def refresh_history() -> None:
+        htree.delete(*htree.get_children())
+        rows = list_scan_profiles()
+        for row in rows:
+            stamp = str(row.get("created_at") or "").replace("T", " ")[:16]
+            htree.insert("", "end", iid=str(row["id"]), values=(
+                stamp, row.get("target") or "", row.get("mode") or "",
+                row.get("findings", 0), row.get("risk_score") or 0))
+        if active_page[0] == "history":
+            summary_var.set(f"{len(rows)} saved scan profile(s) on this computer.")
+
+    def record_scan(report: dict) -> None:
+        try:
+            save_scan_profile(report)
+        except Exception:
+            return
+        root.after(0, refresh_history)
+
+    def open_profile(profile_id: str | None = None) -> None:
+        nonlocal last_report
+        pid = profile_id or _selected_profile_id()
+        if not pid:
+            messagebox.showinfo("Scan history", "Select a saved scan first.")
+            return
+        try:
+            entry = load_scan_profile(pid)
+        except Exception as exc:
+            messagebox.showerror("Scan history", f"Could not open that profile: {type(exc).__name__}: {exc}")
+            return
+        last_report = entry["report"]
+        show_page("scan")
+        _populate_results(tree1, detail1, fref1, last_report)
+
+    def delete_profile() -> None:
+        pid = _selected_profile_id()
+        if not pid:
+            messagebox.showinfo("Scan history", "Select a saved scan first.")
+            return
+        if not messagebox.askyesno("Delete profile", "Delete the selected scan profile from this computer?"):
+            return
+        delete_scan_profile(pid)
+        refresh_history()
+
+    def clear_history() -> None:
+        if not messagebox.askyesno("Clear history", "Delete every saved scan profile? This cannot be undone.\n\nSaved project files are not touched."):
+            return
+        removed = clear_scan_history()
+        refresh_history()
+        messagebox.showinfo("Scan history", f"Removed {removed} profile(s).")
+
+    def save_project() -> None:
+        rows = list_scan_profiles()
+        if not rows:
+            messagebox.showinfo("Save project", "Run a scan first, then save the history as a project.")
+            return
+        fp = filedialog.asksaveasfilename(title="Save scan project", initialfile="cybershield-project.cssproj",
+                                          defaultextension=".cssproj",
+                                          filetypes=[("Cybersoft Shield project", "*.cssproj"), ("JSON", "*.json")])
+        if not fp:
+            return
+        try:
+            entries = [load_scan_profile(row["id"]) for row in rows]
+            save_scan_project(entries, fp)
+            summary_var.set(f"Project saved with {len(entries)} profile(s): {fp}")
+        except Exception as exc:
+            messagebox.showerror("Save project", f"Could not save the project: {type(exc).__name__}: {exc}")
+
+    def open_project() -> None:
+        fp = filedialog.askopenfilename(title="Open a scan project",
+                                        filetypes=[("Cybersoft Shield project", "*.cssproj"), ("JSON", "*.json"), ("All files", "*.*")])
+        if not fp:
+            return
+        try:
+            entries = load_scan_project(fp)
+            imported = import_scan_profiles(entries)
+        except Exception as exc:
+            messagebox.showerror("Open project", f"Could not read the project: {type(exc).__name__}: {exc}")
+            return
+        refresh_history()
+        messagebox.showinfo("Open project", f"Imported {imported} profile(s) into the local history.")
+
+    def on_history_select(_evt=None) -> None:
+        pid = _selected_profile_id()
+        if not pid:
+            return
+        try:
+            entry = load_scan_profile(pid)
+        except Exception:
+            return
+        report = entry.get("report") or {}
+        hdetail.delete("1.0", "end")
+        hdetail.insert("end", json.dumps({key: entry.get(key) for key in
+                                          ("id", "name", "target", "mode", "created_at", "findings", "risk_score")},
+                                         indent=2))
+        hdetail.insert("end", "\n\nTop findings:\n" + "\n".join(
+            f"- [{(f.get('severity') or 'info').upper()}] {f.get('title', '')}"
+            for f in (report.get("findings") or [])[:8]) or "- none")
+
+    reg("btn_primary", tk.Button(hbtns, text="Open", relief="flat", bd=0, font=("Segoe UI", 9, "bold"), padx=14, pady=5, cursor="hand2", command=lambda: open_profile())).pack(side="left", padx=(0, 6))
+    reg("btn_sec", tk.Button(hbtns, text="Delete", relief="flat", bd=1, font=("Segoe UI", 9), padx=10, pady=5, cursor="hand2", command=delete_profile)).pack(side="left", padx=3)
+    reg("btn_sec", tk.Button(hbtns, text="Clear all", relief="flat", bd=1, font=("Segoe UI", 9), padx=10, pady=5, cursor="hand2", command=clear_history)).pack(side="left", padx=3)
+    reg("btn_sec", tk.Button(hbtns, text="Save project…", relief="flat", bd=1, font=("Segoe UI", 9), padx=10, pady=5, cursor="hand2", command=save_project)).pack(side="left", padx=3)
+    reg("btn_sec", tk.Button(hbtns, text="Open project…", relief="flat", bd=1, font=("Segoe UI", 9), padx=10, pady=5, cursor="hand2", command=open_project)).pack(side="left", padx=3)
+    reg("btn_sec", tk.Button(hbtns, text="Refresh", relief="flat", bd=1, font=("Segoe UI", 9), padx=10, pady=5, cursor="hand2", command=refresh_history)).pack(side="right")
+    htree.bind("<<TreeviewSelect>>", on_history_select)
+    htree.bind("<Double-1>", lambda _e: open_profile())
+    refresh_history()
 
     # Page 4: Updates & About
     p3 = reg("bg", tk.Frame(main_container))
