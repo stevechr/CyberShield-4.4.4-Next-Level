@@ -7,11 +7,13 @@ import json
 import re
 import secrets
 import smtplib
+import socket
 import sqlite3
 import ssl
 import threading
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 from pathlib import Path
@@ -21,14 +23,15 @@ from urllib.parse import urlparse
 import httpx
 
 from app.config import settings
-from app.scanner import UnsafeTarget, normalize_hostname, resolve_public, run_safe_assessment, _probe, _probe_get
+from app.scanner import UnsafeTarget, normalize_hostname, resolve_public, run_safe_assessment, _probe, _probe_get, detect_cms
+from app.asset_snapshot import SNAPSHOT_PORTS, build_snapshot, diff_snapshots
 
 SESSION_COOKIE = "monitor_session"
 SESSION_DAYS = 30
 MAGIC_MINUTES = 15
 TELEGRAM_LINK_MINUTES = 10
 MAX_MONITORS_PER_USER = 25
-CHECKS = {"up_down", "ssl_expiry", "content_changed", "dns_change", "scheduled_scan", "response_slow"}
+CHECKS = {"up_down", "ssl_expiry", "content_changed", "dns_change", "scheduled_scan", "response_slow", "asset_change"}
 NOTIFICATION_CHANNELS = {"telegram", "email", "both", "off"}
 SSL_REMINDER_DAYS = (90, 30, 14, 7, 1)
 SLOW_RESPONSE_MS_DEFAULT = 3000
@@ -143,6 +146,12 @@ def init_db():
           ON user_monitoring_incidents(monitor_id,id DESC);
         CREATE INDEX IF NOT EXISTS idx_user_monitoring_incidents_user
           ON user_monitoring_incidents(user_id,id DESC);
+        CREATE TABLE IF NOT EXISTS user_monitoring_asset_snapshots (
+          monitor_id TEXT PRIMARY KEY,
+          snapshot_json TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          FOREIGN KEY(monitor_id) REFERENCES user_monitoring_monitors(id)
+        );
         """)
 
 
@@ -724,6 +733,84 @@ def _scan_findings(monitor: dict) -> tuple[str, list[dict], str, int]:
     return aggregate, trimmed, severity, len(findings)
 
 
+def _load_asset_snapshot(monitor_id: str) -> dict | None:
+    with _connect() as con:
+        row = con.execute("SELECT snapshot_json FROM user_monitoring_asset_snapshots WHERE monitor_id=?",
+                          (monitor_id,)).fetchone()
+    if not row:
+        return None
+    try:
+        value = json.loads(row["snapshot_json"])
+    except (TypeError, ValueError):
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def _save_asset_snapshot(monitor_id: str, snapshot: dict):
+    with _connect() as con:
+        con.execute(
+            "INSERT INTO user_monitoring_asset_snapshots(monitor_id,snapshot_json,updated_at) VALUES(?,?,?) "
+            "ON CONFLICT(monitor_id) DO UPDATE SET snapshot_json=excluded.snapshot_json, updated_at=excluded.updated_at",
+            (monitor_id, json.dumps(snapshot, sort_keys=True), _now_iso()),
+        )
+
+
+def _open_ports(host: str, ports=SNAPSHOT_PORTS, timeout: float = 0.8) -> list[int]:
+    def probe(port: int):
+        try:
+            with socket.create_connection((host, port), timeout=timeout):
+                return port
+        except OSError:
+            return None
+
+    with ThreadPoolExecutor(max_workers=10) as pool:
+        return [port for port in pool.map(probe, ports) if port]
+
+
+def _collect_asset_snapshot(monitor: dict, addresses: list[str], ip: str) -> dict:
+    """Observe DNS, subdomains, ports and technology markers for one monitor."""
+    hostname = monitor["hostname"]
+    request_path = monitor.get("check_path") or "/"
+    mail_servers: list[str] = []
+    name_servers: list[str] = []
+    try:
+        import dns.resolver
+        resolver = dns.resolver.Resolver()
+        resolver.lifetime = resolver.timeout = 2
+        for record_type, bucket in (("MX", mail_servers), ("NS", name_servers)):
+            try:
+                bucket.extend(record.to_text().strip(".")[:200]
+                              for record in resolver.resolve(hostname, record_type, lifetime=2))
+            except Exception:
+                pass
+    except Exception:
+        pass
+    subdomains: list[str] = []
+    try:
+        from app.surface import discover_subdomains
+        subdomains = [row["host"] for row in
+                      discover_subdomains(hostname, max_candidates=20, workers=6)][:25]
+    except Exception:
+        pass
+    technologies: list[str] = []
+    for port in (443, 80):
+        try:
+            result = _probe_get(hostname, ip, port, verify_tls=False, request_path=request_path)
+        except Exception:
+            continue
+        if result.get("status_code") is None:
+            continue
+        cms = detect_cms(result.get("headers") or {}, result.get("body") or "")
+        technologies.append(str(cms.get("name") or ""))
+        technologies.extend(str(item) for item in (cms.get("technologies") or []))
+        if cms.get("server"):
+            technologies.append(str(cms["server"]).split("/")[0])
+        break
+    return build_snapshot(addresses=addresses, mx=mail_servers, ns=name_servers,
+                          subdomains=subdomains, open_ports=_open_ports(hostname),
+                          technologies=[item for item in technologies if item])
+
+
 def _check_monitor(monitor_id: str):
     monitor = None
     with _connect() as con:
@@ -817,6 +904,15 @@ def _check_monitor(monitor_id: str):
                         {"previous_fingerprint": content_fingerprint, "current_fingerprint": current_fingerprint, "check_path": request_path},
                     )
                 content_fingerprint = current_fingerprint
+
+        if "asset_change" in checks:
+            current_snapshot = _collect_asset_snapshot(monitor, addresses, ip)
+            previous_snapshot = _load_asset_snapshot(monitor_id)
+            for change in diff_snapshots(previous_snapshot, current_snapshot):
+                if not _has_open_incident(monitor_id, change["kind"]):
+                    _create_incident(monitor, change["kind"], change["severity"],
+                                     change["summary"], change["evidence"])
+            _save_asset_snapshot(monitor_id, current_snapshot)
     except Exception as exc:
         error = type(exc).__name__
         if "up_down" in checks and not available and not _has_open_incident(monitor_id, "availability"):

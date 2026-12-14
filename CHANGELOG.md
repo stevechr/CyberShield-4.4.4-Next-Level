@@ -1,3 +1,9 @@
+## Continuous asset-change monitoring (2026-12-14)
+
+- New "Asset changes" monitor check: it snapshots public IPs, MX/NS records, subdomains (20-label DNS probe), common open ports and technology markers, then opens one incident per changed dimension (new subdomain, new open port, new IP, new technology).
+- The first run stores the baseline only; incidents are deduplicated while one is open, and removed addresses or nameservers are reported as informational. Snapshots live in a dedicated table, so existing monitors keep working.
+- The monitor form exposes the check with a note that it is heavier than uptime checks and suits a longer interval.
+
 ## CMS, plugin and dependency inventory (2026-12-14)
 
 - New CMS engine fingerprints WordPress, Drupal, Joomla, Moodle, Laravel, Next.js and React, extracts WordPress plugin/theme slugs and versions from asset URLs, and parses exposed `package.json`, `composer.json` and `composer.lock` manifests into a dependency inventory.
