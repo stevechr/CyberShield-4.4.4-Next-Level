@@ -42,6 +42,7 @@ from app.resource_budget import scan_workers
 from app.active_engine import run_active_assessment
 from app.surface import discover_surface
 from app.vulnintel import assess_products, extract_products
+from app.email_surface import audit_email_infrastructure, exchange_findings, probe_exchange
 
 
 def resource_path(relative: str) -> pathlib.Path:
@@ -508,6 +509,7 @@ def scan_host(target: str, advanced: bool = False, profile: str | None = None, p
     https_res = http_res = None
     surface = None
     vuln_intel = None
+    email_audit = None
 
     # External attack surface: DNS inventory, resolving subdomains and ASN.
     # Passive DNS only; discovered hosts are never connected to.
@@ -534,6 +536,25 @@ def scan_host(target: str, advanced: bool = False, profile: str | None = None, p
                            "detail": f"{len(subdomain_hosts)} subdomains, {len(surface['addresses'])} addresses"})
         except Exception as exc:
             checks.append({"check": "attack_surface_discovery", "status": "failed", "detail": type(exc).__name__})
+
+    # Email posture: DKIM selectors, MTA-STS, TLS-RPT, BIMI and MX SMTP checks.
+    # SMTP is read-only (banner, EHLO, STARTTLS); no mail is sent and no AUTH attempted.
+    if is_adv and hostname_target:
+        try:
+            mx_hosts = []
+            for value in ((surface or {}).get("dns", {}).get("MX") or []):
+                parts = str(value).split()
+                mx = (parts[-1] if parts else "").rstrip(".").lower()
+                if mx and mx not in mx_hosts:
+                    mx_hosts.append(mx)
+            email_audit = audit_email_infrastructure(host, None, mx_hosts=mx_hosts,
+                                                     smtp=True, timeout=2.0)
+            findings.extend(email_audit["findings"])
+            checks.append({"check": "email_infrastructure", "status": "passed",
+                           "detail": f"{len(email_audit['posture'].get('dkim') or [])} DKIM selectors, "
+                                     f"{len(mx_hosts)} MX hosts"})
+        except Exception as exc:
+            checks.append({"check": "email_infrastructure", "status": "failed", "detail": type(exc).__name__})
 
     if explicit_port is not None:
         use_tls = (scheme == "https") or (scheme is None and explicit_port in (443, 8443))
@@ -767,6 +788,27 @@ def scan_host(target: str, advanced: bool = False, profile: str | None = None, p
                 except Exception:
                     pass
 
+            # Exchange front-end exposure (never authenticates, never sends mail).
+            try:
+                exchange_base = (f"{'https' if probe_tls else 'http'}://{host}"
+                                 + ("" if probe_port in (80, 443) else f":{probe_port}"))
+
+                def _exchange_fetch(url: str, method: str = "GET", headers: dict | None = None,
+                                    body: bytes | None = None) -> dict:
+                    parsed_url = urlparse(url)
+                    probe_res = _http_probe(host, ip, probe_port, path=parsed_url.path or "/",
+                                            method=method, use_tls=probe_tls, body=body,
+                                            extra_headers=headers)
+                    return {"status": probe_res.get("status_code"), "headers": probe_res.get("headers", {}),
+                            "body": probe_res.get("body", ""), "error": None}
+
+                exchange = probe_exchange(_exchange_fetch, exchange_base)
+                findings.extend(exchange_findings(exchange, host))
+                if email_audit is not None:
+                    email_audit["exchange"] = exchange
+            except Exception:
+                pass
+
             # Vulnerability intelligence: banner products -> CPE -> NVD, EPSS, KEV.
             try:
                 products = extract_products(web_res.get("headers", {}), web_res.get("body", ""))
@@ -829,6 +871,8 @@ def scan_host(target: str, advanced: bool = False, profile: str | None = None, p
         "active_scan": active_scan,
         "surface": surface,
         "vuln_intel": vuln_intel,
+        "email": ({key: value for key, value in email_audit.items() if key != "findings"}
+                  if email_audit else None),
         "checks": checks,
         "risk_score": compute_risk_score(sorted_f),
         "findings": sorted_f,
@@ -843,6 +887,7 @@ def scan_host(target: str, advanced: bool = False, profile: str | None = None, p
             "paths_discovered": ((active_scan or {}).get("discovery") or {}).get("paths_found", 0),
             "subdomains_discovered": len((surface or {}).get("subdomains") or []),
             "cves_matched": len((vuln_intel or {}).get("cves") or []),
+            "dkim_selectors": len(((email_audit or {}).get("posture") or {}).get("dkim") or []),
             "active_requests": (active_scan or {}).get("requests_made", 0),
             "elapsed_seconds": round(time.monotonic() - started_at, 1),
         },
@@ -1118,6 +1163,8 @@ def render_html_report(report: dict, variant: str = "with_recommendations") -> s
         cov_bits.append(f"<span><b>Subdomains:</b> {int(cov['subdomains_discovered'])}</span>")
     if cov.get("cves_matched"):
         cov_bits.append(f"<span><b>CVEs matched:</b> {int(cov['cves_matched'])}</span>")
+    if cov.get("dkim_selectors"):
+        cov_bits.append(f"<span><b>DKIM selectors:</b> {int(cov['dkim_selectors'])}</span>")
     if cov.get("elapsed_seconds"):
         cov_bits.append(f"<span><b>Duration:</b> {cov['elapsed_seconds']}s</span>")
     coverage_meta = "".join(cov_bits)

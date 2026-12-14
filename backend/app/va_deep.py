@@ -16,6 +16,7 @@ from app.config import settings
 from app.active_engine import run_active_assessment
 from app.surface import discover_surface
 from app.vulnintel import assess_products, extract_products
+from app.email_surface import audit_email_infrastructure, exchange_findings, probe_exchange
 
 
 def _make_finding(host: str, title: str, severity: str, description: str, evidence: dict, recommendation: str) -> dict:
@@ -635,6 +636,45 @@ def run_deep_va(host: str, tier: str, base_result: dict) -> dict:
                                             "asn": [row["asn"] for row in surface["asn"]]}})
         except Exception as exc:
             checks.append({"type": "attack_surface_discovery", "status": "failed",
+                           "evidence": {"reason": type(exc).__name__}})
+
+    # Advanced: email posture (DKIM selectors, MTA-STS, TLS-RPT, BIMI) and
+    # Exchange front-end exposure. No mail is sent and no login is attempted.
+    if tier == "advanced-scan":
+        try:
+            try:
+                ipaddress.ip_address(host)
+                is_hostname = False
+            except ValueError:
+                is_hostname = True
+            if is_hostname:
+                email_audit = audit_email_infrastructure(host, timeout=1.5, smtp=False)
+                base_result["email"] = {key: value for key, value in email_audit.items() if key != "findings"}
+                findings.extend(email_audit["findings"])
+                checks.append({"type": "email_infrastructure", "status": "passed",
+                               "evidence": {"dkim_selectors": len(email_audit["posture"].get("dkim") or []),
+                                            "mta_sts": bool(email_audit["posture"].get("mta_sts")),
+                                            "tls_rpt": bool(email_audit["posture"].get("tls_rpt"))}})
+            if ip and probe_port:
+                def _exchange_fetch(url: str, method: str = "GET", headers: dict | None = None,
+                                    body: bytes | None = None) -> dict:
+                    parts = urlsplit(url)
+                    res = _http_probe_path(host, ip, probe_port, method, parts.path or "/",
+                                           body=body, extra_headers=headers)
+                    return {"status": res.get("status_code"), "headers": res.get("headers", {}),
+                            "body": res.get("body_snippet", ""), "error": None}
+
+                exchange_base = (f"{'https' if probe_port == 443 else 'http'}://{host}"
+                                 + ("" if probe_port in (80, 443) else f":{probe_port}"))
+                exchange = probe_exchange(_exchange_fetch, exchange_base, max_paths=4)
+                base_result.setdefault("email", {})["exchange"] = exchange
+                findings.extend(exchange_findings(exchange, host))
+                checks.append({"type": "exchange_exposure", "status": "passed",
+                               "evidence": {"detected": exchange["detected"],
+                                            "endpoints": len(exchange["endpoints"]),
+                                            "version_disclosed": bool(exchange["version"])}})
+        except Exception as exc:
+            checks.append({"type": "email_infrastructure", "status": "failed",
                            "evidence": {"reason": type(exc).__name__}})
 
     base_result["checks"] = checks
