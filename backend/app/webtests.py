@@ -1,0 +1,298 @@
+"""Non-destructive supplemental web/API checks.
+
+These complement the active engine and never read other users' data:
+
+* open redirect: a marker URL that never resolves, and redirects are not followed;
+* path traversal: a non-existent marker file, judged only by error signatures;
+* SSRF surface: a ``.invalid`` host, judged only by server-side fetch errors;
+* CSRF: POST forms without an anti-CSRF token field;
+* sensitive data: secrets accidentally rendered in crawled responses, masked;
+* IDOR surface: enumerable identifiers are listed, never requested with other IDs;
+* rate limiting: observed headers only, no request flooding.
+"""
+
+from __future__ import annotations
+
+import re
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
+REDIRECT_PARAM_RE = re.compile(
+    r"^(?:redirect|redirect_uri|redirect_url|url|next|return|returnurl|return_url|"
+    r"callback|continue|dest|destination|target|goto|out|link)$", re.I)
+TRAVERSAL_PARAM_RE = re.compile(
+    r"^(?:file|filename|filepath|path|page|template|download|dir|folder|document|"
+    r"include|load|read|src)$", re.I)
+SSRF_PARAM_RE = re.compile(
+    r"^(?:url|uri|src|source|dest|destination|host|endpoint|proxy|fetch|image|avatar|webhook)$", re.I)
+
+OPEN_REDIRECT_MARKER = "https://cybershield-probe.invalid/open-redirect"
+SSRF_MARKER_HOST = "cybershield-ssrf.invalid"
+CONTROL_MARKER = "cybershield-control-7f3a"
+
+CSRF_TOKEN_FIELD_RE = re.compile(
+    r"csrf|xsrf|token|authenticity|nonce|__requestverificationtoken", re.I)
+
+_ERROR_SIGNATURES = (
+    re.compile(r"root:.*:0:0:"),
+    re.compile(r"\[extensions\]\s*\n"),
+    re.compile(r"(?:no such file|permission denied|failed to open stream)", re.I),
+    re.compile(r"java\.io\.FileNotFoundException", re.I),
+    re.compile(r"Traceback \(most recent call last\)"),
+    re.compile(r"OSError: \[Errno"),
+)
+_FETCH_ERROR_SIGNATURES = (
+    re.compile(r"(?:getaddrinfo|name resolution|failed to resolve|nodename nor servname|could not resolve)", re.I),
+    re.compile(r"(?:connection refused|urlopen error|failed to connect|connect timeout)", re.I),
+)
+
+SENSITIVE_PATTERNS = (
+    ("AWS access key", re.compile(r"\bAKIA[0-9A-Z]{16}\b"), "high"),
+    ("Google API key", re.compile(r"\bAIza[0-9A-Za-z_\-]{35}\b"), "medium"),
+    ("Private key block", re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----"), "high"),
+    ("JWT", re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b"), "medium"),
+    ("Slack token", re.compile(r"\bxox[baprs]-[0-9A-Za-z-]{10,}\b"), "high"),
+    ("Stripe secret key", re.compile(r"\bsk_live_[0-9A-Za-z]{16,}\b"), "high"),
+    ("GitHub token", re.compile(r"\bgh[pousr]_[A-Za-z0-9]{30,}\b"), "high"),
+)
+_PLACEHOLDER_RE = re.compile(r"(?:example|placeholder|your[_-]?(?:key|token)|x{4,}|test|dummy|redacted|sample)", re.I)
+
+_IDOR_PARAM_RE = re.compile(r"^(?:id|user_?id|account_?id|order_?id|invoice_?id|tenant_?id|object_?id)$", re.I)
+_RATE_HEADER_RE = re.compile(r"^(?:x-)?rate[-_]?limit|^retry-after$|^x-ratelimit", re.I)
+
+
+def set_query_param(url: str, name: str, value: str) -> str:
+    parsed = urlsplit(url)
+    pairs = [(key, item) for key, item in parse_qsl(parsed.query, keep_blank_values=True) if key != name]
+    pairs.append((name, value))
+    return urlunsplit((parsed.scheme, parsed.netloc, parsed.path, urlencode(pairs), ""))
+
+
+def mask_secret(value: str) -> str:
+    value = value or ""
+    if len(value) <= 8:
+        return "*" * len(value)
+    return f"{value[:4]}...{value[-2:]} ({len(value)} chars)"
+
+
+def scan_sensitive_data(responses: list[dict], max_findings: int = 10) -> list[dict]:
+    """Find secret-looking strings in already-fetched responses, without storing them."""
+    findings: list[dict] = []
+    seen: set[tuple[str, str]] = set()
+    for response in responses:
+        body = response.get("body") or ""
+        if not body:
+            continue
+        path = urlsplit(response.get("url") or "").path or "/"
+        for label, regex, severity in SENSITIVE_PATTERNS:
+            for match in regex.finditer(body):
+                raw = match.group(0)
+                if _PLACEHOLDER_RE.search(body[max(0, match.start() - 40):match.start() + len(raw) + 40]):
+                    continue
+                key = (label, path)
+                if key in seen:
+                    continue
+                seen.add(key)
+                findings.append({
+                    "fingerprint": f"sensitive:{label}:{path}",
+                    "check_id": "WEB-DATA",
+                    "category": "Web Application",
+                    "severity": severity,
+                    "confidence": "medium",
+                    "title": f"Potential secret exposed in response: {label}",
+                    "description": "A string matching a known credential format was returned to an unauthenticated client. Confirm it is a live secret, then rotate it.",
+                    "evidence": {"path": path, "pattern": label,
+                                 "match": mask_secret(raw), "status": response.get("status")},
+                    "recommendation": "Remove secrets from client-visible responses, rotate the credential, and keep it in server-side configuration.",
+                })
+                if len(findings) >= max_findings:
+                    return findings
+    return findings
+
+
+def audit_forms(forms: list[dict], max_findings: int = 10) -> list[dict]:
+    """Flag state-changing forms that carry no anti-CSRF token field."""
+    findings: list[dict] = []
+    for form in forms or []:
+        if str(form.get("method") or "get").lower() != "post":
+            continue
+        fields = [str(field.get("name") or "") for field in form.get("fields") or []]
+        if not fields or any(CSRF_TOKEN_FIELD_RE.search(name) for name in fields):
+            continue
+        action = str(form.get("action") or "/")
+        findings.append({
+            "fingerprint": f"csrf:{urlsplit(action).path}",
+            "check_id": "WEB-CSRF",
+            "category": "Web Application",
+            "severity": "low",
+            "confidence": "low",
+            "title": "POST form without an anti-CSRF token field",
+            "description": "The form changes state over POST but has no token-like hidden field. SameSite cookies can mitigate this; confirm the server validates the request origin.",
+            "evidence": {"action": action, "fields": fields[:20]},
+            "recommendation": "Add a per-session anti-CSRF token and validate it server-side, or enforce SameSite=Strict/Lax plus origin checks.",
+        })
+        if len(findings) >= max_findings:
+            break
+    return findings
+
+
+def inventory_idor_surface(parameters: list[dict], discovered_urls: list[str], limit: int = 30) -> list[dict]:
+    """List enumerable identifiers without requesting any other object."""
+    rows: list[dict] = []
+    seen: set[str] = set()
+    for parameter in parameters or []:
+        name = str(parameter.get("parameter") or "")
+        if _IDOR_PARAM_RE.match(name) and parameter.get("url"):
+            key = f"{urlsplit(parameter['url']).path}?{name}"
+            if key not in seen:
+                seen.add(key)
+                rows.append({"kind": "parameter", "target": key})
+    for url in discovered_urls or []:
+        path = urlsplit(url).path
+        if re.search(r"/(?:\d{1,10}|[0-9a-f]{8}-[0-9a-f-]{27,36})(?:/|$)", path, re.I):
+            if path not in seen:
+                seen.add(path)
+                rows.append({"kind": "path", "target": path})
+    return rows[:limit]
+
+
+def rate_limit_headers(responses: list[dict]) -> dict:
+    """Report rate-limit headers that the server already sends (no extra requests)."""
+    observed: dict[str, str] = {}
+    for response in responses or []:
+        for key, value in (response.get("headers") or {}).items():
+            if _RATE_HEADER_RE.search(str(key)) and key not in observed:
+                observed[str(key)] = str(value)[:80]
+    return observed
+
+
+def _header(headers: dict, name: str) -> str:
+    target = name.lower()
+    for key, value in (headers or {}).items():
+        if str(key).lower() == target:
+            return str(value)
+    return ""
+
+
+def check_open_redirect(fetch, url: str, parameter: str, budget) -> dict | None:
+    """Send a marker URL and inspect Location without following it."""
+    budget.take()
+    response = fetch(set_query_param(url, parameter, OPEN_REDIRECT_MARKER), method="GET") or {}
+    location = _header(response.get("headers") or {}, "location")
+    marker_host = urlsplit(OPEN_REDIRECT_MARKER).hostname
+    if marker_host and marker_host in location:
+        return {
+            "fingerprint": f"open-redirect:{urlsplit(url).path}:{parameter}",
+            "check_id": "WEB-REDIRECT",
+            "category": "Web Application",
+            "severity": "medium",
+            "confidence": "high",
+            "title": "Open redirect in parameter",
+            "description": "The application redirected to an attacker-supplied URL. This enables phishing and, in OAuth flows, token theft.",
+            "evidence": {"path": urlsplit(url).path, "parameter": parameter,
+                         "location": location[:300], "status": response.get("status")},
+            "recommendation": "Allow-list redirect destinations or accept only relative paths; never redirect to arbitrary hosts.",
+        }
+    return None
+
+
+def check_path_traversal(fetch, url: str, parameter: str, budget) -> dict | None:
+    """Probe a non-existent marker file; judge only by new error signatures."""
+    budget.take()
+    control = fetch(set_query_param(url, parameter, CONTROL_MARKER), method="GET") or {}
+    budget.take()
+    payload = fetch(set_query_param(url, parameter, "....//....//....//" + CONTROL_MARKER + ".txt"),
+                    method="GET") or {}
+    control_body = str(control.get("body") or "")
+    payload_body = str(payload.get("body") or "")
+    new_errors = [regex.pattern for regex in _ERROR_SIGNATURES
+                  if regex.search(payload_body) and not regex.search(control_body)]
+    if not new_errors and payload.get("status") == control.get("status"):
+        return None
+    if not new_errors and payload.get("status") not in (200, 500):
+        return None
+    return {
+        "fingerprint": f"traversal:{urlsplit(url).path}:{parameter}",
+        "check_id": "WEB-TRAVERSAL",
+        "category": "Web Application",
+        "severity": "low",
+        "confidence": "low",
+        "title": "Path traversal candidate in parameter",
+        "description": "The response changed for a traversal sequence pointing at a file that does not exist, which suggests the value reaches a file path. No file was read.",
+        "evidence": {"path": urlsplit(url).path, "parameter": parameter,
+                     "control_status": control.get("status"), "payload_status": payload.get("status"),
+                     "error_signatures": new_errors[:3]},
+        "recommendation": "Resolve user paths against a fixed base directory, reject '..' segments, and never pass raw input to file APIs.",
+    }
+
+
+def check_ssrf_surface(fetch, url: str, parameter: str, budget) -> dict | None:
+    """Probe a .invalid host; a server-side resolution error suggests SSRF."""
+    budget.take()
+    payload_url = f"http://{SSRF_MARKER_HOST}/probe"
+    response = fetch(set_query_param(url, parameter, payload_url), method="GET") or {}
+    body = str(response.get("body") or "")
+    if SSRF_MARKER_HOST not in body:
+        return None
+    if not any(regex.search(body) for regex in _FETCH_ERROR_SIGNATURES):
+        return None
+    return {
+        "fingerprint": f"ssrf:{urlsplit(url).path}:{parameter}",
+        "check_id": "WEB-SSRF",
+        "category": "Web Application",
+        "severity": "low",
+        "confidence": "low",
+        "title": "Possible SSRF surface in parameter",
+        "description": "The server tried to resolve or connect to a host supplied in the parameter. The payload used a non-routable .invalid name, so no internal service was contacted.",
+        "evidence": {"path": urlsplit(url).path, "parameter": parameter,
+                     "marker_host": SSRF_MARKER_HOST, "status": response.get("status")},
+        "recommendation": "Allow-list outbound destinations, block private and link-local ranges, and never fetch user-supplied URLs directly.",
+    }
+
+
+def run_supplemental_web_tests(fetch, parameters: list[dict], forms: list[dict],
+                               responses: list[dict], budget,
+                               discovered_urls: list[str] | None = None,
+                               max_redirect_params: int = 3, max_traversal_params: int = 2,
+                               max_ssrf_params: int = 2) -> dict:
+    """Run every supplemental check within the shared request budget."""
+    findings = scan_sensitive_data(responses) + audit_forms(forms)
+    counters = {"redirect_tested": 0, "traversal_tested": 0, "ssrf_tested": 0}
+    exhausted = False
+    redirects = traversals = ssrf = 0
+    for row in parameters or []:
+        if budget.used >= budget.limit:
+            exhausted = True
+            break
+        name, url = str(row.get("parameter") or ""), str(row.get("url") or "")
+        if not name or not url:
+            continue
+        try:
+            if redirects < max_redirect_params and REDIRECT_PARAM_RE.match(name):
+                redirects += 1
+                counters["redirect_tested"] += 1
+                finding = check_open_redirect(fetch, url, name, budget)
+                if finding:
+                    findings.append(finding)
+            elif traversals < max_traversal_params and TRAVERSAL_PARAM_RE.match(name):
+                traversals += 1
+                counters["traversal_tested"] += 1
+                finding = check_path_traversal(fetch, url, name, budget)
+                if finding:
+                    findings.append(finding)
+            elif ssrf < max_ssrf_params and SSRF_PARAM_RE.match(name):
+                ssrf += 1
+                counters["ssrf_tested"] += 1
+                finding = check_ssrf_surface(fetch, url, name, budget)
+                if finding:
+                    findings.append(finding)
+        except Exception:
+            continue
+    return {
+        "findings": findings,
+        **counters,
+        "exhausted": exhausted,
+        "csrf_forms": len([f for f in findings if f.get("check_id") == "WEB-CSRF"]),
+        "sensitive_matches": len([f for f in findings if f.get("check_id") == "WEB-DATA"]),
+        "idor_surface": inventory_idor_surface(parameters, discovered_urls or []),
+        "rate_limit_headers": rate_limit_headers(responses),
+    }

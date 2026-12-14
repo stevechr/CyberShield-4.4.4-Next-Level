@@ -31,6 +31,7 @@ import re
 from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
 
 from app.wordlists import load_wordlist
+from app.webtests import run_supplemental_web_tests
 
 MAX_BODY_CHARS = 262_144
 DEFAULT_MAX_PAGES = 20
@@ -930,12 +931,25 @@ def run_active_assessment(fetch, base_url: str, spec_text: str | None = None,
         if result.get("finding"):
             differential_findings.append(result["finding"])
 
+    supplemental = None
+    supplemental_findings: list[dict] = []
+    if budget.used < budget.limit:
+        try:
+            supplemental = run_supplemental_web_tests(
+                fetch, crawl["parameters"], crawl["forms"], responses, budget,
+                discovered_urls=crawl["discovered_urls"])
+            supplemental_findings = supplemental.pop("findings", [])
+        except Exception as exc:
+            limitations.append(f"Supplemental web checks failed: {type(exc).__name__}.")
+
     if crawl["robots"]["found"]:
         limitations.append("robots.txt was recorded as a hint; this authorized assessment does not treat it as an access control.")
     limitations.append("Only GET parameters (plus one GraphQL introspection POST) are exercised; forms that change state are never submitted.")
     limitations.append("Reflection and error signatures are candidates, not proof of exploitability; confirm them manually.")
+    if supplemental:
+        limitations.append("Supplemental checks are non-destructive: no file was read, no internal host was contacted, and no other user's object was requested.")
 
-    findings = template_findings + differential_findings
+    findings = template_findings + differential_findings + supplemental_findings
     if discovery:
         findings.extend(discovery["findings"])
     if graphql:
@@ -971,6 +985,7 @@ def run_active_assessment(fetch, base_url: str, spec_text: str | None = None,
         "api": ({k: v for k, v in api.items() if k != "endpoints"} | {"sample_endpoints": api["endpoints"][:20]}) if api else None,
         "graphql": graphql,
         "differential": differential,
+        "supplemental": supplemental,
         "robots": crawl["robots"],
         "limitations": limitations,
     }

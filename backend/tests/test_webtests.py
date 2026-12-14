@@ -1,0 +1,129 @@
+"""Supplemental web/API check tests, fully offline."""
+from app.active_engine import RequestBudget
+from app.webtests import (
+    audit_forms,
+    check_open_redirect,
+    check_path_traversal,
+    check_ssrf_surface,
+    inventory_idor_surface,
+    mask_secret,
+    rate_limit_headers,
+    run_supplemental_web_tests,
+    scan_sensitive_data,
+)
+
+
+def test_mask_secret_never_returns_the_full_value():
+    masked = mask_secret("AKIAABCDEFGHIJKLMNOP")
+    assert "AKIAABCDEFGHIJKLMNOP" not in masked
+    assert masked.startswith("AKIA")
+    assert "20 chars" in masked
+
+
+def test_scan_sensitive_data_masks_and_dedupes():
+    secret = "AKIAABCDEFGHIJKLMNOP"
+    responses = [{"url": "https://target.test/app.js", "status": 200,
+                  "body": f'const key = "{secret}"; const again = "{secret}";'}]
+    findings = scan_sensitive_data(responses)
+    assert len(findings) == 1
+    assert findings[0]["evidence"]["pattern"] == "AWS access key"
+    assert secret not in str(findings[0])
+
+
+def test_scan_sensitive_data_skips_placeholders():
+    responses = [{"url": "https://target.test/docs", "status": 200,
+                  "body": 'Example: AKIAABCDEFGHIJKLMNOP is a placeholder key.'}]
+    assert scan_sensitive_data(responses) == []
+
+
+def test_audit_forms_flags_post_without_token():
+    forms = [
+        {"action": "/profile", "method": "post", "fields": [{"name": "email"}, {"name": "name"}]},
+        {"action": "/safe", "method": "post", "fields": [{"name": "csrf_token"}, {"name": "name"}]},
+        {"action": "/search", "method": "get", "fields": [{"name": "q"}]},
+    ]
+    findings = audit_forms(forms)
+    assert len(findings) == 1
+    assert findings[0]["evidence"]["action"] == "/profile"
+    assert findings[0]["severity"] == "low"
+
+
+def test_check_open_redirect_reads_location_without_following():
+    def fetch(url, method="GET", headers=None, body=None):
+        if "cybershield-probe.invalid" in url:
+            return {"status": 302, "headers": {"location": "https://cybershield-probe.invalid/open-redirect"},
+                    "body": ""}
+        return {"status": 200, "headers": {}, "body": "ok"}
+
+    finding = check_open_redirect(fetch, "https://target.test/login?next=/home", "next", RequestBudget(5))
+    assert finding["severity"] == "medium"
+    assert finding["check_id"] == "WEB-REDIRECT"
+
+
+def test_check_open_redirect_ignores_safe_behavior():
+    def fetch(url, method="GET", headers=None, body=None):
+        return {"status": 302, "headers": {"location": "/login"}, "body": ""}
+
+    assert check_open_redirect(fetch, "https://target.test/login?next=/home", "next", RequestBudget(5)) is None
+
+
+def test_check_path_traversal_detects_new_error_signature():
+    def fetch(url, method="GET", headers=None, body=None):
+        if "...." in url:
+            return {"status": 500, "headers": {}, "body": "Traceback (most recent call last): FileNotFoundError"}
+        return {"status": 200, "headers": {}, "body": "ok"}
+
+    finding = check_path_traversal(fetch, "https://target.test/download?file=a.txt", "file", RequestBudget(5))
+    assert finding["severity"] == "low"
+    assert finding["confidence"] == "low"
+    assert finding["evidence"]["error_signatures"]
+
+
+def test_check_path_traversal_stays_quiet_on_normal_behavior():
+    def fetch(url, method="GET", headers=None, body=None):
+        return {"status": 200, "headers": {}, "body": "same page"}
+
+    assert check_path_traversal(fetch, "https://target.test/download?file=a.txt", "file", RequestBudget(5)) is None
+
+
+def test_check_ssrf_surface_needs_a_fetch_error():
+    def fetch_error(url, method="GET", headers=None, body=None):
+        return {"status": 500, "headers": {},
+                "body": "getaddrinfo failed for cybershield-ssrf.invalid"}
+
+    finding = check_ssrf_surface(fetch_error, "https://target.test/fetch?url=x", "url", RequestBudget(5))
+    assert finding["check_id"] == "WEB-SSRF"
+
+    def fetch_plain(url, method="GET", headers=None, body=None):
+        return {"status": 200, "headers": {}, "body": "cybershield-ssrf.invalid is a reserved name"}
+
+    assert check_ssrf_surface(fetch_plain, "https://target.test/fetch?url=x", "url", RequestBudget(5)) is None
+
+
+def test_inventory_idor_surface_lists_without_requesting():
+    rows = inventory_idor_surface(
+        [{"url": "https://target.test/orders?order_id=1", "parameter": "order_id"}],
+        ["https://target.test/users/42", "https://target.test/about"],
+    )
+    targets = {row["target"] for row in rows}
+    assert "/orders?order_id" in targets
+    assert "/users/42" in targets
+    assert all("about" not in row["target"] for row in rows)
+
+
+def test_rate_limit_headers_reports_only_observed_values():
+    observed = rate_limit_headers([{"headers": {"X-RateLimit-Limit": "100", "server": "nginx"}}])
+    assert observed == {"X-RateLimit-Limit": "100"}
+    assert rate_limit_headers([]) == {}
+
+
+def test_run_supplemental_respects_the_budget():
+    def fetch(url, method="GET", headers=None, body=None):
+        return {"status": 200, "headers": {}, "body": "ok"}
+
+    parameters = [{"url": "https://target.test/?next=/home", "parameter": "next"},
+                  {"url": "https://target.test/?file=a.txt", "parameter": "file"}]
+    budget = RequestBudget(1)
+    result = run_supplemental_web_tests(fetch, parameters, [], [], budget)
+    assert result["exhausted"] is True
+    assert budget.used <= 1

@@ -48,8 +48,15 @@ class Handler(BaseHTTPRequestHandler):
         if parsed.path == "/":
             self._send(200, '<html><body><a href="/page?q=hello">page</a>'
                             '<a href="/graphql">graphql</a>'
+                            '<a href="/go?next=/home">go</a>'
                             '<a href="https://outside.example/secret">outside</a>'
                             '<form action="/search" method="get"><input name="s"></form></body></html>')
+        elif parsed.path == "/go":
+            target = (query.get("next") or [""])[0]
+            if target.startswith("https://cybershield-probe.invalid"):
+                self._send(302, "", extra={"Location": target})
+            else:
+                self._send(200, "<html><body>no redirect</body></html>")
         elif parsed.path == "/page":
             value = (query.get("q") or [""])[0]
             self._send(200, f"<html><body>You searched: {value}</body></html>")
@@ -102,10 +109,16 @@ def server():
 
 @pytest.fixture()
 def fetch():
+    class _NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *args, **kwargs):
+            return None
+
+    opener = urllib.request.build_opener(_NoRedirect)
+
     def _fetch(url, method="GET", headers=None, body=None):
         request = urllib.request.Request(url, data=body, method=method, headers=headers or {})
         try:
-            with urllib.request.urlopen(request, timeout=5) as response:
+            with opener.open(request, timeout=5) as response:
                 return {"status": response.status, "headers": dict(response.headers),
                         "body": response.read(200_000).decode("utf-8", "replace"), "error": None}
         except urllib.error.HTTPError as exc:
@@ -240,6 +253,14 @@ def test_run_active_assessment_wires_discovery(server, fetch):
     paths = {row["path"] for row in discovery["found"]}
     assert "/admin" in paths
     assert result["summary"]["requests_made"] <= 120
+
+
+def test_run_active_assessment_wires_supplemental_checks(server, fetch):
+    result = run_active_assessment(fetch, server, max_pages=8, max_params=4,
+                                   max_requests=80, max_discovery_paths=0)
+    check_ids = {finding.get("check_id") for finding in result["findings"]}
+    assert "WEB-REDIRECT" in check_ids
+    assert result["summary"]["supplemental"]["redirect_tested"] >= 1
 
 
 def test_bundled_wordlist_loads():
