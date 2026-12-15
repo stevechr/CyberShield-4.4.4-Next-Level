@@ -322,7 +322,7 @@ def _rate_limited(email: str) -> bool:
     return False
 
 
-def _send_email(recipient: str, subject: str, body: str) -> bool:
+def _send_email(recipient: str, subject: str, body: str, reply_to: str = "") -> bool:
     host = settings.smtp_host.strip()
     sender = settings.smtp_from.strip()
     if not (host and sender and recipient.strip()):
@@ -333,6 +333,8 @@ def _send_email(recipient: str, subject: str, body: str) -> bool:
     msg["Subject"] = subject
     msg["From"] = sender
     msg["To"] = recipient
+    if reply_to.strip():
+        msg["Reply-To"] = reply_to.strip()
     msg.set_content(body)
     try:
         with smtplib.SMTP(host, settings.smtp_port, timeout=12) as smtp:
@@ -599,9 +601,9 @@ def create_access_request(email: str, feature: str, note: str = "") -> dict:
             f"Feature: {label}\n"
             f"Note: {note or '(none)'}\n"
             f"Time: {_now_iso()}\n\n"
-            "Reply to the requester to arrange access."
+            "Reply to this email to reach the requester directly."
         )
-        email_sent = _send_email(owner, f"Access request: {label}", body)
+        email_sent = _send_email(owner, f"Access request: {label} ({email})", body, reply_to=email)
     return {"ok": True, "email_sent": email_sent, "feature": label}
 
 
