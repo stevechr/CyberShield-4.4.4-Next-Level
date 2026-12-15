@@ -41,6 +41,10 @@
       <a class="monitor-btn" id="googleLink" href="/api/user-monitoring/auth/google/start" style="display:inline-block;text-decoration:none">Continue with Google</a>
       <p class="muted small" style="margin-top:8px">Use your organization Google account. We never see your Google password.</p>
     </div>
+    <div id="guestLoginWrap" hidden style="margin-bottom:14px">
+      <button class="monitor-btn secondary" id="guestLogin" type="button">Continue as guest (temporary demo)</button>
+      <p class="muted small" style="margin-top:8px">Full access for a short demo session. It expires automatically and needs no account.</p>
+    </div>
     <form class="monitor-form" id="loginForm">
       <label for="email">Email address</label>
       <input id="email" type="email" required maxlength="320" autocomplete="email" placeholder="you@your-business.com">
@@ -146,12 +150,12 @@ const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const fmt=v=>{if(!v)return 'n/a';const n=Number(v);const d=Number.isFinite(n)?new Date(n*1000):new Date(v);return isNaN(d.getTime())?'n/a':d.toLocaleString()};
 const checksOf=j=>Array.isArray(j.checks)?j.checks:[];
 
-function showDashboard(user){currentUser=user;$('loginPanel').hidden=true;$('dashboard').hidden=false;$('userEmail').textContent=user.email;$('notificationChannel').value=user.notification_channel||'email';$('telegramStatus').textContent=user.telegram_connected?'Telegram connected.':'Telegram not connected yet.';}
+function showDashboard(user){currentUser=user;$('loginPanel').hidden=true;$('dashboard').hidden=false;$('userEmail').textContent=user.is_guest?(user.email+' · guest session'):user.email;$('notificationChannel').value=user.notification_channel||'email';$('telegramStatus').textContent=user.telegram_connected?'Telegram connected.':'Telegram not connected yet.';}
 async function refresh(){
   if(!currentUser)return;
   const [me,monitors,incidents,billing]=await Promise.all([api('/auth/me'),api('/monitors'),api('/incidents?limit=100'),api('/billing')]);
   currentUser=me.user;
-  $('userEmail').textContent=currentUser.email;
+  $('userEmail').textContent=currentUser.is_guest?(currentUser.email+' · guest session'):currentUser.email;
   $('notificationChannel').value=currentUser.notification_channel||'email';
   $('telegramStatus').textContent=currentUser.telegram_connected?'Telegram connected.':'Telegram not connected yet.';
   const plan=billing.plan;
@@ -165,6 +169,7 @@ async function refresh(){
 
 $('loginForm').onsubmit=async e=>{e.preventDefault();try{const d=await api('/auth/request-link',{method:'POST',body:JSON.stringify({email:$('email').value})});let message=d.email_sent?'Login link sent. Check your email. It expires in 15 minutes.':'Login link created, but email could not be sent. Check server email settings.';if(d.development_link)message+=' Development link: '+d.development_link;note(message,!d.email_sent,'loginNotice')}catch(err){note(err.message,true,'loginNotice')}};
 $('logout').onclick=async()=>{try{await api('/auth/logout',{method:'POST'})}catch{}currentUser=null;$('dashboard').hidden=true;$('loginPanel').hidden=false};
+$('guestLogin').onclick=async()=>{try{const d=await api('/auth/guest',{method:'POST'});showDashboard(d.user);await refresh();note('Guest session started. It expires automatically after '+d.expires_in_minutes+' minutes.')}catch(err){note(err.message,true,'loginNotice')}};
 $('notificationChannel').onchange=async e=>{try{const d=await api('/preferences',{method:'PUT',body:JSON.stringify({notification_channel:e.target.value})});currentUser=d.user;note('Notification preference saved.')}catch(err){note(err.message,true)}};
 $('upgrade').onclick=async()=>{try{const d=await api('/billing/checkout',{method:'POST'});if(d.url)location.href=d.url}catch(err){note(err.message,true)}};
 $('addForm').onsubmit=async e=>{e.preventDefault();const checks=[...document.querySelectorAll('input[name="checks"]:checked')].map(x=>x.value);checks.push('scheduled_scan','response_slow');try{await api('/monitors',{method:'POST',body:JSON.stringify({name:$('name').value,target:$('target').value,checks,interval_minutes:40,scan_interval_hours:168,response_threshold_ms:3000,confirmed_authorised:$('authorised').checked})});note('Website monitoring added. The first check is starting.');$('name').value='';$('target').value='';$('authorised').checked=false;setTimeout(refresh,1500);await refresh()}catch(err){note(err.message,true)}};
@@ -198,7 +203,7 @@ $('deviceApprove').onclick=async()=>{
 };
 
 async function init(){try{const params=new URLSearchParams(location.search);const magic=params.get('magic');const google=params.get('google');if(google&&google!=='success'){note(google==='cancelled'?'Google sign-in cancelled.':'Google sign-in failed. Try again or use the email link.',true,'loginNotice')}if(magic){const d=await api('/auth/verify',{method:'POST',body:JSON.stringify({token:magic})});showDashboard(d.user);history.replaceState({},'',location.pathname+location.hash);await refresh();return}const d=await api('/auth/me');showDashboard(d.user);await refresh();if(params.has('google'))history.replaceState({},'',location.pathname+location.hash)}catch{currentUser=null}}
-fetch('/api/user-monitoring/status').then(r=>r.json()).then(s=>{if(s.google_login_configured)$('googleLogin').hidden=false}).catch(()=>{});
+fetch('/api/user-monitoring/status').then(r=>r.json()).then(s=>{if(s.google_login_configured)$('googleLogin').hidden=false;if(s.guest_login_enabled)$('guestLoginWrap').hidden=false}).catch(()=>{});
 init();setInterval(()=>{if(currentUser)refresh().catch(()=>{})},30000);
 })();
 </script>

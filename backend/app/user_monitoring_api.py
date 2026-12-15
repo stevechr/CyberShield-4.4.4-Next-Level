@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 from app import billing
 from app import user_monitoring as service
 from app.config import settings
+from app.ratelimit import client_ip, enforce, enforce_rate_limit
 
 router = APIRouter(prefix="/api/user-monitoring", tags=["user-monitoring"])
 
@@ -75,11 +76,11 @@ def current_user(request: Request) -> dict:
     return user
 
 
-def _set_session_cookie(response: Response, token: str):
+def _set_session_cookie(response: Response, token: str, max_age: int | None = None):
     response.set_cookie(
         service.SESSION_COOKIE,
         token,
-        max_age=service.SESSION_DAYS * 86400,
+        max_age=max_age if max_age is not None else service.SESSION_DAYS * 86400,
         httponly=True,
         secure=settings.app_env == "production",
         samesite="lax",
@@ -114,6 +115,8 @@ def status(user: dict | None = None):
         "persistent_storage_required": bool(os.environ.get("VERCEL")),
         "email_login_configured": service.email_configured(),
         "google_login_configured": service.google_configured(),
+        "guest_login_enabled": service.guest_access_enabled(),
+        "guest_session_minutes": settings.guest_session_minutes,
         "telegram_configured": service.telegram_configured(),
         "email_notifications_configured": service.email_configured(),
         "checks": sorted(service.CHECKS),
@@ -138,6 +141,32 @@ def verify_link(payload: MagicVerifyIn, response: Response):
         raise _bad_value(exc) from exc
     _set_session_cookie(response, session_token)
     return {"ok": True, "user": user}
+
+
+@router.post("/auth/guest")
+def guest_sign_in(request: Request, response: Response):
+    """Temporary full-access demo account. Expires on its own and is deleted afterwards."""
+    if not service.guest_access_enabled():
+        raise HTTPException(403, "Guest access is not available.")
+    ip = client_ip(request)
+    enforce_rate_limit(ip)
+    enforce(
+        f"guest:{ip}",
+        5,
+        3600,
+        "Too many guest sessions from this network. Try again later, or sign in with Google.",
+    )
+    try:
+        user, session_token = service.create_guest_account()
+    except ValueError as exc:
+        raise _bad_value(exc) from exc
+    _set_session_cookie(response, session_token, service.guest_session_seconds())
+    return {
+        "ok": True,
+        "user": user,
+        "expires_in_minutes": settings.guest_session_minutes,
+        "note": "Temporary guest session with full access. It expires automatically.",
+    }
 
 
 @router.get("/auth/me")

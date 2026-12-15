@@ -481,11 +481,12 @@
     <div style="position:relative;width:min(460px,100%);background:var(--panel,#101a26);border:1px solid var(--line,#26374a);border-radius:16px;padding:24px;box-shadow:0 24px 60px rgba(0,0,0,.45)">
       <button type="button" id="signInClose" aria-label="Close sign-in" style="position:absolute;top:8px;right:12px;border:0;background:none;color:var(--muted,#9fb0c3);font-size:26px;line-height:1;cursor:pointer">&times;</button>
       <b id="signInTitle" style="font-size:19px">Sign in to scan</b>
-      <p class="muted small" style="margin:8px 0 16px">One free scan per Google account. The desktop app is free and unlimited.</p>
+      <p class="muted small" style="margin:8px 0 16px">One free scan per account. The desktop app is free and unlimited.</p>
       <a class="btn primary" id="googleSignInBtn" href="/api/user-monitoring/auth/google/start?next=/free-scan.html" style="display:none;text-decoration:none">Continue with Google</a>
       <a class="btn secondary" id="emailSignInBtn" href="/monitor.html" style="display:none;margin-left:8px;text-decoration:none">Sign in with an email link</a>
+      <button class="btn secondary" id="guestSignInBtn" type="button" style="display:none;margin-left:8px">Continue as guest</button>
       <div id="signInMsg" class="muted small" style="margin-top:12px"></div>
-      <p class="muted small" style="margin:14px 0 0">No password to remember, and no payment.</p>
+      <p class="muted small" style="margin:14px 0 0">A guest session is temporary: full access, then it expires on its own. No password, no payment.</p>
     </div>
   </div>
 
@@ -569,13 +570,14 @@
         const scanBtn = document.getElementById("scanBtn");
         document.getElementById("googleSignInBtn").style.display = status.google_login_configured ? "inline-block" : "none";
         document.getElementById("emailSignInBtn").style.display = status.email_login_configured ? "inline-block" : "none";
+        document.getElementById("guestSignInBtn").style.display = status.guest_login_enabled ? "inline-block" : "none";
         if (!signInRequired) {
           needed.style.display = "none"; bar.style.display = "none"; signInClose(); scanExhausted = false; scanBtn.disabled = false; return;
         }
         if (signedInUser) {
           needed.style.display = "none";
           bar.style.display = "flex";
-          document.getElementById("signedInEmail").textContent = signedInUser.email || "your account";
+          document.getElementById("signedInEmail").textContent = (signedInUser.email || "your account") + (signedInUser.is_guest ? " · guest" : "");
           signInClose();
           const remaining = status.scans_remaining;
           const allowance = status.free_scans_per_account || 0;
@@ -615,6 +617,16 @@
 
       document.getElementById("signInClose").onclick = signInClose;
       document.getElementById("signInOpenBtn").onclick = signInOpen;
+      document.getElementById("guestSignInBtn").onclick = async () => {
+        const btn = document.getElementById("guestSignInBtn");
+        btn.disabled = true;
+        try {
+          await apiFetch("/user-monitoring/auth/guest", { method: "POST" });
+          await loadSignIn();
+        } catch (e) {
+          msg(document.getElementById("signInMsg"), e.message, true);
+        } finally { btn.disabled = false; }
+      };
       document.getElementById("signInGate").addEventListener("click", e => { if (e.target.id === "signInGate") signInClose(); });
       document.addEventListener("keydown", e => { if (e.key === "Escape") signInClose(); });
 

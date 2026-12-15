@@ -31,6 +31,7 @@ OAUTH_STATE_COOKIE = "monitor_oauth_state"
 OAUTH_NEXT_COOKIE = "monitor_oauth_next"
 OAUTH_STATE_MINUTES = 10
 SESSION_DAYS = 30
+GUEST_EMAIL_DOMAIN = "guest.cybersoftshield.com"
 MAGIC_MINUTES = 15
 DEVICE_CODE_MINUTES = 10
 DEVICE_POLL_SECONDS = 3
@@ -224,6 +225,7 @@ def _migrate_columns(con):
         "plan_period_end": "REAL",
         "stripe_customer_id": "TEXT",
         "stripe_subscription_id": "TEXT",
+        "guest_expires_at": "REAL",
     })
 
 
@@ -235,6 +237,8 @@ def _public_user(row: sqlite3.Row | dict) -> dict:
         "notification_channel": row["notification_channel"],
         "telegram_connected": bool(row["telegram_chat_id"]),
         "telegram_verified_at": row["telegram_verified_at"],
+        "is_guest": bool(row["guest_expires_at"]),
+        "guest_expires_at": row["guest_expires_at"],
     }
 
 
@@ -423,13 +427,13 @@ def verify_magic_link(token: str) -> tuple[dict, str]:
     return _create_session(link["user_id"])
 
 
-def _create_session(user_id: str) -> tuple[dict, str]:
+def _create_session(user_id: str, ttl_seconds: int | None = None) -> tuple[dict, str]:
     session_token = secrets.token_urlsafe(32)
     with _connect() as con:
         con.execute(
             """INSERT INTO user_monitoring_sessions
                (id,user_id,token_hash,created_at,expires_at) VALUES(?,?,?,?,?)""",
-            (uuid.uuid4().hex, user_id, _sha(session_token), _now_iso(), time.time() + SESSION_DAYS * 86400),
+            (uuid.uuid4().hex, user_id, _sha(session_token), _now_iso(), time.time() + (ttl_seconds or SESSION_DAYS * 86400)),
         )
         con.execute("UPDATE user_monitoring_users SET verified_at=? WHERE id=?", (_now_iso(), user_id))
         user = con.execute("SELECT * FROM user_monitoring_users WHERE id=?", (user_id,)).fetchone()
@@ -504,6 +508,48 @@ def sign_in_with_google(code: str, state: str, expected_state: str) -> tuple[dic
                 (user_id, email, _now_iso(), "email"),
             )
     return _create_session(user_id)
+
+
+def guest_access_enabled() -> bool:
+    return bool(settings.guest_access_enabled)
+
+
+def guest_session_seconds() -> int:
+    return max(int(settings.guest_session_minutes), 1) * 60
+
+
+def is_guest(user: dict | None) -> bool:
+    return bool(user) and bool(user.get("guest_expires_at"))
+
+
+def cleanup_expired_guests() -> int:
+    """Delete guest accounts whose window has passed, together with their data."""
+    now = time.time()
+    with _connect() as con:
+        rows = con.execute(
+            "SELECT id FROM user_monitoring_users WHERE guest_expires_at IS NOT NULL AND guest_expires_at<=?",
+            (now,),
+        ).fetchall()
+    for row in rows:
+        delete_account(row["id"])
+    return len(rows)
+
+
+def create_guest_account(ttl_minutes: int | None = None) -> tuple[dict, str]:
+    """Create a temporary account with full access, no email, password or Google account."""
+    if not guest_access_enabled():
+        raise ValueError("Guest access is not available.")
+    init_db()
+    cleanup_expired_guests()
+    ttl_seconds = guest_session_seconds() if ttl_minutes is None else max(int(ttl_minutes), 1) * 60
+    email = f"guest-{secrets.token_hex(8)}@{GUEST_EMAIL_DOMAIN}"
+    user_id = uuid.uuid4().hex
+    with _connect() as con:
+        con.execute(
+            "INSERT INTO user_monitoring_users(id,email,created_at,notification_channel,guest_expires_at) VALUES(?,?,?,?,?)",
+            (user_id, email, _now_iso(), "off", time.time() + ttl_seconds),
+        )
+    return _create_session(user_id, ttl_seconds)
 
 
 def _new_user_code() -> str:
@@ -587,8 +633,9 @@ def user_from_session(session_token: str) -> dict | None:
         row = con.execute(
             """SELECT u.* FROM user_monitoring_sessions s
                JOIN user_monitoring_users u ON u.id=s.user_id
-               WHERE s.token_hash=? AND s.expires_at>?""",
-            (_sha(session_token), time.time()),
+               WHERE s.token_hash=? AND s.expires_at>?
+                 AND (u.guest_expires_at IS NULL OR u.guest_expires_at>?)""",
+            (_sha(session_token), time.time(), time.time()),
         ).fetchone()
     return _public_user(row) if row else None
 

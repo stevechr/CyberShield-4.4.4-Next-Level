@@ -24,6 +24,9 @@ class Settings(BaseSettings):
     scan_free_allowance: int = 1
     # Optional comma-separated email domains allowed to scan, e.g. "gmail.com". Empty allows any Google account.
     scan_allowed_email_domains: str = ""
+    # Instant temporary demo access without a real account. Guests expire and are cleaned up automatically.
+    guest_access_enabled: bool = True
+    guest_session_minutes: int = 60
     clamd_host: str = "clamav"
     clamd_port: int = 3310
     automation_token: str = Field(default="", validation_alias="CYBERSHIELD_AUTOMATION_TOKEN")
