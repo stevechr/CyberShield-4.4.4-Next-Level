@@ -97,7 +97,42 @@ def test_activate_and_refresh_store_server_state(tmp_path, monkeypatch):
     assert calls[1][1] == "/api/desktop/licenses/heartbeat"
 
     assert licensing.deactivate() is True
-    assert licensing.load_state() == {}
+    remaining = licensing.load_state()
+    assert "activation_token" not in remaining and "license" not in remaining
+
+
+def test_device_signin_saves_and_clears_google_account(tmp_path, monkeypatch):
+    setup_paths(tmp_path, monkeypatch)
+    calls = []
+
+    def fake_request(server, path, payload):
+        calls.append(path)
+        if path.endswith("/auth/device/start"):
+            return {
+                "device_code": "d" * 32, "user_code": "ABCD-1234",
+                "verification_url": "https://shield.example/monitor.html?device=ABCD-1234",
+                "expires_in": 600, "interval": 3,
+            }
+        if path.endswith("/auth/device/poll"):
+            return {"status": "approved", "session_token": "s" * 32, "user": {"email": "person@example.com"}}
+        return {"ok": True}
+
+    monkeypatch.setattr(licensing, "_request", fake_request)
+    start = licensing.start_device_signin("https://shield.example")
+    assert start["user_code"] == "ABCD-1234"
+    assert licensing.account_summary()["signed_in"] is False
+
+    result = licensing.poll_device_signin("https://shield.example", start["device_code"])
+    assert result["status"] == "approved"
+    summary = licensing.account_summary()
+    assert summary["signed_in"] is True and summary["email"] == "person@example.com"
+
+    # Signing out keeps the license state but drops the account.
+    licensing.save_state({**licensing.load_state(), "activation_token": "cs_act_x", "license": {"plan": "pro"}})
+    assert licensing.account_sign_out("https://shield.example") is True
+    assert licensing.account_summary()["signed_in"] is False
+    assert licensing.load_state()["activation_token"] == "cs_act_x"
+    assert calls[-1].endswith("/auth/device/signout")
 
 
 def test_network_failure_keeps_grace_but_server_rejection_clears(tmp_path, monkeypatch):

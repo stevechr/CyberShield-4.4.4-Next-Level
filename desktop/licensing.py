@@ -326,5 +326,61 @@ def deactivate(server_url: str | None = None) -> bool:
     except LicenseError as exc:
         if exc.status not in (400, 404):
             raise
-    clear_state()
+    for key in ("activation_token", "license", "activation", "checked_at"):
+        state.pop(key, None)
+    if state:
+        save_state(state)
+    else:
+        clear_state()
+    return True
+
+
+# ---------------------------------------------------------------- Google account
+
+def account_summary() -> dict:
+    """The Google account signed in on this device, if any."""
+    state = load_state()
+    account = state.get("account") or {}
+    return {
+        "signed_in": bool(account.get("session_token")),
+        "email": account.get("email") or "",
+        "signed_in_at": account.get("signed_in_at"),
+        "server_url": state.get("server_url") or "",
+    }
+
+
+def start_device_signin(server_url: str) -> dict:
+    """Ask the server for a short code that the user approves on the website."""
+    return _request(server_url, "/api/user-monitoring/auth/device/start", {})
+
+
+def poll_device_signin(server_url: str, device_code: str) -> dict:
+    """Check once whether the website approved the sign-in, and save it when it did."""
+    result = _request(server_url, "/api/user-monitoring/auth/device/poll", {"device_code": device_code})
+    if result.get("status") == "approved":
+        state = load_state()
+        user = result.get("user") or {}
+        state["account"] = {
+            "session_token": result.get("session_token") or "",
+            "email": user.get("email") or "",
+            "signed_in_at": time.time(),
+        }
+        state["server_url"] = _validate_server(server_url)
+        save_state(state)
+    return result
+
+
+def account_sign_out(server_url: str | None = None) -> bool:
+    state = load_state()
+    account = state.get("account") or {}
+    token = account.get("session_token") or ""
+    if not token:
+        return False
+    base = server_url or state.get("server_url") or ""
+    try:
+        _request(base, "/api/user-monitoring/auth/device/signout", {"session_token": token})
+    except LicenseError:
+        pass
+    state.pop("account", None)
+    save_state(state)
     return True

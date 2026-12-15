@@ -135,7 +135,8 @@ def test_google_return_path_rejects_other_sites():
     from app.user_monitoring_api import _safe_return_path
 
     assert _safe_return_path("/free-scan.html") == "/free-scan.html"
-    for value in ("https://evil.example/", "//evil.example/", "/\\evil.example", "/x?next=//evil", ""):
+    assert _safe_return_path("/monitor.html?device=ABCD-1234") == "/monitor.html?device=ABCD-1234"
+    for value in ("https://evil.example/", "//evil.example/", "/\\evil.example", "/x#frag", ""):
         assert _safe_return_path(value) == ""
 
 
@@ -148,3 +149,42 @@ def test_google_start_requires_configuration(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "google_client_secret", "")
     client = TestClient(app)
     assert client.get("/api/user-monitoring/auth/google/start", follow_redirects=False).status_code == 400
+
+
+def test_desktop_device_signin_flow(tmp_path, monkeypatch):
+    setup_db(tmp_path, monkeypatch)
+    from app.main import app
+    from fastapi.testclient import TestClient
+    client = TestClient(app)
+
+    start = client.post("/api/user-monitoring/auth/device/start")
+    assert start.status_code == 200
+    body = start.json()
+    assert body["user_code"].count("-") == 1
+    assert "device=" in body["verification_url"]
+    assert body["interval"] >= 1
+
+    poll = client.post("/api/user-monitoring/auth/device/poll", json={"device_code": body["device_code"]})
+    assert poll.status_code == 200 and poll.json()["status"] == "pending"
+
+    # Approving the code needs a signed-in web session.
+    unauthenticated = client.post("/api/user-monitoring/auth/device/approve", json={"user_code": body["user_code"]})
+    assert unauthenticated.status_code == 401
+
+    link = service.request_magic_link("person@example.com")["development_link"]
+    _, session = service.verify_magic_link(link.split("magic=")[1])
+    client.cookies.set(service.SESSION_COOKIE, session)
+    approve = client.post("/api/user-monitoring/auth/device/approve", json={"user_code": body["user_code"].lower()})
+    assert approve.status_code == 200 and approve.json()["email"] == "person@example.com"
+
+    done = client.post("/api/user-monitoring/auth/device/poll", json={"device_code": body["device_code"]})
+    assert done.status_code == 200
+    assert done.json()["status"] == "approved"
+    assert done.json()["user"]["email"] == "person@example.com"
+    session_token = done.json()["session_token"]
+    check = client.post("/api/user-monitoring/auth/device/session", json={"session_token": session_token})
+    assert check.status_code == 200 and check.json()["user"]["email"] == "person@example.com"
+
+    # A device code can be redeemed only once.
+    again = client.post("/api/user-monitoring/auth/device/poll", json={"device_code": body["device_code"]})
+    assert again.status_code == 400

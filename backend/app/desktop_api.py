@@ -4,14 +4,24 @@ Desktop app downloads, update check and device-bound license activation.
 import hmac
 import pathlib
 import re
-from fastapi import APIRouter, Depends, Header, HTTPException
-from fastapi.responses import RedirectResponse
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi.responses import FileResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
 from app import licensing
+from app import user_monitoring as accounts
 from app.config import settings
 
 router = APIRouter(prefix="/api/desktop", tags=["desktop-va-tool"])
+downloads_router = APIRouter(tags=["desktop-va-tool"])
+
+
+def signed_in_user(request: Request) -> dict:
+    """Downloads are tied to the same signed-in session as scans on the website."""
+    user = accounts.user_from_session(request.cookies.get(accounts.SESSION_COOKIE, ""))
+    if not user:
+        raise HTTPException(401, "Sign in with Google to download the desktop app.")
+    return user
 
 
 class LicenseIssueIn(BaseModel):
@@ -139,15 +149,30 @@ def desktop_version():
 
 
 @router.get("/setup")
-def download_windows_setup():
+def download_windows_setup(user: dict = Depends(signed_in_user)):
     """Redirect to the current Windows setup wizard published as a release asset."""
     return RedirectResponse(SETUP_RELEASE_URL, status_code=307)
 
 
 @router.get("/download/{platform_name}")
-def download_desktop_tool(platform_name: str):
+def download_desktop_tool(platform_name: str, user: dict = Depends(signed_in_user)):
     """Redirect to the Linux desktop VA package (Windows uses the setup installer)."""
     plat = platform_name.lower().strip()
     if plat == "linux":
         return RedirectResponse(VA_LINUX_RELEASE_URL, status_code=307)
     raise HTTPException(404, "Supported platform: linux. Windows uses /api/desktop/setup.")
+
+
+DOWNLOADS_DIR = DESKTOP_DIR.parent / "frontend" / "downloads"
+
+
+@downloads_router.get("/downloads/{file_path:path}")
+def download_file(file_path: str, request: Request):
+    """Serve packaged downloads only to signed-in visitors (EULA and checksums stay public)."""
+    target = (DOWNLOADS_DIR / file_path).resolve()
+    if DOWNLOADS_DIR.resolve() not in target.parents or not target.is_file():
+        raise HTTPException(404, "File not found.")
+    public = target.name == "EULA.txt" or target.name.startswith("SHA256SUMS")
+    if not public and not accounts.user_from_session(request.cookies.get(accounts.SESSION_COOKIE, "")):
+        raise HTTPException(401, "Sign in with Google to download the desktop app.")
+    return FileResponse(target)

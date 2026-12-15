@@ -4,7 +4,7 @@
     {
       "src": "api/index.py",
       "use": "@vercel/python",
-      "config": {"includeFiles": "{desktop,backend/app/wordlists}/**"}
+      "config": {"includeFiles": "{desktop,backend/app/wordlists,frontend/downloads}/**"}
     },
     {"src": "frontend/**", "use": "@vercel/static"}
   ],
@@ -61,6 +61,10 @@
     },
     {
       "src": "/api/(.*)",
+      "dest": "/api/index.py"
+    },
+    {
+      "src": "/downloads/(.*)",
       "dest": "/api/index.py"
     },
     {

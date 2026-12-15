@@ -32,6 +32,8 @@ OAUTH_NEXT_COOKIE = "monitor_oauth_next"
 OAUTH_STATE_MINUTES = 10
 SESSION_DAYS = 30
 MAGIC_MINUTES = 15
+DEVICE_CODE_MINUTES = 10
+DEVICE_POLL_SECONDS = 3
 TELEGRAM_LINK_MINUTES = 10
 MAX_MONITORS_PER_USER = 25
 CHECKS = {"up_down", "ssl_expiry", "content_changed", "dns_change", "scheduled_scan", "response_slow", "asset_change"}
@@ -168,6 +170,18 @@ def init_db():
           attempts INTEGER NOT NULL DEFAULT 0,
           FOREIGN KEY(monitor_id) REFERENCES user_monitoring_monitors(id)
         );
+        CREATE TABLE IF NOT EXISTS user_monitoring_device_codes (
+          id TEXT PRIMARY KEY,
+          device_hash TEXT NOT NULL UNIQUE,
+          user_code TEXT NOT NULL UNIQUE,
+          user_id TEXT,
+          created_at TEXT NOT NULL,
+          expires_at REAL NOT NULL,
+          approved_at TEXT,
+          consumed_at TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_user_monitoring_device_expiry
+          ON user_monitoring_device_codes(expires_at);
         CREATE TABLE IF NOT EXISTS user_monitoring_scan_usage (
           user_id TEXT PRIMARY KEY,
           scans INTEGER NOT NULL DEFAULT 0,
@@ -490,6 +504,79 @@ def sign_in_with_google(code: str, state: str, expected_state: str) -> tuple[dic
                 (user_id, email, _now_iso(), "email"),
             )
     return _create_session(user_id)
+
+
+def _new_user_code() -> str:
+    alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+    raw = "".join(secrets.choice(alphabet) for _ in range(8))
+    return f"{raw[:4]}-{raw[4:]}"
+
+
+def start_device_code() -> dict:
+    """Create a short code the desktop app shows and the signed-in website approves."""
+    init_db()
+    device_code = secrets.token_urlsafe(32)
+    user_code = _new_user_code()
+    now = time.time()
+    with _connect() as con:
+        con.execute("DELETE FROM user_monitoring_device_codes WHERE expires_at<=?", (now,))
+        con.execute(
+            "INSERT INTO user_monitoring_device_codes(id,device_hash,user_code,created_at,expires_at) VALUES(?,?,?,?,?)",
+            (uuid.uuid4().hex, _sha(device_code), user_code, _now_iso(), now + DEVICE_CODE_MINUTES * 60),
+        )
+    origin = (settings.frontend_origin or "").rstrip("/")
+    return {
+        "device_code": device_code,
+        "user_code": user_code,
+        "verification_url": f"{origin}/monitor.html?{urlencode({'device': user_code})}",
+        "expires_in": DEVICE_CODE_MINUTES * 60,
+        "interval": DEVICE_POLL_SECONDS,
+    }
+
+
+def approve_device_code(user_code: str, user_id: str) -> dict:
+    init_db()
+    code = (user_code or "").strip().upper()
+    now = time.time()
+    with _connect() as con:
+        row = con.execute(
+            """SELECT * FROM user_monitoring_device_codes
+               WHERE user_code=? AND consumed_at IS NULL AND expires_at>?""",
+            (code, now),
+        ).fetchone()
+        if not row:
+            raise ValueError("This sign-in code is invalid or expired. Start sign-in again in the desktop app.")
+        if row["approved_at"]:
+            raise ValueError("This sign-in code was already approved.")
+        con.execute(
+            "UPDATE user_monitoring_device_codes SET user_id=?, approved_at=? WHERE id=?",
+            (user_id, _now_iso(), row["id"]),
+        )
+        email = con.execute("SELECT email FROM user_monitoring_users WHERE id=?", (user_id,)).fetchone()["email"]
+    return {"approved": True, "email": email}
+
+
+def poll_device_code(device_code: str) -> dict:
+    init_db()
+    if not device_code:
+        raise ValueError("Missing sign-in code. Start sign-in again in the desktop app.")
+    now = time.time()
+    with _connect() as con:
+        row = con.execute(
+            "SELECT * FROM user_monitoring_device_codes WHERE device_hash=?", (_sha(device_code),)
+        ).fetchone()
+        if not row:
+            raise ValueError("Unknown sign-in request. Start again in the desktop app.")
+        if row["expires_at"] <= now:
+            raise ValueError("This sign-in request expired. Start again in the desktop app.")
+        if row["consumed_at"]:
+            raise ValueError("This sign-in request was already used. Start again in the desktop app.")
+        if not row["approved_at"]:
+            return {"status": "pending", "interval": DEVICE_POLL_SECONDS}
+        con.execute("UPDATE user_monitoring_device_codes SET consumed_at=? WHERE id=?", (_now_iso(), row["id"]))
+        user_id = row["user_id"]
+    user, session_token = _create_session(user_id)
+    return {"status": "approved", "session_token": session_token, "user": user}
 
 
 def user_from_session(session_token: str) -> dict | None:

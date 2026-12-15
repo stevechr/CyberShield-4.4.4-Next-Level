@@ -8,6 +8,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from app.config import settings
 from app.ai_api import router as ai_router
 from app.desktop_api import router as desktop_router
+from app.desktop_api import downloads_router as downloads_router
 from app.free_scan_api import router as free_scan_router
 from app.tools_api import router as tools_router
 from app.source_scan_api import router as source_scan_router
@@ -94,7 +95,7 @@ def ready():
 
 
 for _router in (
-    free_scan_router, tools_router, source_scan_router, desktop_router, ai_router, automation_router, user_monitoring_router,
+    free_scan_router, tools_router, source_scan_router, desktop_router, downloads_router, ai_router, automation_router, user_monitoring_router,
 ):
     app.include_router(_router)
 

@@ -49,12 +49,28 @@
 
 <div class="dl-wrap">
   <div class="dl-hero">
-    <span class="eyebrow">DESKTOP VA APPLICATION · FREE · WORKS OFFLINE</span>
+    <span class="eyebrow">DESKTOP VA APPLICATION · FREE BASIC SCANS · SIGN IN WITH GOOGLE</span>
     <h1>Download Cybersoft Shield Desktop Security App</h1>
-    <p class="lead">Install the desktop vulnerability assessment app on Windows or Linux. Windows includes a guided setup wizard. No account or payment is required.</p>
+    <p class="lead">Install the desktop vulnerability assessment app on Windows or Linux. Windows includes a guided setup wizard. Sign in with Google first, then download. No payment is required.</p>
     <p class="muted small" id="verLine"></p>
   </div>
 
+  <section class="box" id="signInCard" style="margin-bottom:20px" hidden>
+    <span class="eyebrow">SIGN IN TO DOWNLOAD</span>
+    <h2 style="font-size:20px;margin:8px 0 10px">Sign in with Google first</h2>
+    <p class="muted small">Downloads are tied to your account. Sign in with your Google account, then choose your platform. No payment is required.</p>
+    <div class="download-actions" style="max-width:340px">
+      <a class="btn primary" id="googleDownload" href="/api/user-monitoring/auth/google/start?next=/download.html">Continue with Google</a>
+    </div>
+    <p class="muted small" id="signInNote" style="margin-top:10px"></p>
+  </section>
+
+  <div id="signedInBar" class="monitor-row" style="display:flex;gap:10px;align-items:center;justify-content:space-between;margin-bottom:16px" hidden>
+    <span class="muted small">Signed in as <b id="signedInEmail"></b>. Downloads are unlocked.</span>
+    <button class="btn" id="signOut" type="button" style="padding:6px 12px">Sign out</button>
+  </div>
+
+  <div id="downloadsArea" hidden>
   <div class="os-grid">
     <article class="os-card">
       <span class="eyebrow">WINDOWS 10 / 11</span>
@@ -71,6 +87,7 @@
       <p class="muted small" style="margin-top:10px"><a href="/downloads/SHA256SUMS-linux.txt">Linux SHA-256 checksums</a>.</p>
     </article>
   </div>
+  </div>
 
   <section class="box" style="margin-bottom:20px">
     <span class="eyebrow">WINDOWS SETUP</span>
@@ -86,10 +103,10 @@
 
   <section class="box" style="margin-bottom:20px">
     <span class="eyebrow">EVERYTHING INCLUDED</span>
-    <h2 style="font-size:20px;margin:8px 0 10px">One free edition. Nothing locked.</h2>
+    <h2 style="font-size:20px;margin:8px 0 10px">One free edition. Basic scans included.</h2>
     <div class="two-col">
       <div><b>Web &amp; network</b><p class="muted small" style="margin:4px 0 0">TLS certificate and expiry, security headers, HTTP&rarr;HTTPS redirect, 20-port LAN/service scan, CIDR subnet discovery, sensitive path probes (<code>/.env</code>, <code>/.git/HEAD</code>, <code>/phpinfo.php</code>), CORS, cookie and banner checks. Works on localhost and private LANs.</p></div>
-      <div><b>Source code &amp; reports</b><p class="muted small" style="margin:4px 0 0">Offline ZIP/source-folder audit for hard-coded secrets and risky code patterns, scheduled scans, and HTML, JSON, CSV and PDF report export.</p></div>
+      <div><b>Source code &amp; reports</b><p class="muted small" style="margin:4px 0 0">Offline ZIP/source-folder audit for hard-coded secrets and risky code patterns, and HTML, JSON, CSV and PDF report export.</p></div>
     </div>
   </section>
 
@@ -105,6 +122,28 @@
   <div class="notice"><b>Authorized use only.</b> Scan only systems you own or have written permission to test.</div>
 </div>
 
+<script>
+(()=>{
+  const gate=document.getElementById('signInCard'),bar=document.getElementById('signedInBar'),
+        area=document.getElementById('downloadsArea'),email=document.getElementById('signedInEmail'),
+        note=document.getElementById('signInNote'),google=document.getElementById('googleDownload');
+  const msg=new URLSearchParams(location.search).get('google');
+  if(msg&&msg!=='success')note.textContent=msg==='cancelled'?'Google sign-in was cancelled. Try again.':'Google sign-in failed. Try again.';
+  async function refresh(){
+    try{
+      const r=await fetch('/api/user-monitoring/auth/me',{credentials:'same-origin',cache:'no-store'});
+      if(!r.ok)throw new Error();
+      const d=await r.json();
+      email.textContent=d.user.email;bar.hidden=false;gate.hidden=true;area.hidden=false;
+    }catch{
+      bar.hidden=true;gate.hidden=false;area.hidden=true;
+    }
+  }
+  document.getElementById('signOut').onclick=async()=>{try{await fetch('/api/user-monitoring/auth/logout',{method:'POST',credentials:'same-origin'})}catch{}refresh();};
+  fetch('/api/user-monitoring/status',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(s=>{if(s&&!s.google_login_configured){google.hidden=true;note.textContent='Google sign-in is not available right now.';}}).catch(()=>{});
+  refresh();
+})();
+</script>
 <script>
 fetch("/api/desktop/version",{cache:"no-store"}).then(r=>r.ok?r.json():null).then(v=>{
   if(!v) return;

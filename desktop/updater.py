@@ -112,7 +112,7 @@ def _github_version_info(timeout: float = 8.0) -> dict:
             "windows_setup": asset("CybersoftShield-Setup.exe"),
             "linux": asset("CybersoftShieldVA-linux"),
         },
-        "notes": f"v{tag}: free for everyone, all scan modes unlocked, no license or account needed.",
+        "notes": f"v{tag}: Basic scans are free. Sign in with Google to use the desktop app.",
         "free": True,
         "platforms": ["windows", "linux"],
         "source": "github",

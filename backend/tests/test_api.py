@@ -333,12 +333,18 @@ def test_pwned_password_range_only_accepts_sha1_prefix(monkeypatch):
     _BUCKETS.clear()
 
 
-def test_desktop_downloads_and_version():
+def test_desktop_downloads_and_version(tmp_path, monkeypatch):
+    import app.user_monitoring as accounts
+    from app.config import settings
     from app.desktop_api import (
         LINUX_CHECKSUM_PATH, LINUX_VA_MEMBER, SETUP_RELEASE_URL,
         VA_LINUX_RELEASE_URL, WINDOWS_CHECKSUM_PATH,
         _sha256_from_manifest,
     )
+    monkeypatch.setattr(accounts, "_DB", str(tmp_path / "monitoring.sqlite3"))
+    monkeypatch.setattr(accounts, "_LOGIN_RATE", {})
+    monkeypatch.setattr(settings, "app_env", "development")
+    accounts.init_db()
     with client() as c:
         v = c.get("/api/desktop/version").json()
         assert v["free"] is True
@@ -348,17 +354,36 @@ def test_desktop_downloads_and_version():
         assert v["linux_build_sha256"] == _sha256_from_manifest(LINUX_CHECKSUM_PATH, LINUX_VA_MEMBER)
         assert "guard" not in v
         assert c.get("/api/desktop/agent").status_code == 404
-        assert c.get("/api/desktop/download/script").status_code == 404
         assert c.get("/api/desktop/guard/windows").status_code == 404
-        assert c.get("/api/desktop/download/all").status_code == 404
+        assert "macos" not in v["platforms"]
+        # Downloads are gated behind the same sign-in as scans.
+        assert c.get("/api/desktop/download/linux", follow_redirects=False).status_code == 401
+        assert c.get("/api/desktop/setup", follow_redirects=False).status_code == 401
+        link = accounts.request_magic_link("person@example.com")["development_link"]
+        _, session = accounts.verify_magic_link(link.split("magic=")[1])
+        c.cookies.set(accounts.SESSION_COOKIE, session)
         linux = c.get("/api/desktop/download/linux", follow_redirects=False)
         assert linux.status_code == 307 and linux.headers["location"] == VA_LINUX_RELEASE_URL
-        assert "macos" not in v["platforms"]
-        assert c.get("/api/desktop/download/macos").status_code == 404
-        assert c.get("/api/desktop/download/windows").status_code == 404
         setup = c.get("/api/desktop/setup", follow_redirects=False)
         assert setup.status_code == 307 and setup.headers["location"] == SETUP_RELEASE_URL
+        assert c.get("/api/desktop/download/script").status_code == 404
+        assert c.get("/api/desktop/download/all").status_code == 404
+        assert c.get("/api/desktop/download/macos").status_code == 404
+        assert c.get("/api/desktop/download/windows").status_code == 404
         assert c.get("/api/desktop/download/nope").status_code == 404
+
+
+def test_download_files_require_signin_except_terms(tmp_path, monkeypatch):
+    import app.user_monitoring as accounts
+    monkeypatch.setattr(accounts, "_DB", str(tmp_path / "monitoring.sqlite3"))
+    accounts.init_db()
+    with client() as c:
+        # The installer terms and checksums stay readable before sign-in.
+        assert c.get("/downloads/EULA.txt").status_code == 200
+        assert c.get("/downloads/SHA256SUMS-windows.txt").status_code == 200
+        # The actual app archive needs a signed-in visitor.
+        assert c.get("/downloads/CybersoftShield-Linux.tar.gz").status_code == 401
+        assert c.get("/downloads/missing-file.zip").status_code == 404
 
 
 def test_file_scanner_only_returns_clean_when_signature_scan_is_clean(monkeypatch):

@@ -56,6 +56,18 @@ class DomainCodeIn(BaseModel):
     code: str = Field(min_length=4, max_length=10)
 
 
+class DeviceCodeIn(BaseModel):
+    device_code: str = Field(min_length=10, max_length=500)
+
+
+class DeviceApproveIn(BaseModel):
+    user_code: str = Field(min_length=4, max_length=20)
+
+
+class DeviceSessionIn(BaseModel):
+    session_token: str = Field(min_length=10, max_length=500)
+
+
 def current_user(request: Request) -> dict:
     user = service.user_from_session(request.cookies.get(service.SESSION_COOKIE, ""))
     if not user:
@@ -76,11 +88,11 @@ def _set_session_cookie(response: Response, token: str):
 
 
 def _safe_return_path(value: str) -> str:
-    """Allow only same-site absolute paths, never a scheme, host, query or fragment."""
+    """Allow only same-site absolute paths, never a scheme, host or fragment."""
     value = (value or "").strip()
     if not value.startswith("/") or value.startswith("//"):
         return ""
-    if any(ch in value for ch in ("\\", "?", "#", "\r", "\n")):
+    if any(ch in value for ch in ("\\", "#", "\r", "\n")):
         return ""
     return value
 
@@ -158,21 +170,59 @@ def google_callback(request: Request, code: str = "", state: str = "", error: st
     origin = (settings.frontend_origin or "").rstrip("/")
     expected = request.cookies.get(service.OAUTH_STATE_COOKIE, "")
     return_path = _safe_return_path(request.cookies.get(service.OAUTH_NEXT_COOKIE, "")) or "/monitor.html"
+    separator = "&" if "?" in return_path else "?"
     if code and not error:
         try:
             _, session_token = service.sign_in_with_google(code, state, expected)
         except ValueError:
             pass
         else:
-            response = RedirectResponse(f"{origin}{return_path}?google=success", status_code=303)
+            response = RedirectResponse(f"{origin}{return_path}{separator}google=success", status_code=303)
             _set_session_cookie(response, session_token)
             _clear_oauth_cookies(response)
             return response
     response = RedirectResponse(
-        f"{origin}{return_path}?google={'cancelled' if error else 'failed'}", status_code=303
+        f"{origin}{return_path}{separator}google={'cancelled' if error else 'failed'}", status_code=303
     )
     _clear_oauth_cookies(response)
     return response
+
+
+@router.post("/auth/device/start")
+def device_start():
+    if not service.google_configured():
+        raise HTTPException(400, "Google sign-in is not configured.")
+    return service.start_device_code()
+
+
+@router.post("/auth/device/poll")
+def device_poll(payload: DeviceCodeIn):
+    try:
+        return service.poll_device_code(payload.device_code)
+    except ValueError as exc:
+        raise _bad_value(exc) from exc
+
+
+@router.post("/auth/device/approve")
+def device_approve(payload: DeviceApproveIn, user: dict = Depends(current_user)):
+    try:
+        return service.approve_device_code(payload.user_code, user["id"])
+    except ValueError as exc:
+        raise _bad_value(exc) from exc
+
+
+@router.post("/auth/device/session")
+def device_session(payload: DeviceSessionIn):
+    user = service.user_from_session(payload.session_token)
+    if not user:
+        raise HTTPException(401, "Session expired. Sign in again.")
+    return {"user": user}
+
+
+@router.post("/auth/device/signout")
+def device_signout(payload: DeviceSessionIn):
+    service.destroy_session(payload.session_token)
+    return {"ok": True}
 
 
 @router.post("/auth/logout")

@@ -49,6 +49,16 @@
     <div class="notice" id="loginNotice" role="status"></div>
   </section>
 
+  <section class="monitor-card" id="devicePanel" hidden>
+    <h2>Approve desktop sign-in</h2>
+    <p class="muted small">A desktop app is asking to sign in with your account. Check that the code matches the one shown in the app, then approve it.</p>
+    <div class="monitor-row">
+      <input id="deviceCode" maxlength="20" placeholder="ABCD-1234" autocomplete="off" style="flex:1;padding:11px;border:1px solid var(--line);border-radius:9px;background:var(--input-bg);color:var(--text)">
+      <button class="monitor-btn" id="deviceApprove" type="button">Approve sign-in</button>
+    </div>
+    <div class="notice" id="deviceNotice" role="status"></div>
+  </section>
+
   <div id="dashboard" hidden>
     <section class="monitor-card">
       <div class="monitor-row" style="justify-content:space-between">
@@ -172,6 +182,20 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
  if(b.dataset.delete){await api('/monitors/'+b.dataset.delete,{method:'DELETE'});await refresh()}
  if(b.dataset.resolve){await api('/incidents/'+b.dataset.resolve+'/resolve',{method:'POST'});await refresh()}
 }catch(err){note(err.message,true)}});
+
+const deviceParams=new URLSearchParams(location.search);
+const deviceCodeRequest=deviceParams.get('device')||'';
+if(deviceCodeRequest){
+  $('devicePanel').hidden=false;$('deviceCode').value=deviceCodeRequest;
+  const g=$('googleLink');
+  if(g)g.href='/api/user-monitoring/auth/google/start?next='+encodeURIComponent('/monitor.html?device='+deviceCodeRequest);
+}
+$('deviceApprove').onclick=async()=>{
+  const code=($('deviceCode').value||'').trim();
+  if(!code)return note('Enter the code shown in the desktop app.',true,'deviceNotice');
+  if(!currentUser)return note('Sign in first, then approve the desktop sign-in.',true,'deviceNotice');
+  try{const d=await api('/auth/device/approve',{method:'POST',body:JSON.stringify({user_code:code})});note('Approved. The desktop app is now signed in as '+d.email+'. You can return to the app.','deviceNotice')}catch(err){note(err.message,true,'deviceNotice')}
+};
 
 async function init(){try{const params=new URLSearchParams(location.search);const magic=params.get('magic');const google=params.get('google');if(google&&google!=='success'){note(google==='cancelled'?'Google sign-in cancelled.':'Google sign-in failed. Try again or use the email link.',true,'loginNotice')}if(magic){const d=await api('/auth/verify',{method:'POST',body:JSON.stringify({token:magic})});showDashboard(d.user);history.replaceState({},'',location.pathname+location.hash);await refresh();return}const d=await api('/auth/me');showDashboard(d.user);await refresh();if(params.has('google'))history.replaceState({},'',location.pathname+location.hash)}catch{currentUser=null}}
 fetch('/api/user-monitoring/status').then(r=>r.json()).then(s=>{if(s.google_login_configured)$('googleLogin').hidden=false}).catch(()=>{});

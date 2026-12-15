@@ -100,6 +100,9 @@ def apply_app_icon(root: tk.Tk) -> None:
 
 APP_VERSION = "4.14.2"
 LICENSE_REQUIRED = os.environ.get("CS_REQUIRE_LICENSE", "").strip() == "1"
+ACCOUNT_REQUIRED = os.environ.get("CS_REQUIRE_ACCOUNT", "1").strip() != "0"
+SCHEDULING_ENABLED = False
+ALLOWED_SCAN_PROFILES = ("basic",)
 DEFAULT_SERVER_URL = os.environ.get("CS_SHIELD_URL", "https://cybersoftshield.com")  # used only for "Check for Updates"
 CONFIG_DIR = pathlib.Path.home() / ".cybersoft-shield"
 SCHEDULES_FILE = CONFIG_DIR / "schedules.json"
@@ -1838,17 +1841,18 @@ def launch_gui() -> None:
         style.theme_use("clam")
 
     def _about_va():
-        messagebox.showinfo("About", f"Cybersoft Shield Vulnerability Scanner v{APP_VERSION}\n\nStay Aware. Defend with Care.\n\nLocal web, network, and source security scanning.\nNo account required. Scans run on this computer.")
+        messagebox.showinfo("About", f"Cybersoft Shield Vulnerability Scanner v{APP_VERSION}\n\nStay Aware. Defend with Care.\n\nLocal web, network, and source security scanning.\nSign in with Google to use the app. Scans run on this computer.")
 
     def _open_license_dialog():
         if license_support is None:
-            messagebox.showinfo("License", "The licensing module is not included in this build.")
+            messagebox.showinfo("Account", "The sign-in module is not included in this build.")
             return
         win = tk.Toplevel(root)
-        win.title("License activation")
-        win.geometry("580x400")
+        win.title("Account & license")
+        win.geometry("600x620")
         win.transient(root)
         status = tk.StringVar()
+        account_status = tk.StringVar()
 
         def show_status():
             summary = license_support.cached_summary()
@@ -1860,9 +1864,69 @@ def launch_gui() -> None:
             elif summary["activated"]:
                 status.set(f"Activated, but {summary['reason'].lower()}.")
             else:
-                status.set("Not activated. Enter the license key from your purchase.")
+                status.set("No license key. Your Google account is enough to use the free Basic scans.")
 
-        tk.Label(win, text="License activation", font=("Segoe UI", 13, "bold"), anchor="w").pack(fill="x", padx=18, pady=(16, 6))
+        def show_account():
+            acc = license_support.account_summary()
+            account_status.set(
+                f"Signed in as {acc['email']}" if acc["signed_in"]
+                else "Not signed in. Sign in with Google to run scans."
+            )
+
+        def do_google_signin():
+            server = server_var.get()
+            account_status.set("Starting sign-in…")
+
+            def worker():
+                try:
+                    start = license_support.start_device_signin(server)
+                except Exception as exc:
+                    message = str(exc)
+                    root.after(0, lambda: account_status.set(message))
+                    return
+                code = start.get("user_code") or ""
+                url = start.get("verification_url") or ""
+                interval = max(2, int(start.get("interval") or 3))
+                deadline = time.time() + float(start.get("expires_in") or 600)
+                root.after(0, lambda: account_status.set(f"In the browser, sign in and approve code {code}."))
+                try:
+                    webbrowser.open(url)
+                except Exception:
+                    pass
+                while time.time() < deadline:
+                    time.sleep(interval)
+                    try:
+                        result = license_support.poll_device_signin(server, start.get("device_code") or "")
+                    except Exception as exc:
+                        message = str(exc)
+                        root.after(0, lambda: account_status.set(message))
+                        return
+                    if result.get("status") == "approved":
+                        root.after(0, lambda: (show_account(), refresh_license_banner()))
+                        return
+                root.after(0, lambda: account_status.set("Sign-in expired. Try again."))
+
+            threading.Thread(target=worker, daemon=True).start()
+
+        def do_sign_out():
+            if not messagebox.askyesno("Sign out", "Sign out of the Google account on this device?"):
+                return
+            try:
+                license_support.account_sign_out(server_var.get())
+            except Exception as exc:
+                account_status.set(str(exc))
+                return
+            show_account()
+            refresh_license_banner()
+
+        tk.Label(win, text="Google account", font=("Segoe UI", 13, "bold"), anchor="w").pack(fill="x", padx=18, pady=(16, 4))
+        tk.Label(win, textvariable=account_status, anchor="w", justify="left", wraplength=545).pack(fill="x", padx=18)
+        account_buttons = tk.Frame(win)
+        account_buttons.pack(fill="x", padx=18, pady=(8, 4))
+        tk.Button(account_buttons, text="Sign in with Google", command=do_google_signin).pack(side="left")
+        tk.Button(account_buttons, text="Sign out", command=do_sign_out).pack(side="left", padx=8)
+        tk.Frame(win, height=1, bd=1, relief="sunken").pack(fill="x", padx=18, pady=(10, 4))
+        tk.Label(win, text="License (optional)", font=("Segoe UI", 13, "bold"), anchor="w").pack(fill="x", padx=18, pady=(6, 6))
         tk.Label(win, textvariable=status, anchor="w", justify="left", wraplength=530).pack(fill="x", padx=18)
         tk.Label(win, text=f"This device: {license_support.device_id()}", anchor="w", font=("Consolas", 8)).pack(fill="x", padx=18, pady=(8, 0))
         tk.Label(win, text="License key", anchor="w").pack(fill="x", padx=18, pady=(12, 2))
@@ -1904,7 +1968,7 @@ def launch_gui() -> None:
         tk.Button(buttons, text="Deactivate this device", command=do_deactivate).pack(side="left")
         tk.Button(buttons, text="Close", command=win.destroy).pack(side="right")
         show_status()
-        key_entry.focus_set()
+        show_account()
 
     menubar = tk.Menu(root)
     filem = tk.Menu(menubar, tearoff=0)
@@ -1939,7 +2003,7 @@ def launch_gui() -> None:
     menubar.add_cascade(label="View", menu=viewm)
 
     helpm = tk.Menu(menubar, tearoff=0)
-    helpm.add_command(label="License activation…", command=_open_license_dialog)
+    helpm.add_command(label="Account & license…", command=_open_license_dialog)
     helpm.add_command(label="Check for updates", command=lambda: check_updates(False))
     helpm.add_separator()
     helpm.add_command(label="Keyboard shortcuts", command=lambda: show_shortcuts())
@@ -1969,21 +2033,23 @@ def launch_gui() -> None:
 
     def refresh_license_banner() -> None:
         if license_support is None:
-            lic_status_var.set("FREE  ·  All scan modes unlocked  ·  No account or license needed")
-            side_mode_var.set("FREE · ALL FEATURES")
+            lic_status_var.set("FREE  ·  Basic scans  ·  Sign-in module missing")
+            side_mode_var.set("FREE · BASIC")
             return
-        summary = license_support.cached_summary()
-        if summary["active"]:
-            lic_status_var.set(f"{str(summary['plan']).upper()}  ·  License active on this device")
-            side_mode_var.set(f"{str(summary['plan']).upper()} · ACTIVATED")
-        elif summary["activated"]:
-            lic_status_var.set(f"LICENSE  ·  {summary['reason']}  ·  Open Help > License activation")
-            side_mode_var.set("LICENSE · CHECK")
+        acc = license_support.account_summary()
+        if acc["signed_in"]:
+            lic_status_var.set(f"SIGNED IN  ·  {acc['email']}  ·  Basic scans")
+            side_mode_var.set("SIGNED IN · BASIC")
         else:
-            lic_status_var.set("FREE  ·  All scan modes unlocked  ·  No account or license needed")
-            side_mode_var.set("FREE · ALL FEATURES")
+            lic_status_var.set("NOT SIGNED IN  ·  Sign in with Google: Help > Account & license")
+            side_mode_var.set("SIGN IN · BASIC")
 
     def _license_blocks_scan() -> bool:
+        if ACCOUNT_REQUIRED and license_support is not None:
+            if not license_support.account_summary()["signed_in"]:
+                _open_license_dialog()
+                messagebox.showwarning("Sign-in required", "Sign in with Google to run scans. In the browser, approve the code shown here.")
+                return True
         if not LICENSE_REQUIRED or license_support is None:
             return False
         if license_support.cached_summary()["active"]:
@@ -2084,7 +2150,6 @@ def launch_gui() -> None:
     _add_nav_item("scan", "◉", "Web & Network Scanner")
     _add_nav_item("zip", "◈", "ZIP & Source Audit")
     _add_nav_item("assets", "⛨", "Asset & Compliance")
-    _add_nav_item("schedule", "⏱", "Scheduled Scans")
     _add_nav_item("retest", "↺", "Retest & Verify Fixes")
     _add_nav_item("history", "▤", "Scan History & Projects")
     _add_nav_section("SYSTEM")
@@ -2383,9 +2448,7 @@ def launch_gui() -> None:
 
     r1_mode = reg("card_inner", tk.Frame(ctrl1))
     r1_mode.pack(fill="x")
-    for val, label in (("basic", "Basic (web baseline)"),
-                       ("standard", "Standard (web + ports)"),
-                       ("deep", "Deep (full web audit)")):
+    for val, label in (("basic", "Basic (web baseline)"),):
         reg("radio", tk.Radiobutton(r1_mode, text=label, variable=mode_var, value=val,
                                    font=("Segoe UI", 9))).pack(side="left", padx=(0, 8))
     credentials_state: dict = {}
@@ -2509,7 +2572,9 @@ def launch_gui() -> None:
         if _license_blocks_scan():
             return
         prof = mode_var.get()
-        adv = prof in ("standard", "deep")
+        if prof not in ALLOWED_SCAN_PROFILES:
+            prof = "basic"
+        adv = False
         target_str = target_var.get().strip()
         if not target_str:
             messagebox.showwarning("Target Required", "Enter a URL, hostname, LAN IP, or CIDR subnet (e.g. 192.168.1.0/24).")
@@ -2553,8 +2618,8 @@ def launch_gui() -> None:
     e2.pack(side="left", fill="x", expand=True, ipady=6, padx=(0, 8))
     reg("btn_sec", tk.Button(r2_in, text="Select .zip", relief="flat", bd=1, font=("Segoe UI", 9), padx=10, pady=6, cursor="hand2", command=lambda: zip_var.set(filedialog.askopenfilename(filetypes=[("ZIP Archives", "*.zip")]) or zip_var.get()))).pack(side="left", padx=3)
     reg("btn_sec", tk.Button(r2_in, text="Select Folder", relief="flat", bd=1, font=("Segoe UI", 9), padx=10, pady=6, cursor="hand2", command=lambda: zip_var.set(filedialog.askdirectory() or zip_var.get()))).pack(side="left", padx=3)
-    zip_profile_var = tk.StringVar(value="deep")
-    zip_profile = ttk.Combobox(r2_in, textvariable=zip_profile_var, values=("basic", "advanced", "deep"), state="readonly", width=10)
+    zip_profile_var = tk.StringVar(value="basic")
+    zip_profile = ttk.Combobox(r2_in, textvariable=zip_profile_var, values=("basic",), state="readonly", width=10)
     zip_profile.pack(side="left", padx=(6, 0))
     run_btn2 = reg("btn_primary", tk.Button(r2_in, text="Run Audit", relief="flat", bd=0, font=("Segoe UI", 10, "bold"), padx=16, pady=6, cursor="hand2"))
     run_btn2.pack(side="left", padx=(6, 0))
@@ -2675,7 +2740,7 @@ def launch_gui() -> None:
     sr3 = reg("card_inner", tk.Frame(scard))
     sr3.pack(fill="x")
     reg("label", tk.Label(sr3, text="Scan Mode:", font=("Segoe UI", 9, "bold"))).pack(side="left", padx=(0, 8))
-    for stval, stlbl in [("basic", "Basic"), ("standard", "Standard"), ("deep", "Deep"), ("zip", "ZIP / Source Audit")]:
+    for stval, stlbl in [("basic", "Basic")]:
         reg("radio", tk.Radiobutton(sr3, text=stlbl, variable=sched_type_var, value=stval, font=("Segoe UI", 9))).pack(side="left", padx=6)
 
     sched_tcard = reg("card", tk.Frame(p_sched, bd=1, relief="solid", padx=2, pady=2))
@@ -2794,6 +2859,8 @@ def launch_gui() -> None:
     schedule_export_menu = build_export_menu(s_actions, schedule_export_btn)
 
     def _tick_scheduler() -> None:
+        if not SCHEDULING_ENABLED:
+            return
         now = datetime.now()
         for r in load_schedules():
             if r.get("status") == "scheduled":
@@ -3091,7 +3158,7 @@ def launch_gui() -> None:
     liccard.pack(fill="x", pady=(12, 0))
     reg("label", tk.Label(liccard, text="License", font=("Segoe UI", 10, "bold"), anchor="w")).pack(fill="x", pady=(0, 6))
     reg("muted", tk.Label(liccard, textvariable=lic_status_var, anchor="w", justify="left", wraplength=720)).pack(fill="x")
-    reg("btn_sec", tk.Button(liccard, text="Manage license", relief="flat", bd=1, font=("Segoe UI", 9, "bold"), padx=12, pady=5, cursor="hand2", command=_open_license_dialog)).pack(anchor="w", pady=(10, 0))
+    reg("btn_sec", tk.Button(liccard, text="Account & sign-in", relief="flat", bd=1, font=("Segoe UI", 9, "bold"), padx=12, pady=5, cursor="hand2", command=_open_license_dialog)).pack(anchor="w", pady=(10, 0))
 
     # Bottom status bar
     status_bar = reg("card", tk.Label(right_area, textvariable=summary_var, anchor="w", padx=16, pady=6, font=("Segoe UI", 9)))
@@ -3405,7 +3472,6 @@ def launch_gui() -> None:
     root.after(1200, _license_startup_check)
     _refresh_sched_tree()
     apply_desktop_theme()
-    root.after(5000, _tick_scheduler)
     # Ask about a new build shortly after launch, at most once a day, never offline.
     root.after(3500, lambda: check_updates(silent=True))
     root.mainloop()
@@ -3414,6 +3480,6 @@ def launch_gui() -> None:
 if __name__ == "__main__":
     if "--cli" in sys.argv:
         target = sys.argv[2] if len(sys.argv) > 2 else "http://127.0.0.1:3000"
-        print(json.dumps(scan_host(target, advanced=True), indent=2))
+        print(json.dumps(scan_host(target, profile="basic"), indent=2))
     else:
         launch_gui()
