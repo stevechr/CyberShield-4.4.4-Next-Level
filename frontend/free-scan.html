@@ -334,12 +334,9 @@
         <div class="muted small" id="quotaNote">Sign in with Google to run a free scan. No payment required.</div>
       </div>
 
-      <div id="signInGate" class="box" style="display:none;margin:0 0 18px;padding:16px">
-        <b style="font-size:15px">Sign in to scan</b>
-        <p class="muted small" style="margin:6px 0 12px">Scans stay free. Signing in with your Google account keeps automated abuse out and gives you a scan history.</p>
-        <a class="btn primary" id="googleSignInBtn" href="/api/user-monitoring/auth/google/start?next=/free-scan.html" style="display:none;text-decoration:none">Continue with Google</a>
-        <a class="btn secondary" id="emailSignInBtn" href="/monitor.html" style="display:none;margin-left:8px;text-decoration:none">Sign in with an email link</a>
-        <div id="signInMsg" class="muted small" style="margin-top:10px"></div>
+      <div id="signInNeeded" class="notice" style="display:none;margin:0 0 16px;align-items:center;gap:12px;justify-content:space-between;flex-wrap:wrap">
+        <span>Sign in with Google to run a scan. It stays free.</span>
+        <button type="button" class="btn primary" id="signInOpenBtn">Sign in</button>
       </div>
       <div id="signedInBar" class="muted small" style="display:none;align-items:center;gap:10px;margin:0 0 16px">
         Signed in as <b id="signedInEmail"></b>
@@ -479,6 +476,18 @@
     </div>
   </div>
 
+  <div id="signInGate" role="dialog" aria-modal="true" aria-labelledby="signInTitle" style="display:none;position:fixed;inset:0;z-index:1000;background:rgba(6,12,20,.72);backdrop-filter:blur(3px);align-items:center;justify-content:center;padding:20px">
+    <div style="position:relative;width:min(460px,100%);background:var(--panel,#101a26);border:1px solid var(--line,#26374a);border-radius:16px;padding:24px;box-shadow:0 24px 60px rgba(0,0,0,.45)">
+      <button type="button" id="signInClose" aria-label="Close sign-in" style="position:absolute;top:8px;right:12px;border:0;background:none;color:var(--muted,#9fb0c3);font-size:26px;line-height:1;cursor:pointer">&times;</button>
+      <b id="signInTitle" style="font-size:19px">Sign in to scan</b>
+      <p class="muted small" style="margin:8px 0 16px">Scans stay free. Signing in with your Google account keeps automated abuse out and gives you a scan history.</p>
+      <a class="btn primary" id="googleSignInBtn" href="/api/user-monitoring/auth/google/start?next=/free-scan.html" style="display:none;text-decoration:none">Continue with Google</a>
+      <a class="btn secondary" id="emailSignInBtn" href="/monitor.html" style="display:none;margin-left:8px;text-decoration:none">Sign in with an email link</a>
+      <div id="signInMsg" class="muted small" style="margin-top:12px"></div>
+      <p class="muted small" style="margin:14px 0 0">No password to remember, and no payment.</p>
+    </div>
+  </div>
+
   <footer class="footer"><div class="container footer-grid"><div><a class="brand" href="/"><span class="brand-mark"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3z"/></svg></span> CYBERSOFT SHIELD</a><p class="small">Free, evidence-driven security assessment.</p><p class="small">© 2026 Cybersoft Shield Solutions. All rights reserved.</p></div><div><h4>Tools</h4><a href="/free-scan.html">Free Scan</a><a href="/scan-scopes.html">Scan Scopes</a><a href="/tools.html">Free Tools</a></div><div><h4>Platform</h4><a href="/download.html">Download App</a><a href="/about.html">About</a></div><div><h4>Legal</h4><a href="/privacy-policy.html">Privacy</a><a href="/terms-of-service.html">Terms</a><a href="/responsible-disclosure.html">Disclosure</a></div></div></footer>
 
     <script>
@@ -531,25 +540,50 @@
       // --- Sign-in gate ---
       let signInRequired = false;
       let signedInUser = null;
+      let signInPrompted = false;
+      let signInReturnFocus = null;
+
+      function signInOpen() {
+        const gate = document.getElementById("signInGate");
+        if (gate.style.display === "flex") return;
+        signInReturnFocus = document.activeElement;
+        gate.style.display = "flex";
+        const google = document.getElementById("googleSignInBtn");
+        const target = google.style.display !== "none" ? google : document.getElementById("signInClose");
+        try { target.focus(); } catch (_) {}
+      }
+
+      function signInClose() {
+        const gate = document.getElementById("signInGate");
+        if (gate.style.display === "none") return;
+        gate.style.display = "none";
+        if (signInReturnFocus && signInReturnFocus.focus) { try { signInReturnFocus.focus(); } catch (_) {} }
+        signInReturnFocus = null;
+      }
 
       function renderSignIn(status = {}) {
-        const gate = document.getElementById("signInGate");
+        const needed = document.getElementById("signInNeeded");
         const bar = document.getElementById("signedInBar");
         const scanBtn = document.getElementById("scanBtn");
         document.getElementById("googleSignInBtn").style.display = status.google_login_configured ? "inline-block" : "none";
         document.getElementById("emailSignInBtn").style.display = status.email_login_configured ? "inline-block" : "none";
         if (!signInRequired) {
-          gate.style.display = "none"; bar.style.display = "none"; scanBtn.disabled = false; return;
+          needed.style.display = "none"; bar.style.display = "none"; signInClose(); scanBtn.disabled = false; return;
         }
         if (signedInUser) {
-          gate.style.display = "none";
+          needed.style.display = "none";
           bar.style.display = "flex";
           document.getElementById("signedInEmail").textContent = signedInUser.email || "your account";
+          signInClose();
           scanBtn.disabled = false;
         } else {
-          gate.style.display = "block";
+          needed.style.display = "flex";
           bar.style.display = "none";
           scanBtn.disabled = true;
+          if (!signInPrompted && (status.google_login_configured || status.email_login_configured)) {
+            signInPrompted = true;
+            signInOpen();
+          }
         }
       }
 
@@ -564,10 +598,16 @@
         if (googleState) {
           history.replaceState({}, "", location.pathname);
           if (googleState !== "success") {
-            msg(document.getElementById("scanMsg"), googleState === "cancelled" ? "Google sign-in was cancelled." : "Google sign-in failed. Please try again.", true);
+            msg(document.getElementById("signInMsg"), googleState === "cancelled" ? "Google sign-in was cancelled." : "Google sign-in failed. Please try again.", true);
+            signInOpen();
           }
         }
       }
+
+      document.getElementById("signInClose").onclick = signInClose;
+      document.getElementById("signInOpenBtn").onclick = signInOpen;
+      document.getElementById("signInGate").addEventListener("click", e => { if (e.target.id === "signInGate") signInClose(); });
+      document.addEventListener("keydown", e => { if (e.key === "Escape") signInClose(); });
 
       document.getElementById("signOutBtn").onclick = async () => {
         try { await apiFetch("/user-monitoring/auth/logout", { method: "POST" }); } catch (_) {}
