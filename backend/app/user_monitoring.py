@@ -77,7 +77,7 @@ def init_db():
           email TEXT NOT NULL UNIQUE,
           created_at TEXT NOT NULL,
           verified_at TEXT,
-          notification_channel TEXT NOT NULL DEFAULT 'telegram',
+          notification_channel TEXT NOT NULL DEFAULT 'email',
           telegram_chat_id TEXT,
           telegram_link_code TEXT,
           telegram_link_expires_at REAL,
@@ -111,7 +111,7 @@ def init_db():
           hostname TEXT NOT NULL,
           check_path TEXT NOT NULL DEFAULT '/',
           checks_json TEXT NOT NULL DEFAULT '[]',
-          interval_minutes INTEGER NOT NULL DEFAULT 5,
+          interval_minutes INTEGER NOT NULL DEFAULT 40,
           scan_interval_hours INTEGER NOT NULL DEFAULT 168,
           response_threshold_ms INTEGER NOT NULL DEFAULT 3000,
           enabled INTEGER NOT NULL DEFAULT 1,
@@ -364,7 +364,7 @@ def request_magic_link(email: str) -> dict:
         else:
             con.execute(
                 "INSERT INTO user_monitoring_users(id,email,created_at,notification_channel) VALUES(?,?,?,?)",
-                (user_id, email, _now_iso(), "telegram"),
+                (user_id, email, _now_iso(), "email"),
             )
         token = secrets.token_urlsafe(32)
         con.execute(
@@ -797,7 +797,7 @@ def _normalize_monitor_target(value: str) -> tuple[str, str]:
     return hostname, check_path
 
 
-def create_monitor(user_id: str, name: str, target: str, checks: list[str], interval_minutes: int = 5,
+def create_monitor(user_id: str, name: str, target: str, checks: list[str], interval_minutes: int = 40,
                    scan_interval_hours: int = 168, response_threshold_ms: int = 3000,
                    confirmed_authorised: bool = False) -> dict:
     init_db()

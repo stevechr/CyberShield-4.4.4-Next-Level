@@ -36,7 +36,7 @@ class MonitorIn(BaseModel):
     name: str = Field(default="", max_length=120)
     target: str = Field(min_length=4, max_length=1000)
     checks: list[str] = Field(min_length=1, max_length=20)
-    interval_minutes: int = Field(default=5, ge=1, le=1440)
+    interval_minutes: int = Field(default=40, ge=1, le=1440)
     scan_interval_hours: int = Field(default=168, ge=1, le=720)
     response_threshold_ms: int = Field(default=3000, ge=100, le=60000)
     confirmed_authorised: bool = False

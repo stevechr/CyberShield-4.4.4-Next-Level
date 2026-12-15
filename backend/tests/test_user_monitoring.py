@@ -48,7 +48,7 @@ def test_business_domain_email_magic_login_and_per_user_isolation(tmp_path, monk
     user, session_token = service.verify_magic_link(match.group(1))
     assert user["email"] == email
     assert service.user_from_session(session_token)["id"] == user["id"]
-    assert user["notification_channel"] == "telegram"
+    assert user["notification_channel"] == "email"
     service.set_notification_channel(user["id"], "telegram")
 
     monitor = service.create_monitor(

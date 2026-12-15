@@ -99,19 +99,8 @@
             <label><input type="checkbox" name="checks" value="content_changed"><span><b>Page content changed</b><small>Notice changes on this page. Scripts, styles, comments and harmless whitespace are ignored.</small></span></label>
             <label><input type="checkbox" name="checks" value="dns_change"><span><b>DNS changes</b><small>Notice changes to public DNS address records.</small></span></label>
             <label><input type="checkbox" name="checks" value="asset_change"><span><b>Asset changes</b><small>Watch for new subdomains, open ports, IP addresses or technologies. Uses a few DNS queries and port checks, so a longer interval is better.</small></span></label>
-            <label><input type="checkbox" name="checks" value="scheduled_scan"><span><b>Scheduled security scan</b><small>Run baseline checks regularly and report newly found issues.</small></span></label>
-            <label><input type="checkbox" name="checks" value="response_slow"><span><b>Slow response</b><small>Alert when response time passes your chosen limit.</small></span></label>
           </div>
         </fieldset>
-        <div class="monitor-row">
-          <label style="flex:1">Check every
-            <select id="interval"><option value="1">1 minute</option><option value="5">5 minutes</option><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="40" selected>40 minutes</option><option value="60">1 hour</option></select>
-          </label>
-          <label style="flex:1">Security scan every
-            <select id="scanInterval"><option value="24">1 day</option><option value="168" selected>1 week</option><option value="336">2 weeks</option><option value="720">30 days</option></select>
-          </label>
-          <label style="flex:1">Slow if slower than (ms)<input id="responseThreshold" type="number" min="100" max="60000" value="3000"></label>
-        </div>
         <label><input type="checkbox" id="authorised" required> I own this website or have permission to monitor it.</label>
         <button class="monitor-btn" type="submit">Add website monitoring</button>
       </form>
@@ -128,7 +117,7 @@
       <div id="incidentList"><p class="muted">No incidents recorded.</p></div>
     </section>
 
-    <p class="muted small">Checks run on your chosen interval (40 minutes by default), but email and Telegram messages are only sent when an incident happens: a site goes down, a certificate is expiring, content or DNS changes, a scan finds new issues, or the site recovers. A healthy check never sends a message.</p>
+    <p class="muted small">Checks run automatically every 40 minutes, security scans weekly and slow responses are flagged above 3000 ms. Email and Telegram messages are only sent when an incident happens: a site goes down, a certificate is expiring, content or DNS changes, a scan finds new issues, or the site recovers. A healthy check never sends a message.</p>
     <p class="muted small">Free experience: up to 25 websites per account. Checks are best effort, not guaranteed real-time SLA. A persistent server and configured Telegram or email delivery are required. Scheduler must run on an always-on host with durable storage.</p>
   </div>
 </main>
@@ -147,13 +136,13 @@ const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const fmt=v=>{if(!v)return 'n/a';const n=Number(v);const d=Number.isFinite(n)?new Date(n*1000):new Date(v);return isNaN(d.getTime())?'n/a':d.toLocaleString()};
 const checksOf=j=>Array.isArray(j.checks)?j.checks:[];
 
-function showDashboard(user){currentUser=user;$('loginPanel').hidden=true;$('dashboard').hidden=false;$('userEmail').textContent=user.email;$('notificationChannel').value=user.notification_channel||'telegram';$('telegramStatus').textContent=user.telegram_connected?'Telegram connected.':'Telegram not connected yet.';}
+function showDashboard(user){currentUser=user;$('loginPanel').hidden=true;$('dashboard').hidden=false;$('userEmail').textContent=user.email;$('notificationChannel').value=user.notification_channel||'email';$('telegramStatus').textContent=user.telegram_connected?'Telegram connected.':'Telegram not connected yet.';}
 async function refresh(){
   if(!currentUser)return;
   const [me,monitors,incidents,billing]=await Promise.all([api('/auth/me'),api('/monitors'),api('/incidents?limit=100'),api('/billing')]);
   currentUser=me.user;
   $('userEmail').textContent=currentUser.email;
-  $('notificationChannel').value=currentUser.notification_channel||'telegram';
+  $('notificationChannel').value=currentUser.notification_channel||'email';
   $('telegramStatus').textContent=currentUser.telegram_connected?'Telegram connected.':'Telegram not connected yet.';
   const plan=billing.plan;
   $('planPill').textContent='Plan: '+(plan.plan==='free'?'free':plan.plan)+' · '+(plan.active?'active':(plan.billing_required?'not active':'no payment required'));
@@ -168,7 +157,7 @@ $('loginForm').onsubmit=async e=>{e.preventDefault();try{const d=await api('/aut
 $('logout').onclick=async()=>{try{await api('/auth/logout',{method:'POST'})}catch{}currentUser=null;$('dashboard').hidden=true;$('loginPanel').hidden=false};
 $('notificationChannel').onchange=async e=>{try{const d=await api('/preferences',{method:'PUT',body:JSON.stringify({notification_channel:e.target.value})});currentUser=d.user;note('Notification preference saved.')}catch(err){note(err.message,true)}};
 $('upgrade').onclick=async()=>{try{const d=await api('/billing/checkout',{method:'POST'});if(d.url)location.href=d.url}catch(err){note(err.message,true)}};
-$('addForm').onsubmit=async e=>{e.preventDefault();const checks=[...document.querySelectorAll('input[name="checks"]:checked')].map(x=>x.value);if(!checks.length)return note('Choose at least one check.',true);try{await api('/monitors',{method:'POST',body:JSON.stringify({name:$('name').value,target:$('target').value,checks,interval_minutes:Number($('interval').value),scan_interval_hours:Number($('scanInterval').value),response_threshold_ms:Number($('responseThreshold').value),confirmed_authorised:$('authorised').checked})});note('Website monitoring added. The first check is starting.');$('name').value='';$('target').value='';$('authorised').checked=false;setTimeout(refresh,1500);await refresh()}catch(err){note(err.message,true)}};
+$('addForm').onsubmit=async e=>{e.preventDefault();const checks=[...document.querySelectorAll('input[name="checks"]:checked')].map(x=>x.value);checks.push('scheduled_scan','response_slow');try{await api('/monitors',{method:'POST',body:JSON.stringify({name:$('name').value,target:$('target').value,checks,interval_minutes:40,scan_interval_hours:168,response_threshold_ms:3000,confirmed_authorised:$('authorised').checked})});note('Website monitoring added. The first check is starting.');$('name').value='';$('target').value='';$('authorised').checked=false;setTimeout(refresh,1500);await refresh()}catch(err){note(err.message,true)}};
 $('telegramConnect').onclick=async()=>{try{const d=await api('/telegram/link',{method:'POST'});const command='/start '+d.code;const instructions=$('telegramInstructions');instructions.textContent='';const p=document.createElement('p');p.textContent='Send this to your monitoring bot within 10 minutes: '+command;instructions.appendChild(p);if(d.bot_username){const a=document.createElement('a');a.href='https://t.me/'+d.bot_username+'?start='+encodeURIComponent(d.code);a.textContent='Open Telegram link';a.target='_blank';a.rel='noopener';instructions.appendChild(a)}else{const p2=document.createElement('p');p2.textContent='Open your monitoring bot in Telegram, press Start or send the command above.';instructions.appendChild(p2)}}catch(err){note(err.message,true)}};
 $('telegramTest').onclick=async()=>{try{const d=await api('/telegram/test',{method:'POST'});note(d.sent?'Telegram test sent.':'Telegram test could not be sent. Connect Telegram and check server bot setup.',!d.sent)}catch(err){note(err.message,true)}};
 $('telegramSetup').onclick=async()=>{try{await api('/telegram/setup-webhook',{method:'POST'});note('Telegram webhook registered.')}catch(err){note(err.message,true)}};
