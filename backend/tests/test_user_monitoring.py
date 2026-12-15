@@ -12,6 +12,17 @@ def setup_db(tmp_path, monkeypatch):
     service.init_db()
 
 
+def test_email_is_not_configured_without_a_password(monkeypatch):
+    monkeypatch.setattr(service.settings, "smtp_host", "smtp.example.com")
+    monkeypatch.setattr(service.settings, "smtp_from", "sender@example.com")
+    monkeypatch.setattr(service.settings, "smtp_user", "sender@example.com")
+    monkeypatch.setattr(service.settings, "smtp_password", "")
+    assert service.email_configured() is False
+    assert service._send_email("person@example.com", "Subject", "Body") is False
+    monkeypatch.setattr(service.settings, "smtp_password", "app-password")
+    assert service.email_configured() is True
+
+
 def test_scan_allowance_reserves_and_refunds(tmp_path, monkeypatch):
     setup_db(tmp_path, monkeypatch)
     assert service.reserve_scan("user-1", 1) is True

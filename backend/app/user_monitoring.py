@@ -300,6 +300,8 @@ def _send_email(recipient: str, subject: str, body: str) -> bool:
     sender = settings.smtp_from.strip()
     if not (host and sender and recipient.strip()):
         return False
+    if settings.smtp_user.strip() and not settings.smtp_password.strip():
+        return False
     msg = EmailMessage()
     msg["Subject"] = subject
     msg["From"] = sender
@@ -324,7 +326,9 @@ def telegram_configured() -> bool:
 
 
 def email_configured() -> bool:
-    return bool(settings.smtp_host.strip() and settings.smtp_from.strip())
+    if not (settings.smtp_host.strip() and settings.smtp_from.strip()):
+        return False
+    return not settings.smtp_user.strip() or bool(settings.smtp_password.strip())
 
 
 def send_telegram(chat_id: str, text: str) -> bool:
