@@ -45,7 +45,7 @@
       "headers": {"Location": "/scan-scopes.html"}
     },
     {
-      "src": "^/(?:contact|service-level-agreement|portal|workspace|admin)(?:\\.html)?$",
+      "src": "^/(?:contact|service-level-agreement|portal|workspace)(?:\\.html)?$",
       "status": 301,
       "headers": {"Location": "/"}
     },

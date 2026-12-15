@@ -36,6 +36,8 @@ class Settings(BaseSettings):
     smtp_port: int = 587
     smtp_from: str = ""
     alert_email: str = ""
+    # Comma-separated emails allowed into the read-only admin panel. Empty disables it.
+    admin_emails: str = ""
     smtp_user: str = ""
     smtp_password: str = ""
     smtp_starttls: bool = True

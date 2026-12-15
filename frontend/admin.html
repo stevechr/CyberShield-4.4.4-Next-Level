@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Admin | Cybersoft Shield</title>
+<meta name="description" content="Private operations overview.">
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#07111f">
+<link rel="icon" href="/assets/favicon.ico" sizes="any">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="stylesheet" href="site.css?v=6">
+<script>try{document.documentElement.setAttribute("data-theme",localStorage.getItem("cs_theme")==="dark"?"dark":"light");}catch(_){}</script>
+<style>
+.monitor-wrap{max-width:1120px;margin:32px auto;padding:0 20px 70px}
+.monitor-hero{margin-bottom:24px}
+.monitor-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px;margin:16px 0}
+.monitor-card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px;box-shadow:var(--shadow);margin-bottom:16px}
+.monitor-card h2{font-size:18px;margin:0 0 12px}.monitor-card h3{font-size:16px;margin:0 0 12px}
+.monitor-form{display:grid;gap:11px}.monitor-form input{width:100%;padding:11px;border:1px solid var(--line);border-radius:9px;background:var(--input-bg);color:var(--text)}
+.monitor-btn{border:0;border-radius:9px;padding:10px 14px;background:var(--accent);color:white;font-weight:650;cursor:pointer}.monitor-btn.secondary{background:var(--panel2);color:var(--text);border:1px solid var(--line)}.monitor-btn.danger{color:var(--danger);background:var(--panel2);border:1px solid var(--line)}
+.monitor-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.table-scroll{overflow:auto}.monitor-table{width:100%;border-collapse:collapse}.monitor-table th,.monitor-table td{text-align:left;padding:9px 8px;border-bottom:1px solid var(--line);font-size:13px;vertical-align:top;white-space:nowrap}.monitor-table th{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.05em}
+.monitor-status{font-weight:700}.muted{color:var(--muted)}.small{font-size:12px}.danger{color:var(--danger)}
+.notice{margin:12px 0;padding:10px;border-radius:8px;background:var(--notice-bg);color:var(--notice-ink);display:none}.notice.show{display:block}.notice.bad{color:var(--danger)}
+.pill{display:inline-block;padding:3px 8px;border-radius:999px;background:var(--panel2);font-size:11px;font-weight:700;margin:0 6px 6px 0}
+.pill.ok{color:#0a7f3f}.pill.bad{color:var(--danger)}.stat-value{font-size:28px;font-weight:750;line-height:1.1}
+@media(max-width:600px){.monitor-wrap{padding:0 12px 50px}}
+</style></head><body>
+<header class="site-header"><div class="container nav"><a class="brand" href="/"><span class="brand-mark">CS</span><span>CYBERSOFT SHIELD<small style="display:block;color:var(--muted);font-size:9px;letter-spacing:.12em;font-weight:600">STAY AWARE. DEFEND WITH CARE.</small></span></a><nav class="nav-links"><a href="/">Home</a><a href="/tools.html">Tools</a><a href="/download.html">Desktop apps</a></nav></div></header>
+<main class="monitor-wrap" id="main">
+  <div class="monitor-hero">
+    <p class="eyebrow">ADMIN</p>
+    <h1>Operations overview</h1>
+    <p class="lead">Every account, monitored site, incident, access request and sign-in that this deployment has recorded, in one read-only page.</p>
+    <p class="muted small">Only accounts listed in the server's ADMIN_EMAILS setting can open this page. It never shows passwords, tokens or secret values.</p>
+  </div>
+
+  <section class="monitor-card" id="loginPanel">
+    <h2>Sign in</h2>
+    <p class="muted small">Use the email address that is set as admin. We send a one-time login link, or you can continue with Google.</p>
+    <div id="googleLogin" hidden style="margin-bottom:14px">
+      <a class="monitor-btn" id="googleLink" href="/api/user-monitoring/auth/google/start?next=%2Fadmin.html" style="display:inline-block;text-decoration:none">Continue with Google</a>
+      <p class="muted small" style="margin-top:8px">We never see your Google password.</p>
+    </div>
+    <form class="monitor-form" id="loginForm">
+      <label for="email">Email address</label>
+      <input id="email" type="email" required maxlength="320" autocomplete="email" placeholder="you@your-business.com">
+      <button class="monitor-btn" type="submit">Email me a login link</button>
+    </form>
+    <div class="notice" id="loginNotice" role="status"></div>
+  </section>
+
+  <section class="monitor-card" id="denied" hidden>
+    <h2>Admin access only</h2>
+    <p class="muted small">You are signed in as <b id="deniedEmail">this account</b>, but it is not on the admin list for this deployment.</p>
+    <button class="monitor-btn secondary" id="deniedLogout" type="button">Sign out</button>
+  </section>
+
+  <div id="panel" hidden>
+    <section class="monitor-card">
+      <div class="monitor-row" style="justify-content:space-between">
+        <div><h2 style="margin:0">Live overview</h2><p class="muted small" id="adminEmail"></p></div>
+        <div class="monitor-row"><button class="monitor-btn secondary" id="refresh" type="button">Refresh</button><button class="monitor-btn secondary" id="logout" type="button">Sign out</button></div>
+      </div>
+      <p class="muted small" id="updated"></p>
+      <div class="monitor-grid" id="stats"></div>
+      <div id="config" style="margin-top:6px"></div>
+      <div class="notice" id="notice" role="status"></div>
+    </section>
+
+    <section class="monitor-card"><h2>Accounts and guests</h2><div class="table-scroll"><table class="monitor-table" id="usersTable"></table></div></section>
+    <section class="monitor-card"><h2>Monitored sites</h2><div class="table-scroll"><table class="monitor-table" id="monitorsTable"></table></div></section>
+    <section class="monitor-card"><h2>Incidents</h2><div class="table-scroll"><table class="monitor-table" id="incidentsTable"></table></div></section>
+    <section class="monitor-card"><h2>Access requests</h2><div class="table-scroll"><table class="monitor-table" id="requestsTable"></table></div></section>
+    <section class="monitor-card"><h2>Sessions and sign-ins</h2><div class="table-scroll"><table class="monitor-table" id="sessionsTable"></table></div></section>
+  </div>
+</main>
+<script>
+(()=>{
+const $=id=>document.getElementById(id);
+let signedIn=false;
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=v=>{if(v===null||v===undefined||v==='')return 'n/a';const n=Number(v);const d=Number.isFinite(n)&&String(v).length<12?new Date(n*1000):new Date(v);return isNaN(d.getTime())?'n/a':d.toLocaleString()};
+const note=(message,bad=false,which='notice')=>{const n=$(which);n.textContent=message;n.classList.add('show');n.classList.toggle('bad',bad)};
+async function call(prefix,path,opts={}){
+  const r=await fetch(prefix+path,{...opts,credentials:'same-origin',headers:{'Content-Type':'application/json',...(opts.headers||{})}});
+  let d={};try{d=await r.json()}catch{}
+  if(!r.ok){const e=Error(d.detail||('Request failed: '+r.status));e.status=r.status;throw e}
+  return d;
+}
+const api=(path,opts)=>call('/api/admin',path,opts);
+const login=(path,opts)=>call('/api/user-monitoring',path,opts);
+function table(el,columns,rows,empty){
+  el.innerHTML='<thead><tr>'+columns.map(c=>'<th>'+c[0]+'</th>').join('')+'</tr></thead><tbody>'+
+    (rows.length?rows.map(r=>'<tr>'+columns.map(c=>'<td>'+c[1](r)+'</td>').join('')+'</tr>').join(''):'<tr><td class="muted" colspan="'+columns.length+'">'+empty+'</td></tr>')+'</tbody>';
+}
+const stats=[
+ ['Accounts',d=>d.totals.accounts],['Guests',d=>d.totals.guests],['Active sessions',d=>d.totals.active_sessions],
+ ['Monitored sites',d=>d.totals.monitors],['Open incidents',d=>d.totals.incidents_open],['Access requests',d=>d.totals.access_requests],
+ ['Scans used',d=>d.totals.scans_used],['Pending login links',d=>d.totals.pending_login_links]
+];
+function render(d){
+  $('adminEmail').textContent='Signed in as '+d.admin.email;
+  $('updated').textContent='Last updated: '+fmt(d.generated_at)+'. Refreshes every 30 seconds.';
+  $('stats').innerHTML=stats.map(([label,get])=>'<div class="monitor-card" style="margin:0"><div class="muted small">'+label+'</div><div class="stat-value">'+esc(get(d))+'</div></div>').join('');
+  const c=d.configuration;
+  const pill=(label,ok)=>'<span class="pill '+(ok?'ok':'bad')+'">'+esc(label)+'</span>';
+  $('config').innerHTML=[
+    '<span class="pill">Environment: '+esc(c.environment)+'</span>',
+    '<span class="pill">Operator: '+esc(c.operator_email||'not set')+'</span>',
+    '<span class="pill">Admins: '+esc((c.admin_emails||[]).join(', ')||'none')+'</span>',
+    pill('Email '+(c.email_configured?'configured':'off'),c.email_configured),
+    pill('Google sign-in '+(c.google_login_configured?'configured':'off'),c.google_login_configured),
+    pill('Telegram '+(c.telegram_configured?'configured':'off'),c.telegram_configured),
+    pill('Guest access '+(c.guest_access_enabled?'on':'off'),c.guest_access_enabled),
+    '<span class="pill">Scheduler: '+esc(c.scheduler)+'</span>',
+    pill('Storage: '+(c.temporary_storage?'temporary':'durable'),!c.temporary_storage)
+  ].join('');
+  table($('usersTable'),[
+    ['Email',r=>esc(r.email)],['Created',r=>esc(fmt(r.created_at))],['Plan',r=>esc(r.plan+(r.plan_status?' / '+r.plan_status:''))],
+    ['Type',r=>r.is_guest?'Guest (ends '+esc(fmt(r.guest_expires_at))+')':'Account'],
+    ['Sites',r=>esc(r.monitors)],['Open incidents',r=>esc(r.open_incidents)],['Scans',r=>esc(r.scans)],
+    ['Sessions',r=>esc(r.active_sessions)],['Last seen',r=>esc(fmt(r.last_seen))]
+  ],d.users,'No accounts yet.');
+  table($('monitorsTable'),[
+    ['Site',r=>esc(r.hostname)],['Name',r=>esc(r.name)],['Owner',r=>esc(r.owner)],['Status',r=>esc(r.status)],
+    ['Enabled',r=>r.enabled?'Yes':'Paused'],['SSL days',r=>esc(r.ssl_days_left??'n/a')],['Latency',r=>esc(r.last_latency_ms==null?'n/a':r.last_latency_ms+' ms')],
+    ['Last checked',r=>esc(fmt(r.last_checked_at))],['Last error',r=>esc(r.last_error||'')]
+  ],d.monitors,'No monitored sites yet.');
+  table($('incidentsTable'),[
+    ['Opened',r=>esc(fmt(r.opened_at))],['Severity',r=>esc(r.severity)],['Type',r=>esc(String(r.kind||'').replaceAll('_',' '))],
+    ['Site',r=>esc(r.hostname)],['Owner',r=>esc(r.owner)],['Summary',r=>esc(r.summary)],
+    ['Notified',r=>esc(r.notification_status)],['Resolved',r=>esc(r.resolved_at?fmt(r.resolved_at):'No')]
+  ],d.incidents,'No incidents recorded.');
+  table($('requestsTable'),[
+    ['When',r=>esc(fmt(r.created_at))],['Requester',r=>esc(r.email)],['Feature',r=>esc(r.feature)],['Note',r=>esc(r.note||'')]
+  ],d.access_requests,'No access requests yet.');
+  table($('sessionsTable'),[
+    ['User',r=>esc(r.email)],['Signed in',r=>esc(fmt(r.created_at))],['Expires',r=>esc(fmt(r.expires_at))],['Status',r=>r.active?'Active':'Expired']
+  ],d.sessions,'No sessions yet.');
+}
+async function load(){try{render(await api('/snapshot?limit=100'))}catch(err){if(err.status===401||err.status===403){await signOutView()}else note(err.message,true)}}
+function showPanel(email){
+  signedIn=true;$('loginPanel').hidden=true;$('denied').hidden=true;$('panel').hidden=false;
+  if(email)$('adminEmail').textContent='Signed in as '+email;
+}
+async function signOutView(){
+  signedIn=false;$('panel').hidden=true;$('loginPanel').hidden=false;$('denied').hidden=true;
+}
+async function signOut(){try{await login('/auth/logout',{method:'POST'})}catch{}await signOutView()}
+$('logout').onclick=signOut;$('deniedLogout').onclick=signOut;
+$('refresh').onclick=()=>load();
+$('loginForm').onsubmit=async e=>{
+  e.preventDefault();
+  try{
+    const d=await login('/auth/request-link',{method:'POST',body:JSON.stringify({email:$('email').value})});
+    let message=d.email_sent?'Login link sent. Check your email. It expires in 15 minutes.':'Login link created, but email could not be sent. Check server email settings.';
+    if(d.development_link)message+=' Development link: '+d.development_link;
+    note(message,!d.email_sent,'loginNotice');
+  }catch(err){note(err.message,true,'loginNotice')}
+};
+async function init(){
+  const params=new URLSearchParams(location.search);
+  const magic=params.get('magic');const google=params.get('google');
+  if(google&&google!=='success')note(google==='cancelled'?'Google sign-in cancelled.':'Google sign-in failed. Try again or use the email link.',true,'loginNotice');
+  if(magic){
+    try{await login('/auth/verify',{method:'POST',body:JSON.stringify({token:magic})});history.replaceState({},'',location.pathname)}catch(err){note(err.message,true,'loginNotice')}
+  }
+  try{
+    const me=await api('/me');
+    showPanel(me.email);
+    await load();
+    history.replaceState({},'',location.pathname);
+  }catch(err){
+    if(err.status===403){
+      $('loginPanel').hidden=true;$('denied').hidden=false;
+      try{const me=await login('/auth/me');$('deniedEmail').textContent=me.user.email}catch{}
+    }else{
+      $('loginPanel').hidden=false;
+    }
+  }
+}
+fetch('/api/user-monitoring/status').then(r=>r.json()).then(s=>{if(s.google_login_configured)$('googleLogin').hidden=false}).catch(()=>{});
+init();
+setInterval(()=>{if(signedIn)load()},30000);
+})();
+</script>
+<script defer src="/site.js?v=6"></script>
+</body></html>

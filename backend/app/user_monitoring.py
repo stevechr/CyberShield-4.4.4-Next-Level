@@ -533,6 +533,18 @@ def is_guest(user: dict | None) -> bool:
     return bool(user) and bool(user.get("guest_expires_at"))
 
 
+def admin_allowed_emails() -> set[str]:
+    raw = (settings.admin_emails or "").split(",")
+    return {value.strip().lower() for value in raw if value.strip()}
+
+
+def is_admin(user: dict | None) -> bool:
+    """Only a signed-in, non-guest account on the ADMIN_EMAILS list may see the panel."""
+    if not user or user.get("is_guest"):
+        return False
+    return (user.get("email") or "").strip().lower() in admin_allowed_emails()
+
+
 def cleanup_expired_guests() -> int:
     """Delete guest accounts whose window has passed, together with their data."""
     now = time.time()
@@ -1618,6 +1630,153 @@ def _worker():
         except Exception:
             pass
         _STOP.wait(15)
+
+
+def admin_snapshot(limit: int = 100) -> dict:
+    """Read-only overview of every stored record for the admin panel.
+
+    It returns counts, accounts, monitored sites, incidents, access requests and
+    sessions. It never includes secrets such as SMTP passwords or bot tokens.
+    """
+    init_db()
+    limit = max(1, min(int(limit), 250))
+    now = time.time()
+    with _connect() as con:
+        def count(sql: str, params: tuple = ()) -> int:
+            row = con.execute(sql, params).fetchone()
+            return int(row[0] or 0) if row else 0
+
+        totals = {
+            "accounts": count("SELECT COUNT(*) FROM user_monitoring_users WHERE guest_expires_at IS NULL"),
+            "guests": count("SELECT COUNT(*) FROM user_monitoring_users WHERE guest_expires_at IS NOT NULL"),
+            "active_sessions": count("SELECT COUNT(*) FROM user_monitoring_sessions WHERE expires_at>?", (now,)),
+            "pending_login_links": count(
+                "SELECT COUNT(*) FROM user_monitoring_magic_links WHERE used_at IS NULL AND expires_at>?", (now,)
+            ),
+            "monitors": count("SELECT COUNT(*) FROM user_monitoring_monitors"),
+            "monitors_enabled": count("SELECT COUNT(*) FROM user_monitoring_monitors WHERE enabled=1"),
+            "incidents_open": count("SELECT COUNT(*) FROM user_monitoring_incidents WHERE resolved_at IS NULL"),
+            "incidents_total": count("SELECT COUNT(*) FROM user_monitoring_incidents"),
+            "access_requests": count("SELECT COUNT(*) FROM user_monitoring_access_requests"),
+            "scans_used": count("SELECT COALESCE(SUM(scans),0) FROM user_monitoring_scan_usage"),
+        }
+        user_rows = con.execute(
+            """SELECT u.email, u.created_at, u.notification_channel, u.plan, u.plan_status,
+                      u.guest_expires_at, u.telegram_chat_id,
+                      (SELECT COUNT(*) FROM user_monitoring_monitors m WHERE m.user_id=u.id) AS monitors,
+                      (SELECT COUNT(*) FROM user_monitoring_incidents i WHERE i.user_id=u.id AND i.resolved_at IS NULL) AS open_incidents,
+                      (SELECT COUNT(*) FROM user_monitoring_sessions s WHERE s.user_id=u.id AND s.expires_at>?) AS active_sessions,
+                      (SELECT COALESCE(scans,0) FROM user_monitoring_scan_usage su WHERE su.user_id=u.id) AS scans,
+                      (SELECT MAX(created_at) FROM user_monitoring_sessions s2 WHERE s2.user_id=u.id) AS last_seen
+               FROM user_monitoring_users u ORDER BY u.created_at DESC LIMIT ?""",
+            (now, limit),
+        ).fetchall()
+        monitor_rows = con.execute(
+            """SELECT m.name, m.hostname, m.status, m.enabled, m.last_checked_at, m.ssl_days_left,
+                      m.last_error, m.last_latency_ms, u.email
+               FROM user_monitoring_monitors m LEFT JOIN user_monitoring_users u ON u.id=m.user_id
+               ORDER BY m.created_at DESC LIMIT ?""",
+            (limit,),
+        ).fetchall()
+        incident_rows = con.execute(
+            """SELECT i.kind, i.severity, i.summary, i.opened_at, i.resolved_at, i.notification_status,
+                      m.hostname, u.email
+               FROM user_monitoring_incidents i
+               LEFT JOIN user_monitoring_monitors m ON m.id=i.monitor_id
+               LEFT JOIN user_monitoring_users u ON u.id=i.user_id
+               ORDER BY i.opened_at DESC LIMIT ?""",
+            (limit,),
+        ).fetchall()
+        request_rows = con.execute(
+            "SELECT email, feature, note, created_at FROM user_monitoring_access_requests ORDER BY created_at DESC LIMIT ?",
+            (limit,),
+        ).fetchall()
+        session_rows = con.execute(
+            """SELECT s.created_at, s.expires_at, u.email
+               FROM user_monitoring_sessions s LEFT JOIN user_monitoring_users u ON u.id=s.user_id
+               ORDER BY s.created_at DESC LIMIT ?""",
+            (limit,),
+        ).fetchall()
+
+    return {
+        "generated_at": _now_iso(),
+        "totals": totals,
+        "configuration": {
+            "environment": settings.app_env,
+            "frontend_origin": settings.frontend_origin,
+            "operator_email": (settings.alert_email or settings.smtp_from or "").strip(),
+            "admin_emails": sorted(admin_allowed_emails()),
+            "email_configured": email_configured(),
+            "google_login_configured": google_configured(),
+            "telegram_configured": telegram_configured(),
+            "guest_access_enabled": guest_access_enabled(),
+            "scheduler": "disabled_on_vercel" if __import__("os").environ.get("VERCEL") else ("running" if enabled() else "disabled"),
+            "temporary_storage": bool(__import__("os").environ.get("VERCEL")),
+        },
+        "users": [
+            {
+                "email": row["email"],
+                "created_at": row["created_at"],
+                "plan": row["plan"] or "free",
+                "plan_status": row["plan_status"] or "inactive",
+                "is_guest": bool(row["guest_expires_at"]),
+                "guest_expires_at": row["guest_expires_at"],
+                "notification_channel": row["notification_channel"],
+                "telegram_connected": bool(row["telegram_chat_id"]),
+                "monitors": row["monitors"],
+                "open_incidents": row["open_incidents"],
+                "active_sessions": row["active_sessions"],
+                "scans": row["scans"],
+                "last_seen": row["last_seen"],
+            }
+            for row in user_rows
+        ],
+        "monitors": [
+            {
+                "name": row["name"],
+                "hostname": row["hostname"],
+                "owner": row["email"],
+                "status": row["status"],
+                "enabled": bool(row["enabled"]),
+                "last_checked_at": row["last_checked_at"],
+                "ssl_days_left": row["ssl_days_left"],
+                "last_latency_ms": row["last_latency_ms"],
+                "last_error": row["last_error"],
+            }
+            for row in monitor_rows
+        ],
+        "incidents": [
+            {
+                "kind": row["kind"],
+                "severity": row["severity"],
+                "summary": row["summary"],
+                "opened_at": row["opened_at"],
+                "resolved_at": row["resolved_at"],
+                "notification_status": row["notification_status"],
+                "hostname": row["hostname"],
+                "owner": row["email"],
+            }
+            for row in incident_rows
+        ],
+        "access_requests": [
+            {
+                "email": row["email"],
+                "feature": ACCESS_REQUEST_FEATURES.get(row["feature"], row["feature"]),
+                "note": row["note"],
+                "created_at": row["created_at"],
+            }
+            for row in request_rows
+        ],
+        "sessions": [
+            {
+                "email": row["email"],
+                "created_at": row["created_at"],
+                "expires_at": row["expires_at"],
+                "active": row["expires_at"] > now,
+            }
+            for row in session_rows
+        ],
+    }
 
 
 def enabled() -> bool:
