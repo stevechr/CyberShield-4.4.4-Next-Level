@@ -335,11 +335,12 @@
       </div>
 
       <div id="signInNeeded" class="notice" style="display:none;margin:0 0 16px;align-items:center;gap:12px;justify-content:space-between;flex-wrap:wrap">
-        <span>Sign in with Google to run a scan. It stays free.</span>
+        <span>Sign in with Google for your free scan.</span>
         <button type="button" class="btn primary" id="signInOpenBtn">Sign in</button>
       </div>
       <div id="signedInBar" class="muted small" style="display:none;align-items:center;gap:10px;margin:0 0 16px">
         Signed in as <b id="signedInEmail"></b>
+        <span id="scanAllowance"></span>
         <button type="button" class="btn secondary" id="signOutBtn" style="padding:4px 10px;font-size:12px">Sign out</button>
       </div>
 
@@ -480,7 +481,7 @@
     <div style="position:relative;width:min(460px,100%);background:var(--panel,#101a26);border:1px solid var(--line,#26374a);border-radius:16px;padding:24px;box-shadow:0 24px 60px rgba(0,0,0,.45)">
       <button type="button" id="signInClose" aria-label="Close sign-in" style="position:absolute;top:8px;right:12px;border:0;background:none;color:var(--muted,#9fb0c3);font-size:26px;line-height:1;cursor:pointer">&times;</button>
       <b id="signInTitle" style="font-size:19px">Sign in to scan</b>
-      <p class="muted small" style="margin:8px 0 16px">Scans stay free. Signing in with your Google account keeps automated abuse out and gives you a scan history.</p>
+      <p class="muted small" style="margin:8px 0 16px">One free scan per Google account. The desktop app is free and unlimited.</p>
       <a class="btn primary" id="googleSignInBtn" href="/api/user-monitoring/auth/google/start?next=/free-scan.html" style="display:none;text-decoration:none">Continue with Google</a>
       <a class="btn secondary" id="emailSignInBtn" href="/monitor.html" style="display:none;margin-left:8px;text-decoration:none">Sign in with an email link</a>
       <div id="signInMsg" class="muted small" style="margin-top:12px"></div>
@@ -542,6 +543,7 @@
       let signedInUser = null;
       let signInPrompted = false;
       let signInReturnFocus = null;
+      let scanExhausted = false;
 
       function signInOpen() {
         const gate = document.getElementById("signInGate");
@@ -568,15 +570,22 @@
         document.getElementById("googleSignInBtn").style.display = status.google_login_configured ? "inline-block" : "none";
         document.getElementById("emailSignInBtn").style.display = status.email_login_configured ? "inline-block" : "none";
         if (!signInRequired) {
-          needed.style.display = "none"; bar.style.display = "none"; signInClose(); scanBtn.disabled = false; return;
+          needed.style.display = "none"; bar.style.display = "none"; signInClose(); scanExhausted = false; scanBtn.disabled = false; return;
         }
         if (signedInUser) {
           needed.style.display = "none";
           bar.style.display = "flex";
           document.getElementById("signedInEmail").textContent = signedInUser.email || "your account";
           signInClose();
-          scanBtn.disabled = false;
+          const remaining = status.scans_remaining;
+          const allowance = status.free_scans_per_account || 0;
+          scanExhausted = allowance > 0 && typeof remaining === "number" && remaining <= 0;
+          document.getElementById("scanAllowance").textContent = allowance > 0 && typeof remaining === "number"
+            ? (remaining > 0 ? `· ${remaining} free scan${remaining === 1 ? "" : "s"} left` : "· Free scan used")
+            : "";
+          scanBtn.disabled = scanExhausted;
         } else {
+          scanExhausted = false;
           needed.style.display = "flex";
           bar.style.display = "none";
           scanBtn.disabled = true;
@@ -637,6 +646,12 @@
       let lastFreeScanResult = null;
       function renderResults(r) {
         lastFreeScanResult = r;
+        if (typeof r.scans_remaining === "number") {
+          scanExhausted = r.scans_remaining <= 0;
+          document.getElementById("scanAllowance").textContent = scanExhausted
+            ? "· Free scan used"
+            : `· ${r.scans_remaining} free scan${r.scans_remaining === 1 ? "" : "s"} left`;
+        }
         const res = r.result;
         const historyKey = `cs_scan_history:${r.hostname}`;
         let prior = null;
@@ -785,9 +800,13 @@
           document.getElementById("progressWrap").style.display = "none";
           msg(document.getElementById("scanMsg"), e.message, true);
           if (/sign in/i.test(e.message)) loadSignIn();
+          if (/free scan is used/i.test(e.message)) {
+            scanExhausted = true;
+            document.getElementById("scanAllowance").textContent = "· Free scan used";
+          }
         } finally {
           document.getElementById("authPassword").value = "";
-          document.getElementById("scanBtn").disabled = false;
+          document.getElementById("scanBtn").disabled = scanExhausted;
           document.getElementById("scanBtn").textContent = "Run Scan";
         }
       };

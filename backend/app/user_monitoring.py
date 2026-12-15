@@ -168,6 +168,13 @@ def init_db():
           attempts INTEGER NOT NULL DEFAULT 0,
           FOREIGN KEY(monitor_id) REFERENCES user_monitoring_monitors(id)
         );
+        CREATE TABLE IF NOT EXISTS user_monitoring_scan_usage (
+          user_id TEXT PRIMARY KEY,
+          scans INTEGER NOT NULL DEFAULT 0,
+          first_scan_at TEXT NOT NULL,
+          last_scan_at TEXT NOT NULL,
+          FOREIGN KEY(user_id) REFERENCES user_monitoring_users(id)
+        );
         """)
         _migrate_columns(con)
 
@@ -502,6 +509,47 @@ def destroy_session(session_token: str):
         con.execute("DELETE FROM user_monitoring_sessions WHERE token_hash=?", (_sha(session_token),))
 
 
+def scans_used(user_id: str) -> int:
+    init_db()
+    with _connect() as con:
+        row = con.execute(
+            "SELECT scans FROM user_monitoring_scan_usage WHERE user_id=?", (user_id,)
+        ).fetchone()
+    return int(row["scans"]) if row else 0
+
+
+def reserve_scan(user_id: str, limit: int) -> bool:
+    """Atomically take one scan from the account's allowance. False when it is used up."""
+    init_db()
+    now = _now_iso()
+    con = _connect()
+    try:
+        con.execute("BEGIN IMMEDIATE")
+        row = con.execute(
+            "SELECT scans FROM user_monitoring_scan_usage WHERE user_id=?", (user_id,)
+        ).fetchone()
+        if row and int(row["scans"]) >= limit:
+            con.rollback()
+            return False
+        con.execute(
+            """INSERT INTO user_monitoring_scan_usage(user_id, scans, first_scan_at, last_scan_at)
+               VALUES(?, 1, ?, ?)
+               ON CONFLICT(user_id) DO UPDATE SET scans=scans+1, last_scan_at=excluded.last_scan_at""",
+            (user_id, now, now),
+        )
+        con.commit()
+        return True
+    finally:
+        con.close()
+
+
+def refund_scan(user_id: str):
+    with _connect() as con:
+        con.execute(
+            "UPDATE user_monitoring_scan_usage SET scans=MAX(scans-1, 0) WHERE user_id=?", (user_id,)
+        )
+
+
 def delete_account(user_id: str):
     with _connect() as con:
         con.execute(
@@ -513,6 +561,7 @@ def delete_account(user_id: str):
         con.execute("DELETE FROM user_monitoring_monitors WHERE user_id=?", (user_id,))
         con.execute("DELETE FROM user_monitoring_magic_links WHERE user_id=?", (user_id,))
         con.execute("DELETE FROM user_monitoring_sessions WHERE user_id=?", (user_id,))
+        con.execute("DELETE FROM user_monitoring_scan_usage WHERE user_id=?", (user_id,))
         con.execute("DELETE FROM user_monitoring_users WHERE id=?", (user_id,))
 
 

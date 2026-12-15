@@ -61,6 +61,10 @@ def _sort_findings(result: dict) -> dict:
 
 
 SIGN_IN_MESSAGE = "Sign in to run a scan. Use Continue with Google on the free scan page."
+ALLOWANCE_MESSAGE = (
+    "Your free scan is used. The desktop app is free and unlimited, "
+    "or sign in with another account."
+)
 
 
 def sign_in_required() -> bool:
@@ -75,18 +79,36 @@ def _signed_in_user(request: Request) -> dict | None:
     return accounts.user_from_session(request.cookies.get(accounts.SESSION_COOKIE, ""))
 
 
+def _email_allowed(user: dict) -> bool:
+    domains = {d.strip().lower() for d in settings.scan_allowed_email_domains.split(",") if d.strip()}
+    if not domains:
+        return True
+    email = str(user.get("email") or "").lower()
+    return any(email.endswith("@" + domain) for domain in domains)
+
+
+def _scans_remaining(user: dict | None) -> int | None:
+    allowance = settings.scan_free_allowance
+    if not user or allowance <= 0:
+        return None
+    return max(allowance - accounts.scans_used(user["id"]), 0)
+
+
 @router.get("/status")
-def free_scan_status():
+def free_scan_status(request: Request):
     required = sign_in_required()
+    user = _signed_in_user(request)
     return {
         "available": True,
         "free": True,
         "sign_in_required": required,
         "google_login_configured": accounts.google_configured(),
         "email_login_configured": accounts.email_configured(),
+        "free_scans_per_account": settings.scan_free_allowance,
+        "scans_remaining": _scans_remaining(user),
         "scopes": {k: {"name": v["name"], "summary": v["summary"]} for k, v in SCOPES.items()},
         "scope": (
-            "All scopes are free. Sign in with Google first, then scan only systems you own or are authorised to test."
+            "All scopes are free. Sign in with Google, then scan only systems you own or are authorised to test."
             if required else
             "All scopes are free and need no account. Scan only systems you own or are authorised to test."
         ),
@@ -95,8 +117,11 @@ def free_scan_status():
 
 @router.post("")
 def run_free_scan(payload: FreeScanIn, request: Request):
-    if sign_in_required() and not _signed_in_user(request):
+    user = _signed_in_user(request)
+    if sign_in_required() and not user:
         raise HTTPException(401, SIGN_IN_MESSAGE)
+    if user and not _email_allowed(user):
+        raise HTTPException(403, "This account is not allowed to run scans. Sign in with an allowed Google account.")
     if not payload.confirmed_authorised:
         raise HTTPException(400, "You must confirm you are authorised to test this hostname (confirmed_authorised=true).")
     try:
@@ -118,7 +143,14 @@ def run_free_scan(payload: FreeScanIn, request: Request):
                 "Standard and advanced scans are limited per hour. Try again later, or use the free desktop app for unlimited local scans.")
         if not acquire_scan_slot():
             raise HTTPException(503, "The scanner is at its memory-aware concurrency limit. Please retry shortly.")
+    allowance = settings.scan_free_allowance
+    reserved = False
+    completed = False
     try:
+        if user and allowance > 0:
+            if not accounts.reserve_scan(user["id"], allowance):
+                raise HTTPException(429, ALLOWANCE_MESSAGE)
+            reserved = True
         result = run_safe_assessment(host)
         if tier:
             result = run_deep_va(host, tier, result)
@@ -145,6 +177,7 @@ def run_free_scan(payload: FreeScanIn, request: Request):
             "unmapped": len(mapping["unmapped"]),
             "note": "Indicative control mapping for triage, not an audit or a certification.",
         }
+        completed = True
     except UnsafeTarget as exc:
         raise HTTPException(422, str(exc))
     except ValueError as exc:
@@ -154,7 +187,14 @@ def run_free_scan(payload: FreeScanIn, request: Request):
     except Exception as exc:
         raise HTTPException(502, f"Assessment failed ({type(exc).__name__}).")
     finally:
+        if reserved and not completed:
+            accounts.refund_scan(user["id"])
         if tier:
             release_scan_slot()
 
-    return {"hostname": host, "scope": scope, "result": result}
+    return {
+        "hostname": host,
+        "scope": scope,
+        "scans_remaining": _scans_remaining(user),
+        "result": result,
+    }

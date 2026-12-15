@@ -12,6 +12,16 @@ def setup_db(tmp_path, monkeypatch):
     service.init_db()
 
 
+def test_scan_allowance_reserves_and_refunds(tmp_path, monkeypatch):
+    setup_db(tmp_path, monkeypatch)
+    assert service.reserve_scan("user-1", 1) is True
+    assert service.reserve_scan("user-1", 1) is False
+    assert service.scans_used("user-1") == 1
+    service.refund_scan("user-1")
+    assert service.scans_used("user-1") == 0
+    assert service.reserve_scan("user-1", 1) is True
+
+
 def test_business_domain_email_magic_login_and_per_user_isolation(tmp_path, monkeypatch):
     setup_db(tmp_path, monkeypatch)
     sent = []

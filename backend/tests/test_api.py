@@ -129,6 +129,17 @@ def test_free_scan_requires_sign_in_once_login_is_configured(monkeypatch):
         assert "Sign in" in r.json()["detail"]
 
 
+def _fake_scan_allowance(monkeypatch, fsa, used):
+    def reserve(user_id, allowance):
+        if used["n"] >= allowance:
+            return False
+        used["n"] += 1
+        return True
+    monkeypatch.setattr(fsa.accounts, "reserve_scan", reserve)
+    monkeypatch.setattr(fsa.accounts, "refund_scan", lambda user_id: used.__setitem__("n", max(used["n"] - 1, 0)))
+    monkeypatch.setattr(fsa.accounts, "scans_used", lambda user_id: used["n"])
+
+
 def test_free_scan_allows_a_signed_in_user(monkeypatch):
     import app.free_scan_api as fsa
     from app.config import settings
@@ -136,11 +147,69 @@ def test_free_scan_allows_a_signed_in_user(monkeypatch):
     monkeypatch.setattr(settings, "google_client_secret", "client-secret")
     monkeypatch.setattr(fsa.accounts, "user_from_session",
                         lambda token: {"id": "u1", "email": "person@gmail.com"} if token else None)
+    _fake_scan_allowance(monkeypatch, fsa, {"n": 0})
     monkeypatch.setattr(fsa, "run_safe_assessment", lambda host: _fake_result())
     with client() as c:
         c.cookies.set("monitor_session", "session-token")
         r = c.post("/api/free-scan", json={"hostname": "example.com", "confirmed_authorised": True})
         assert r.status_code == 200, r.text
+
+
+def test_one_free_scan_per_signed_in_account(monkeypatch):
+    import app.free_scan_api as fsa
+    from app.config import settings
+    monkeypatch.setattr(settings, "google_client_id", "client-id.apps.googleusercontent.com")
+    monkeypatch.setattr(settings, "google_client_secret", "client-secret")
+    monkeypatch.setattr(settings, "scan_free_allowance", 1)
+    monkeypatch.setattr(fsa.accounts, "user_from_session",
+                        lambda token: {"id": "u1", "email": "person@gmail.com"} if token else None)
+    used = {"n": 0}
+    _fake_scan_allowance(monkeypatch, fsa, used)
+    monkeypatch.setattr(fsa, "run_safe_assessment", lambda host: _fake_result())
+    with client() as c:
+        c.cookies.set("monitor_session", "session-token")
+        first = c.post("/api/free-scan", json={"hostname": "example.com", "confirmed_authorised": True})
+        assert first.status_code == 200
+        assert first.json()["scans_remaining"] == 0
+        assert c.get("/api/free-scan/status").json()["scans_remaining"] == 0
+        second = c.post("/api/free-scan", json={"hostname": "example.com", "confirmed_authorised": True})
+        assert second.status_code == 429
+        assert "free scan is used" in second.json()["detail"]
+
+
+def test_failed_scan_does_not_use_the_free_scan(monkeypatch):
+    import app.free_scan_api as fsa
+    from app.config import settings
+    monkeypatch.setattr(settings, "google_client_id", "client-id.apps.googleusercontent.com")
+    monkeypatch.setattr(settings, "google_client_secret", "client-secret")
+    monkeypatch.setattr(settings, "scan_free_allowance", 1)
+    monkeypatch.setattr(fsa.accounts, "user_from_session",
+                        lambda token: {"id": "u1", "email": "person@gmail.com"} if token else None)
+    used = {"n": 0}
+    _fake_scan_allowance(monkeypatch, fsa, used)
+
+    def boom(host):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(fsa, "run_safe_assessment", boom)
+    with client() as c:
+        c.cookies.set("monitor_session", "session-token")
+        assert c.post("/api/free-scan", json={"hostname": "example.com", "confirmed_authorised": True}).status_code == 502
+    assert used["n"] == 0
+
+
+def test_optional_email_domain_restriction(monkeypatch):
+    import app.free_scan_api as fsa
+    from app.config import settings
+    monkeypatch.setattr(settings, "google_client_id", "client-id.apps.googleusercontent.com")
+    monkeypatch.setattr(settings, "google_client_secret", "client-secret")
+    monkeypatch.setattr(settings, "scan_allowed_email_domains", "gmail.com")
+    monkeypatch.setattr(fsa.accounts, "user_from_session",
+                        lambda token: {"id": "u1", "email": "person@company.com"} if token else None)
+    with client() as c:
+        c.cookies.set("monitor_session", "session-token")
+        r = c.post("/api/free-scan", json={"hostname": "example.com", "confirmed_authorised": True})
+        assert r.status_code == 403
 
 
 def test_private_targets_are_rejected():
