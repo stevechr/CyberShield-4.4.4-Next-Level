@@ -190,6 +190,15 @@ def init_db():
           last_scan_at TEXT NOT NULL,
           FOREIGN KEY(user_id) REFERENCES user_monitoring_users(id)
         );
+        CREATE TABLE IF NOT EXISTS user_monitoring_access_requests (
+          id TEXT PRIMARY KEY,
+          email TEXT NOT NULL,
+          feature TEXT NOT NULL,
+          note TEXT NOT NULL DEFAULT '',
+          created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_user_monitoring_access_created
+          ON user_monitoring_access_requests(created_at);
         """)
         _migrate_columns(con)
 
@@ -550,6 +559,50 @@ def create_guest_account(ttl_minutes: int | None = None) -> tuple[dict, str]:
             (user_id, email, _now_iso(), "off", time.time() + ttl_seconds),
         )
     return _create_session(user_id, ttl_seconds)
+
+
+ACCESS_REQUEST_FEATURES = {
+    "standard-scan": "Standard web scan",
+    "advanced-scan": "Advanced web scan",
+    "deep-scan": "Deep scan",
+    "source-audit": "Source code audit",
+    "zip-audit": "ZIP / source archive audit",
+}
+
+
+def create_access_request(email: str, feature: str, note: str = "") -> dict:
+    """Store a request for a deeper scan and notify the operator privately.
+
+    Only the requester's own address is echoed back. The operator address comes
+    from server settings and is never returned to the caller.
+    """
+    init_db()
+    email = (email or "").strip().lower()
+    if not _valid_email(email):
+        raise ValueError("Enter a valid email address.")
+    key = (feature or "").strip().lower()
+    label = ACCESS_REQUEST_FEATURES.get(key)
+    if not label:
+        raise ValueError("Choose what you want access to.")
+    note = (note or "").strip()[:1000]
+    with _connect() as con:
+        con.execute(
+            "INSERT INTO user_monitoring_access_requests(id,email,feature,note,created_at) VALUES(?,?,?,?,?)",
+            (uuid.uuid4().hex, email, key, note, _now_iso()),
+        )
+    owner = (settings.alert_email or settings.smtp_from or "").strip()
+    email_sent = False
+    if owner and email_configured():
+        body = (
+            "New access request\n\n"
+            f"Requester: {email}\n"
+            f"Feature: {label}\n"
+            f"Note: {note or '(none)'}\n"
+            f"Time: {_now_iso()}\n\n"
+            "Reply to the requester to arrange access."
+        )
+        email_sent = _send_email(owner, f"Access request: {label}", body)
+    return {"ok": True, "email_sent": email_sent, "feature": label}
 
 
 def _new_user_code() -> str:

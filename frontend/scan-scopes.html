@@ -94,6 +94,18 @@
     <div id="psMsg" style="margin-top:12px"></div>
   </div>
 
+  <div class="box" id="psRequest" style="display:none;margin-top:14px">
+    <span class="eyebrow">REQUEST ACCESS</span>
+    <h3 style="margin:8px 0 6px">Standard and Advanced scans are request-only.</h3>
+    <p class="muted small" style="margin:0 0 12px">Leave your email and we will contact you to arrange the scan. Your address is only used to reply to you.</p>
+    <label for="psReqEmail">Email address</label>
+    <input id="psReqEmail" type="email" placeholder="you@example.com" autocomplete="email">
+    <label for="psReqNote" style="margin-top:8px">What do you want to scan? (optional)</label>
+    <input id="psReqNote" placeholder="Target and scope">
+    <button class="btn primary" id="psReqBtn" style="width:100%;margin-top:12px">Request access</button>
+    <div id="psReqMsg"></div>
+  </div>
+
   <div class="results-card" id="psResults">
     <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:18px">
       <div>
@@ -135,7 +147,7 @@ function selectTier(slug){
   selectedSlug=slug;
   document.querySelectorAll(".tier-card").forEach(el=>el.classList.toggle("active",el.dataset.slug===slug));
   const p=plans.find(x=>x.slug===slug);
-  if(p) document.getElementById("psBtn").textContent=`Run ${p.name} Scan`;
+  if(p) document.getElementById("psBtn").textContent=p.slug==="basic-scan"?`Run ${p.name} Scan`:`Request ${p.name} Access`;
 }
 
 async function loadTiers(){
@@ -155,11 +167,11 @@ async function loadTiers(){
       <h3 style="margin:10px 0 6px;font-size:22px;color:var(--heading)">${esc(p.name)}</h3>
       <p class="muted small" style="margin:0">${esc(p.description)}</p>
       <ul class="tier-feats">${feats}</ul>
-      <div style="margin-top:16px"><button class="btn primary" type="button" data-scan="${esc(p.slug)}" style="width:100%">Run ${esc(p.name)} Scan</button></div>
+      <div style="margin-top:16px"><button class="btn primary" type="button" data-scan="${esc(p.slug)}" style="width:100%">${p.slug==="basic-scan"?"Run":"Request"} ${esc(p.name)}${p.slug==="basic-scan"?" Scan":" Access"}</button></div>
     </div>`;
   }).join("");
   document.querySelectorAll(".tier-card").forEach(el=>el.addEventListener('click',(e)=>{ if(e.target.closest('button[data-scan]')) return; selectTier(el.dataset.slug); }));
-  document.querySelectorAll('button[data-scan]').forEach(btn=>btn.addEventListener('click',(e)=>{ e.stopPropagation(); selectTier(btn.dataset.scan); const host=document.getElementById('psHost').value.trim(); const consent=document.getElementById('psConsent').checked; if(host && consent){ document.getElementById('psBtn').click(); } else { const h=document.getElementById('psHost'); h.scrollIntoView({behavior:'smooth',block:'center'}); h.focus(); } }));
+  document.querySelectorAll('button[data-scan]').forEach(btn=>btn.addEventListener('click',(e)=>{ e.stopPropagation(); selectTier(btn.dataset.scan); if(btn.dataset.scan!=="basic-scan"){ showRequest(btn.dataset.scan); return; } const host=document.getElementById('psHost').value.trim(); const consent=document.getElementById('psConsent').checked; if(host && consent){ document.getElementById('psBtn').click(); } else { const h=document.getElementById('psHost'); h.scrollIntoView({behavior:'smooth',block:'center'}); h.focus(); } }));
   selectTier(selectedSlug);
 }
 
@@ -169,6 +181,7 @@ document.getElementById("psBtn").onclick=async()=>{
   const msg=document.getElementById("psMsg");
   if(!host){msg.innerHTML='<div class="err">Enter a hostname or URL.</div>';return;}
   if(!consent){msg.innerHTML='<div class="err">Please confirm you are authorised to scan this target.</div>';return;}
+  if(selectedSlug!=="basic-scan"){ showRequest(selectedSlug); return; }
   let login;try{login=collectAuthScan();}catch(e){msg.innerHTML='<div class="err">'+esc(e.message)+'</div>';return;}
   const btn=document.getElementById("psBtn"); btn.disabled=true; btn.textContent="Scanning...";
   msg.innerHTML='<div class="notice">Running free scan. This may take a moment?</div>';
@@ -201,6 +214,30 @@ function renderResults(data, host){
   document.getElementById("psDownloadJson").onclick=()=>downloadReport(reportFilename(data.hostname)+".json",JSON.stringify(data,null,2),"application/json;charset=utf-8");
   card.scrollIntoView({behavior:'smooth',block:'start'});
 }
+function showRequest(slug){
+  const box=document.getElementById("psRequest"), p=plans.find(x=>x.slug===slug);
+  box.dataset.feature=slug;
+  box.dataset.label=p?p.name:"Standard";
+  box.style.display="block";
+  document.getElementById("psReqMsg").innerHTML="";
+  box.scrollIntoView({behavior:"smooth",block:"center"});
+  document.getElementById("psReqEmail").focus();
+}
+document.getElementById("psReqBtn").onclick=async()=>{
+  const box=document.getElementById("psRequest"), msg=document.getElementById("psReqMsg");
+  const email=document.getElementById("psReqEmail").value.trim();
+  if(!email){msg.innerHTML='<div class="err">Enter your email address.</div>';return;}
+  const btn=document.getElementById("psReqBtn"), old=btn.textContent;
+  btn.disabled=true; btn.textContent="Sending...";
+  try{
+    const r=await fetch(API+"/access-requests",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({email,feature:box.dataset.feature||"standard-scan",note:document.getElementById("psReqNote").value.trim()})});
+    const d=await r.json().catch(()=>({}));
+    if(!r.ok) throw new Error(d.detail||"Request failed ("+r.status+").");
+    msg.innerHTML='<div class="notice">Request sent for the '+esc(box.dataset.label)+' scan. We will contact you at '+esc(email)+'.</div>';
+    document.getElementById("psReqEmail").value=""; document.getElementById("psReqNote").value="";
+  }catch(e){ msg.innerHTML='<div class="err">'+esc(e.message)+'</div>'; }
+  finally{ btn.disabled=false; btn.textContent=old; }
+};
 loadTiers();
 </script>
 </body></html>

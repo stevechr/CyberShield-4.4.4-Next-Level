@@ -395,6 +395,11 @@ def poll_device_signin(server_url: str, device_code: str) -> dict:
     return result
 
 
+def request_access(server_url: str, email: str, feature: str, note: str = "") -> dict:
+    """Ask the operator for access to a deeper scan. Only your own address is sent."""
+    return _request(server_url, "/api/access-requests", {"email": email, "feature": feature, "note": note})
+
+
 def account_sign_out(server_url: str | None = None) -> bool:
     state = load_state()
     account = state.get("account") or {}

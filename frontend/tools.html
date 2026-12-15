@@ -98,6 +98,12 @@
       <button class="btn primary" id="srcBtn" style="width:100%;margin-top:12px">Scan Source ZIP</button>
       <button class="btn secondary" id="srcDownload" type="button" style="width:100%;margin-top:8px;display:none">Download Source Audit JSON</button>
       <div id="srcMsg"></div><div id="srcResult" style="margin-top:14px"></div>
+      <div id="srcRequest" style="display:none;margin-top:12px">
+        <p class="muted small" style="margin:0 0 8px">Advanced and Deep source audits are request-only. Leave your email and we will contact you to arrange it. Your address is only used to reply to you.</p>
+        <input id="srcReqEmail" type="email" placeholder="you@example.com" autocomplete="email">
+        <button class="btn primary" id="srcReqBtn" style="width:100%;margin-top:8px">Request access</button>
+        <div id="srcReqMsg"></div>
+      </div>
     </section>
 
     <!-- Email Spoofing & Domain Security Check (SPF/DMARC) -->
@@ -268,6 +274,9 @@
     const file=document.getElementById("srcZipInput").files[0], msg=document.getElementById("srcMsg"), out=document.getElementById("srcResult"), btn=document.getElementById("srcBtn"), download=document.getElementById("srcDownload");
     if(!file){msg.innerHTML='<div class="notice error">Choose a ZIP archive first.</div>';return;}
     if(file.size>25*1024*1024){msg.innerHTML='<div class="notice error">Maximum source ZIP size is 25 MB.</div>';return;}
+    if(document.getElementById("srcProfile").value!=="basic"){
+      const box=document.getElementById("srcRequest");box.style.display="block";box.scrollIntoView({behavior:"smooth",block:"center"});document.getElementById("srcReqEmail").focus();return;
+    }
     msg.innerHTML="";out.innerHTML="";download.style.display="none";lastSourceReport=null;btn.disabled=true;btn.textContent="Scanning source archive...";
     try{
       const fd=new FormData();fd.append("file",file);fd.append("profile",document.getElementById("srcProfile").value);
@@ -282,6 +291,18 @@
   };
 
   document.getElementById("srcDownload").onclick=()=>{if(lastSourceReport)downloadReport(sourceReportFilename(lastSourceReport.target),JSON.stringify(lastSourceReport,null,2),"application/json;charset=utf-8");};
+  document.getElementById("srcReqBtn").onclick=async()=>{
+    const email=document.getElementById("srcReqEmail").value.trim(), msg=document.getElementById("srcReqMsg");
+    if(!email){msg.innerHTML='<div class="notice error">Enter your email address.</div>';return;}
+    const btn=document.getElementById("srcReqBtn"), old=btn.textContent; btn.disabled=true; btn.textContent="Sending...";
+    try{
+      const r=await fetch("/api/access-requests",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({email,feature:"source-audit",note:"Requested profile: "+document.getElementById("srcProfile").value})});
+      const d=await r.json().catch(()=>({})); if(!r.ok) throw new Error(d.detail||"Request failed ("+r.status+").");
+      msg.innerHTML='<div class="notice">Request sent. We will contact you at '+esc(email)+'.</div>';
+      document.getElementById("srcReqEmail").value="";
+    }catch(e){ msg.innerHTML='<div class="notice error">'+esc(e.message)+'</div>'; }
+    finally{ btn.disabled=false; btn.textContent=old; }
+  };
 
   document.getElementById("eBtn").onclick=async()=>{
     const domain=document.getElementById("eInput").value.trim();

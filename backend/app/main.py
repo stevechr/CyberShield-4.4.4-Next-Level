@@ -15,6 +15,7 @@ from app.source_scan_api import router as source_scan_router
 from app.automation_api import router as automation_router
 from app.automation_service import start_worker, stop_worker
 from app.user_monitoring_api import router as user_monitoring_router
+from app.access_request_api import router as access_request_router
 from app import user_monitoring
 
 @asynccontextmanager
@@ -95,7 +96,7 @@ def ready():
 
 
 for _router in (
-    free_scan_router, tools_router, source_scan_router, desktop_router, downloads_router, ai_router, automation_router, user_monitoring_router,
+    free_scan_router, tools_router, source_scan_router, desktop_router, downloads_router, ai_router, automation_router, user_monitoring_router, access_request_router,
 ):
     app.include_router(_router)
 

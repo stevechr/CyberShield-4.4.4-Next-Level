@@ -2080,6 +2080,65 @@ def launch_gui() -> None:
             lic_status_var.set("NOT SIGNED IN  ·  Sign in with Google or continue as guest: Help > Account & license")
             side_mode_var.set("SIGN IN · BASIC")
 
+    def request_scan_access(feature: str) -> None:
+        if license_support is None:
+            messagebox.showinfo("Request access", "The sign-in module is not included in this build.")
+            return
+        labels = {
+            "standard-scan": "Standard web scan",
+            "deep-scan": "Deep web scan",
+            "source-audit": "Advanced source audit",
+            "zip-audit": "Deeper ZIP audit",
+        }
+        win = tk.Toplevel(root)
+        win.title("Request access")
+        win.transient(root)
+        tk.Label(win, text="Request access", font=("Segoe UI", 12, "bold"), anchor="w").pack(fill="x", padx=18, pady=(14, 4))
+        tk.Label(win, text="Ask for: " + labels.get(feature, feature), anchor="w").pack(fill="x", padx=18)
+        tk.Label(win, text="Leave your email and we will contact you. Your address is only used to reply to you.",
+                 anchor="w", justify="left", wraplength=420, fg="#64748b").pack(fill="x", padx=18, pady=(0, 8))
+        acc = license_support.account_summary()
+        default_email = acc.get("email") or ""
+        if acc.get("is_guest") or default_email.endswith("@guest.cybersoftshield.com"):
+            default_email = ""
+        email_var = tk.StringVar(value=default_email)
+        tk.Entry(win, textvariable=email_var, width=46).pack(fill="x", padx=18, ipady=4)
+        tk.Label(win, text="What do you want to scan? (optional)", anchor="w").pack(fill="x", padx=18, pady=(8, 0))
+        note_var = tk.StringVar()
+        tk.Entry(win, textvariable=note_var, width=46).pack(fill="x", padx=18, ipady=4)
+        status_var = tk.StringVar()
+        tk.Label(win, textvariable=status_var, anchor="w", justify="left", wraplength=420, fg="#64748b").pack(fill="x", padx=18, pady=(6, 0))
+        row = tk.Frame(win)
+        row.pack(fill="x", padx=18, pady=12)
+
+        def submit():
+            email = email_var.get().strip()
+            if not email:
+                status_var.set("Enter your email address.")
+                return
+            status_var.set("Sending...")
+            send_btn.configure(state="disabled")
+
+            def worker():
+                try:
+                    license_support.request_access(server_var.get(), email, feature, note_var.get().strip())
+                except Exception as exc:
+                    message = str(exc)
+                    root.after(0, lambda: (status_var.set(message), send_btn.configure(state="normal")))
+                    return
+
+                def done():
+                    messagebox.showinfo("Request sent", f"Request sent. We will contact you at {email}.")
+                    win.destroy()
+
+                root.after(0, done)
+
+            threading.Thread(target=worker, daemon=True).start()
+
+        send_btn = tk.Button(row, text="Send request", command=submit)
+        send_btn.pack(side="left")
+        tk.Button(row, text="Cancel", command=win.destroy).pack(side="left", padx=8)
+
     def _license_blocks_scan() -> bool:
         if ACCOUNT_REQUIRED and license_support is not None:
             if not license_support.account_summary()["signed_in"]:
@@ -2487,6 +2546,9 @@ def launch_gui() -> None:
     for val, label in (("basic", "Basic (web baseline)"),):
         reg("radio", tk.Radiobutton(r1_mode, text=label, variable=mode_var, value=val,
                                    font=("Segoe UI", 9))).pack(side="left", padx=(0, 8))
+    reg("btn_sec", tk.Button(r1_mode, text="Request Standard / Deep", relief="flat", bd=1,
+                             font=("Segoe UI", 9), padx=10, pady=4, cursor="hand2",
+                             command=lambda: request_scan_access("standard-scan"))).pack(side="left", padx=(0, 8))
     credentials_state: dict = {}
     credentials_label = tk.StringVar(value="No credentials")
     export_menu_button = reg("btn_sec", tk.Button(
@@ -2657,6 +2719,9 @@ def launch_gui() -> None:
     zip_profile_var = tk.StringVar(value="basic")
     zip_profile = ttk.Combobox(r2_in, textvariable=zip_profile_var, values=("basic",), state="readonly", width=10)
     zip_profile.pack(side="left", padx=(6, 0))
+    reg("btn_sec", tk.Button(r2_in, text="Request deeper audit", relief="flat", bd=1,
+                            font=("Segoe UI", 9), padx=10, pady=6, cursor="hand2",
+                            command=lambda: request_scan_access("source-audit"))).pack(side="left", padx=(6, 0))
     run_btn2 = reg("btn_primary", tk.Button(r2_in, text="Run Audit", relief="flat", bd=0, font=("Segoe UI", 10, "bold"), padx=16, pady=6, cursor="hand2"))
     run_btn2.pack(side="left", padx=(6, 0))
 
