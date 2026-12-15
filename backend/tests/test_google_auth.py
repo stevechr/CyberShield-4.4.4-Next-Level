@@ -108,6 +108,37 @@ def test_google_callback_rejects_unverified_email(tmp_path, monkeypatch):
     assert service.SESSION_COOKIE not in client.cookies
 
 
+def test_google_sign_in_returns_to_the_scan_page(tmp_path, monkeypatch):
+    setup_db(tmp_path, monkeypatch)
+    from app.main import app
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setattr(service.httpx, "post", lambda *a, **k: FakeResponse({"access_token": "token-123"}))
+    monkeypatch.setattr(
+        service.httpx, "get", lambda *a, **k: FakeResponse({"email": "person@gmail.com", "email_verified": True})
+    )
+    client = TestClient(app)
+    started = client.get(
+        "/api/user-monitoring/auth/google/start?next=/free-scan.html", follow_redirects=False
+    )
+    assert started.status_code == 302
+    state = re.search(r"state=([A-Za-z0-9_-]+)", started.headers["location"]).group(1)
+
+    callback = client.get(
+        f"/api/user-monitoring/auth/google/callback?code=abc&state={state}", follow_redirects=False
+    )
+    assert callback.status_code == 303
+    assert callback.headers["location"] == "https://shield.example/free-scan.html?google=success"
+
+
+def test_google_return_path_rejects_other_sites():
+    from app.user_monitoring_api import _safe_return_path
+
+    assert _safe_return_path("/free-scan.html") == "/free-scan.html"
+    for value in ("https://evil.example/", "//evil.example/", "/\\evil.example", "/x?next=//evil", ""):
+        assert _safe_return_path(value) == ""
+
+
 def test_google_start_requires_configuration(tmp_path, monkeypatch):
     setup_db(tmp_path, monkeypatch)
     from app.main import app

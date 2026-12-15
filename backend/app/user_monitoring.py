@@ -28,6 +28,7 @@ from app.asset_snapshot import SNAPSHOT_PORTS, build_snapshot, diff_snapshots
 
 SESSION_COOKIE = "monitor_session"
 OAUTH_STATE_COOKIE = "monitor_oauth_state"
+OAUTH_NEXT_COOKIE = "monitor_oauth_next"
 OAUTH_STATE_MINUTES = 10
 SESSION_DAYS = 30
 MAGIC_MINUTES = 15

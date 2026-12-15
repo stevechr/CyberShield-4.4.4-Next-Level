@@ -113,6 +113,36 @@ def test_free_scan_scopes_map_to_deep_tiers(monkeypatch):
     assert seen == ["standard-scan", "advanced-scan", "standard-scan", "advanced-scan"]
 
 
+def test_free_scan_requires_sign_in_once_login_is_configured(monkeypatch):
+    import app.free_scan_api as fsa
+    from app.config import settings
+    monkeypatch.setattr(settings, "google_client_id", "client-id.apps.googleusercontent.com")
+    monkeypatch.setattr(settings, "google_client_secret", "client-secret")
+    monkeypatch.setattr(fsa.accounts, "user_from_session", lambda token: None)
+    monkeypatch.setattr(fsa, "run_safe_assessment", lambda host: _fake_result())
+    with client() as c:
+        status = c.get("/api/free-scan/status").json()
+        assert status["sign_in_required"] is True
+        assert status["google_login_configured"] is True
+        r = c.post("/api/free-scan", json={"hostname": "example.com", "confirmed_authorised": True})
+        assert r.status_code == 401
+        assert "Sign in" in r.json()["detail"]
+
+
+def test_free_scan_allows_a_signed_in_user(monkeypatch):
+    import app.free_scan_api as fsa
+    from app.config import settings
+    monkeypatch.setattr(settings, "google_client_id", "client-id.apps.googleusercontent.com")
+    monkeypatch.setattr(settings, "google_client_secret", "client-secret")
+    monkeypatch.setattr(fsa.accounts, "user_from_session",
+                        lambda token: {"id": "u1", "email": "person@gmail.com"} if token else None)
+    monkeypatch.setattr(fsa, "run_safe_assessment", lambda host: _fake_result())
+    with client() as c:
+        c.cookies.set("monitor_session", "session-token")
+        r = c.post("/api/free-scan", json={"hostname": "example.com", "confirmed_authorised": True})
+        assert r.status_code == 200, r.text
+
+
 def test_private_targets_are_rejected():
     with client() as c:
         for host in ("localhost", "127.0.0.1", "http://192.168.1.1/"):

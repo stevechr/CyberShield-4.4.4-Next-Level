@@ -5,14 +5,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Free Website Security Check - TLS, Headers, DNS | Cybersoft Shield</title>
-<meta name="description" content="Scan any public website free: TLS certificate, HSTS, CSP, security headers, redirects and DNS. Basic, Standard and Advanced scopes, no login required.">
+<meta name="description" content="Scan any public website free: TLS certificate, HSTS, CSP, security headers, redirects and DNS. Basic, Standard and Advanced scopes, Google sign-in keeps abuse out.">
 <meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1,max-video-preview:-1">
 <link rel="canonical" href="https://cybersoftshield.com/free-scan.html">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Cybersoft Shield">
 <meta property="og:locale" content="en_US">
 <meta property="og:title" content="Free Website Security Check - TLS, Headers, DNS | Cybersoft Shield">
-<meta property="og:description" content="Scan any public website free: TLS certificate, HSTS, CSP, security headers, redirects and DNS. Basic, Standard and Advanced scopes, no login required.">
+<meta property="og:description" content="Scan any public website free: TLS certificate, HSTS, CSP, security headers, redirects and DNS. Basic, Standard and Advanced scopes, Google sign-in keeps abuse out.">
 <meta property="og:url" content="https://cybersoftshield.com/free-scan.html">
 <meta property="og:image" content="https://cybersoftshield.com/assets/og-image.png">
 <meta property="og:image:width" content="1200">
@@ -20,7 +20,7 @@
 <meta property="og:image:alt" content="Cybersoft Shield - free website security scan and vulnerability assessment">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Free Website Security Check - TLS, Headers, DNS | Cybersoft Shield">
-<meta name="twitter:description" content="Scan any public website free: TLS certificate, HSTS, CSP, security headers, redirects and DNS. Basic, Standard and Advanced scopes, no login required.">
+<meta name="twitter:description" content="Scan any public website free: TLS certificate, HSTS, CSP, security headers, redirects and DNS. Basic, Standard and Advanced scopes, Google sign-in keeps abuse out.">
 <meta name="twitter:image" content="https://cybersoftshield.com/assets/og-image.png">
 <meta name="twitter:image:alt" content="Cybersoft Shield - free website security scan and vulnerability assessment">
 <meta name="theme-color" content="#07111f">
@@ -29,7 +29,7 @@
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="alternate" hreflang="en" href="https://cybersoftshield.com/free-scan.html">
 <link rel="alternate" hreflang="x-default" href="https://cybersoftshield.com/free-scan.html">
-<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebPage","@id":"https://cybersoftshield.com/free-scan.html#webpage","url":"https://cybersoftshield.com/free-scan.html","name":"Free Website Security Check - TLS, Headers, DNS | Cybersoft Shield","description":"Scan any public website free: TLS certificate, HSTS, CSP, security headers, redirects and DNS. Basic, Standard and Advanced scopes, no login required.","isPartOf":{"@id":"https://cybersoftshield.com/#website"},"inLanguage":"en"},{"@type":"WebApplication","name":"Free Website Security Check - TLS, Headers, DNS | Cybersoft Shield","applicationCategory":"SecurityApplication","operatingSystem":"Web","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"url":"https://cybersoftshield.com/free-scan.html","publisher":{"@id":"https://cybersoftshield.com/#organization"}}]}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebPage","@id":"https://cybersoftshield.com/free-scan.html#webpage","url":"https://cybersoftshield.com/free-scan.html","name":"Free Website Security Check - TLS, Headers, DNS | Cybersoft Shield","description":"Scan any public website free: TLS certificate, HSTS, CSP, security headers, redirects and DNS. Basic, Standard and Advanced scopes, Google sign-in keeps abuse out.","isPartOf":{"@id":"https://cybersoftshield.com/#website"},"inLanguage":"en"},{"@type":"WebApplication","name":"Free Website Security Check - TLS, Headers, DNS | Cybersoft Shield","applicationCategory":"SecurityApplication","operatingSystem":"Web","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"url":"https://cybersoftshield.com/free-scan.html","publisher":{"@id":"https://cybersoftshield.com/#organization"}}]}</script>
 <link rel="stylesheet" href="/site.css?v=6">
   <script>try{document.documentElement.setAttribute("data-theme",localStorage.getItem("cs_theme")==="dark"?"dark":"light");}catch(_){}</script>
   <script defer src="/site.js?v=6"></script>
@@ -319,7 +319,7 @@
 
   <div class="scan-wrap">
     <div class="scan-hero">
-      <span class="eyebrow">FREE · NO ACCOUNT · NO PAYMENT</span>
+      <span class="eyebrow">FREE · SIGN IN WITH GOOGLE · NO PAYMENT</span>
       <h1>Instant Website Security Check</h1>
       <p class="lead muted">Enter any public domain and we'll check the basics for you: TLS certificate
         health, the HTTPS redirect, and the critical security headers. <strong style="color:var(--text)">This one
@@ -331,8 +331,19 @@
       <div id="quotaBlock" style="margin-bottom:20px">
         <div style="display:flex;justify-content:space-between;font-size:13px"><span class="muted">Free web-basic VA
             scan</span><span id="quotaLabel" style="font-weight:700;color:var(--blue)">Available</span></div>
-        <div class="muted small" id="quotaNote">Web-only basic scope (HTTP/HTTPS, TLS &amp; security headers). No
-          login, account, or payment required.</div>
+        <div class="muted small" id="quotaNote">Sign in with Google to run a free scan. No payment required.</div>
+      </div>
+
+      <div id="signInGate" class="box" style="display:none;margin:0 0 18px;padding:16px">
+        <b style="font-size:15px">Sign in to scan</b>
+        <p class="muted small" style="margin:6px 0 12px">Scans stay free. Signing in with your Google account keeps automated abuse out and gives you a scan history.</p>
+        <a class="btn primary" id="googleSignInBtn" href="/api/user-monitoring/auth/google/start?next=/free-scan.html" style="display:none;text-decoration:none">Continue with Google</a>
+        <a class="btn secondary" id="emailSignInBtn" href="/monitor.html" style="display:none;margin-left:8px;text-decoration:none">Sign in with an email link</a>
+        <div id="signInMsg" class="muted small" style="margin-top:10px"></div>
+      </div>
+      <div id="signedInBar" class="muted small" style="display:none;align-items:center;gap:10px;margin:0 0 16px">
+        Signed in as <b id="signedInEmail"></b>
+        <button type="button" class="btn secondary" id="signOutBtn" style="padding:4px 10px;font-size:12px">Sign out</button>
       </div>
 
       <label style="font-size:13px;color:var(--muted);display:block;margin-bottom:6px">Hostname or URL to scan, e.g. <code>https://example.com</code></label>
@@ -417,7 +428,7 @@
     <div class="upgrade-cta">
       <span class="eyebrow" style="margin-bottom:12px;display:inline-block">GO DEEPER · ALSO FREE</span>
       <h2 style="font-size:clamp(22px,3vw,30px);margin:0 0 10px">Need more than the basics?</h2>
-      <p class="muted" style="max-width:560px;margin:0 auto 24px">Standard and Advanced scopes add cookie/CORS, SPF/DMARC, sensitive-path, TLS cipher and port checks. No account and no payment.</p>
+      <p class="muted" style="max-width:560px;margin:0 auto 24px">Standard and Advanced scopes add cookie/CORS, SPF/DMARC, sensitive-path, TLS cipher and port checks. Sign in with Google, no payment.</p>
       <a class="btn primary" href="/scan-scopes.html" style="margin-right:10px">Choose a scan scope</a>
       <a class="btn secondary" href="/download.html">Free desktop app</a>
     </div>
@@ -462,7 +473,7 @@
         </div>
         <div class="check-cell">
           <div class="check-dot" style="background:#10b981"></div>
-          <div class="check-info"><b>No Accounts or Lock-In</b><span>Every scan is free. Nothing to sign up for, and results are not stored on our servers.</span></div>
+          <div class="check-info"><b>Sign In, No Lock-In</b><span>Every scan is free. Sign in with Google so abusive traffic stays out, and results are not stored on our servers.</span></div>
         </div>
       </div>
     </div>
@@ -516,6 +527,52 @@
           if (s.scope) document.getElementById("quotaNote").textContent = s.scope;
         } catch (_) { }
       }
+
+      // --- Sign-in gate ---
+      let signInRequired = false;
+      let signedInUser = null;
+
+      function renderSignIn(status = {}) {
+        const gate = document.getElementById("signInGate");
+        const bar = document.getElementById("signedInBar");
+        const scanBtn = document.getElementById("scanBtn");
+        document.getElementById("googleSignInBtn").style.display = status.google_login_configured ? "inline-block" : "none";
+        document.getElementById("emailSignInBtn").style.display = status.email_login_configured ? "inline-block" : "none";
+        if (!signInRequired) {
+          gate.style.display = "none"; bar.style.display = "none"; scanBtn.disabled = false; return;
+        }
+        if (signedInUser) {
+          gate.style.display = "none";
+          bar.style.display = "flex";
+          document.getElementById("signedInEmail").textContent = signedInUser.email || "your account";
+          scanBtn.disabled = false;
+        } else {
+          gate.style.display = "block";
+          bar.style.display = "none";
+          scanBtn.disabled = true;
+        }
+      }
+
+      async function loadSignIn() {
+        let status = {};
+        try { status = await apiFetch("/free-scan/status"); } catch (_) {}
+        signInRequired = !!status.sign_in_required;
+        if (status.scope) document.getElementById("quotaNote").textContent = status.scope;
+        try { signedInUser = (await apiFetch("/user-monitoring/auth/me")).user; } catch (_) { signedInUser = null; }
+        renderSignIn(status);
+        const googleState = new URLSearchParams(location.search).get("google");
+        if (googleState) {
+          history.replaceState({}, "", location.pathname);
+          if (googleState !== "success") {
+            msg(document.getElementById("scanMsg"), googleState === "cancelled" ? "Google sign-in was cancelled." : "Google sign-in failed. Please try again.", true);
+          }
+        }
+      }
+
+      document.getElementById("signOutBtn").onclick = async () => {
+        try { await apiFetch("/user-monitoring/auth/logout", { method: "POST" }); } catch (_) {}
+        location.reload();
+      };
 
       // --- Scan ---
       function sevColor(sev) {
@@ -659,6 +716,7 @@
       }
 
       document.getElementById("scanBtn").onclick = async () => {
+        if (signInRequired && !signedInUser) { msg(document.getElementById("scanMsg"), "Sign in with Google before scanning.", true); return; }
         const host = document.getElementById("hostInput").value.trim();
         if (!host) { msg(document.getElementById("scanMsg"), "Please enter a hostname.", true); return; }
         if (!document.getElementById("consentCb").checked) {
@@ -686,6 +744,7 @@
           clearInterval(stepTimer);
           document.getElementById("progressWrap").style.display = "none";
           msg(document.getElementById("scanMsg"), e.message, true);
+          if (/sign in/i.test(e.message)) loadSignIn();
         } finally {
           document.getElementById("authPassword").value = "";
           document.getElementById("scanBtn").disabled = false;
@@ -741,6 +800,7 @@
         };
       });
       updateFindingTrend();
+      loadSignIn();
     </script>
 </body>
 

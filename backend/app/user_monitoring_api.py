@@ -7,7 +7,7 @@ import os
 import secrets
 from typing import Any
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
 
@@ -16,6 +16,8 @@ from app import user_monitoring as service
 from app.config import settings
 
 router = APIRouter(prefix="/api/user-monitoring", tags=["user-monitoring"])
+
+OAUTH_COOKIE_PATH = "/api/user-monitoring/auth/google"
 
 
 class EmailIn(BaseModel):
@@ -73,6 +75,21 @@ def _set_session_cookie(response: Response, token: str):
     )
 
 
+def _safe_return_path(value: str) -> str:
+    """Allow only same-site absolute paths, never a scheme, host, query or fragment."""
+    value = (value or "").strip()
+    if not value.startswith("/") or value.startswith("//"):
+        return ""
+    if any(ch in value for ch in ("\\", "?", "#", "\r", "\n")):
+        return ""
+    return value
+
+
+def _clear_oauth_cookies(response: Response):
+    response.delete_cookie(service.OAUTH_STATE_COOKIE, path=OAUTH_COOKIE_PATH)
+    response.delete_cookie(service.OAUTH_NEXT_COOKIE, path=OAUTH_COOKIE_PATH)
+
+
 def _bad_value(exc: ValueError) -> HTTPException:
     return HTTPException(400, str(exc))
 
@@ -117,20 +134,22 @@ def me(user: dict = Depends(current_user)):
 
 
 @router.get("/auth/google/start")
-def google_start():
+def google_start(next_path: str = Query("", alias="next")):
     if not service.google_configured():
         raise HTTPException(400, "Google sign-in is not configured.")
     state = secrets.token_urlsafe(24)
     response = RedirectResponse(service.google_authorization_url(state), status_code=302)
-    response.set_cookie(
-        service.OAUTH_STATE_COOKIE,
-        state,
+    cookie = dict(
         max_age=service.OAUTH_STATE_MINUTES * 60,
         httponly=True,
         secure=settings.app_env == "production",
         samesite="lax",
-        path="/api/user-monitoring/auth/google",
+        path=OAUTH_COOKIE_PATH,
     )
+    response.set_cookie(service.OAUTH_STATE_COOKIE, state, **cookie)
+    target = _safe_return_path(next_path)
+    if target:
+        response.set_cookie(service.OAUTH_NEXT_COOKIE, target, **cookie)
     return response
 
 
@@ -138,20 +157,21 @@ def google_start():
 def google_callback(request: Request, code: str = "", state: str = "", error: str = ""):
     origin = (settings.frontend_origin or "").rstrip("/")
     expected = request.cookies.get(service.OAUTH_STATE_COOKIE, "")
+    return_path = _safe_return_path(request.cookies.get(service.OAUTH_NEXT_COOKIE, "")) or "/monitor.html"
     if code and not error:
         try:
             _, session_token = service.sign_in_with_google(code, state, expected)
         except ValueError:
             pass
         else:
-            response = RedirectResponse(f"{origin}/monitor.html?google=success", status_code=303)
+            response = RedirectResponse(f"{origin}{return_path}?google=success", status_code=303)
             _set_session_cookie(response, session_token)
-            response.delete_cookie(service.OAUTH_STATE_COOKIE, path="/api/user-monitoring/auth/google")
+            _clear_oauth_cookies(response)
             return response
     response = RedirectResponse(
-        f"{origin}/monitor.html?google={'cancelled' if error else 'failed'}", status_code=303
+        f"{origin}{return_path}?google={'cancelled' if error else 'failed'}", status_code=303
     )
-    response.delete_cookie(service.OAUTH_STATE_COOKIE, path="/api/user-monitoring/auth/google")
+    _clear_oauth_cookies(response)
     return response
 
 

@@ -13,6 +13,7 @@ requests to the target, so they have a stricter per-IP limit and a global concur
 """
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field, SecretStr
+from app import user_monitoring as accounts
 from app.config import settings
 from app.ratelimit import client_ip, enforce, enforce_rate_limit
 from app.authenticated_scan import run_authenticated_page_check
@@ -59,18 +60,43 @@ def _sort_findings(result: dict) -> dict:
     return result
 
 
+SIGN_IN_MESSAGE = "Sign in to run a scan. Use Continue with Google on the free scan page."
+
+
+def sign_in_required() -> bool:
+    """Scans need a signed-in visitor once at least one sign-in method is configured."""
+    return bool(
+        settings.scan_require_login
+        and (accounts.google_configured() or accounts.email_configured())
+    )
+
+
+def _signed_in_user(request: Request) -> dict | None:
+    return accounts.user_from_session(request.cookies.get(accounts.SESSION_COOKIE, ""))
+
+
 @router.get("/status")
 def free_scan_status():
+    required = sign_in_required()
     return {
         "available": True,
         "free": True,
+        "sign_in_required": required,
+        "google_login_configured": accounts.google_configured(),
+        "email_login_configured": accounts.email_configured(),
         "scopes": {k: {"name": v["name"], "summary": v["summary"]} for k, v in SCOPES.items()},
-        "scope": "All scopes are free and need no account. Scan only systems you own or are authorised to test.",
+        "scope": (
+            "All scopes are free. Sign in with Google first, then scan only systems you own or are authorised to test."
+            if required else
+            "All scopes are free and need no account. Scan only systems you own or are authorised to test."
+        ),
     }
 
 
 @router.post("")
 def run_free_scan(payload: FreeScanIn, request: Request):
+    if sign_in_required() and not _signed_in_user(request):
+        raise HTTPException(401, SIGN_IN_MESSAGE)
     if not payload.confirmed_authorised:
         raise HTTPException(400, "You must confirm you are authorised to test this hostname (confirmed_authorised=true).")
     try:

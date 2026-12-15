@@ -18,6 +18,8 @@ class Settings(BaseSettings):
     scan_max_response_bytes: int = 32768
     rate_limit_per_minute: int = 15
     heavy_scan_per_hour: int = 12
+    # Scans need a signed-in visitor once a sign-in method (Google or email link) is configured.
+    scan_require_login: bool = True
     clamd_host: str = "clamav"
     clamd_port: int = 3310
     automation_token: str = Field(default="", validation_alias="CYBERSHIELD_AUTOMATION_TOKEN")
