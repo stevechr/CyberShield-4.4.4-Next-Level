@@ -135,6 +135,42 @@ def test_device_signin_saves_and_clears_google_account(tmp_path, monkeypatch):
     assert calls[-1].endswith("/auth/device/signout")
 
 
+def test_guest_signin_is_temporary_and_expires_locally(tmp_path, monkeypatch):
+    setup_paths(tmp_path, monkeypatch)
+    calls = []
+
+    def fake_request(server, path, payload):
+        calls.append(path)
+        return {
+            "ok": True,
+            "session_token": "g" * 32,
+            "user": {
+                "email": "guest-abc@guest.cybersoftshield.com",
+                "is_guest": True,
+                "guest_expires_at": time.time() + 3600,
+            },
+            "expires_in_minutes": 60,
+        }
+
+    monkeypatch.setattr(licensing, "_request", fake_request)
+    result = licensing.start_guest_signin("https://shield.example")
+    assert calls == ["/api/user-monitoring/auth/guest/device"]
+    assert result["expires_in_minutes"] == 60
+
+    summary = licensing.account_summary()
+    assert summary["signed_in"] is True
+    assert summary["is_guest"] is True
+    assert summary["guest_expired"] is False
+
+    # Once the guest window passes, the app treats it as signed out.
+    state = licensing.load_state()
+    state["account"]["guest_expires_at"] = time.time() - 1
+    licensing.save_state(state)
+    expired = licensing.account_summary()
+    assert expired["signed_in"] is False
+    assert expired["guest_expired"] is True
+
+
 def test_network_failure_keeps_grace_but_server_rejection_clears(tmp_path, monkeypatch):
     setup_paths(tmp_path, monkeypatch)
     monkeypatch.setattr(licensing, "device_id", lambda: "d" * 32)

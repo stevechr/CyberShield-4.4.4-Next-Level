@@ -338,15 +338,40 @@ def deactivate(server_url: str | None = None) -> bool:
 # ---------------------------------------------------------------- Google account
 
 def account_summary() -> dict:
-    """The Google account signed in on this device, if any."""
+    """The account signed in on this device, if any."""
     state = load_state()
     account = state.get("account") or {}
+    guest_expires_at = float(account.get("guest_expires_at") or 0)
+    guest_expired = bool(account.get("is_guest")) and guest_expires_at > 0 and guest_expires_at <= time.time()
     return {
-        "signed_in": bool(account.get("session_token")),
+        "signed_in": bool(account.get("session_token")) and not guest_expired,
         "email": account.get("email") or "",
         "signed_in_at": account.get("signed_in_at"),
+        "is_guest": bool(account.get("is_guest")),
+        "guest_expires_at": guest_expires_at or None,
+        "guest_expired": guest_expired,
         "server_url": state.get("server_url") or "",
     }
+
+
+def start_guest_signin(server_url: str) -> dict:
+    """Create a temporary guest account on the server and save its session on this device."""
+    result = _request(server_url, "/api/user-monitoring/auth/guest/device", {})
+    token = result.get("session_token") or ""
+    if not token:
+        raise LicenseError("The server did not return a guest session.")
+    user = result.get("user") or {}
+    state = load_state()
+    state["account"] = {
+        "session_token": token,
+        "email": user.get("email") or "guest",
+        "signed_in_at": time.time(),
+        "is_guest": True,
+        "guest_expires_at": user.get("guest_expires_at"),
+    }
+    state["server_url"] = _validate_server(server_url)
+    save_state(state)
+    return result
 
 
 def start_device_signin(server_url: str) -> dict:

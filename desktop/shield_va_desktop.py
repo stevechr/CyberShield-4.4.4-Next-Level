@@ -1868,10 +1868,18 @@ def launch_gui() -> None:
 
         def show_account():
             acc = license_support.account_summary()
-            account_status.set(
-                f"Signed in as {acc['email']}" if acc["signed_in"]
-                else "Not signed in. Sign in with Google to run scans."
-            )
+            if acc["signed_in"]:
+                if acc.get("is_guest"):
+                    until = ""
+                    if acc.get("guest_expires_at"):
+                        until = " · expires " + datetime.fromtimestamp(acc["guest_expires_at"]).strftime("%H:%M")
+                    account_status.set(f"Guest session {acc['email']}{until}")
+                else:
+                    account_status.set(f"Signed in as {acc['email']}")
+            elif acc.get("guest_expired"):
+                account_status.set("Guest session expired. Start a new guest session or sign in with Google.")
+            else:
+                account_status.set("Not signed in. Sign in with Google or continue as a guest to run scans.")
 
         def do_google_signin():
             server = server_var.get()
@@ -1908,8 +1916,31 @@ def launch_gui() -> None:
 
             threading.Thread(target=worker, daemon=True).start()
 
+        def do_guest_signin():
+            server = server_var.get()
+            account_status.set("Starting guest session…")
+
+            def worker():
+                try:
+                    result = license_support.start_guest_signin(server)
+                except Exception as exc:
+                    message = str(exc)
+                    root.after(0, lambda: account_status.set(message))
+                    return
+                minutes = result.get("expires_in_minutes") or 60
+                root.after(0, lambda: (show_account(), refresh_license_banner()))
+                root.after(0, lambda: messagebox.showinfo(
+                    "Guest session",
+                    f"Guest session started. It has full access and expires automatically in {minutes} minutes.",
+                ))
+
+            threading.Thread(target=worker, daemon=True).start()
+
         def do_sign_out():
-            if not messagebox.askyesno("Sign out", "Sign out of the Google account on this device?"):
+            acc = license_support.account_summary()
+            question = ("End this guest session on this device?" if acc.get("is_guest")
+                        else "Sign out of the Google account on this device?")
+            if not messagebox.askyesno("Sign out", question):
                 return
             try:
                 license_support.account_sign_out(server_var.get())
@@ -1919,12 +1950,13 @@ def launch_gui() -> None:
             show_account()
             refresh_license_banner()
 
-        tk.Label(win, text="Google account", font=("Segoe UI", 13, "bold"), anchor="w").pack(fill="x", padx=18, pady=(16, 4))
+        tk.Label(win, text="Account", font=("Segoe UI", 13, "bold"), anchor="w").pack(fill="x", padx=18, pady=(16, 4))
         tk.Label(win, textvariable=account_status, anchor="w", justify="left", wraplength=545).pack(fill="x", padx=18)
         account_buttons = tk.Frame(win)
         account_buttons.pack(fill="x", padx=18, pady=(8, 4))
         tk.Button(account_buttons, text="Sign in with Google", command=do_google_signin).pack(side="left")
-        tk.Button(account_buttons, text="Sign out", command=do_sign_out).pack(side="left", padx=8)
+        tk.Button(account_buttons, text="Continue as guest", command=do_guest_signin).pack(side="left", padx=8)
+        tk.Button(account_buttons, text="Sign out", command=do_sign_out).pack(side="left")
         tk.Frame(win, height=1, bd=1, relief="sunken").pack(fill="x", padx=18, pady=(10, 4))
         tk.Label(win, text="License (optional)", font=("Segoe UI", 13, "bold"), anchor="w").pack(fill="x", padx=18, pady=(6, 6))
         tk.Label(win, textvariable=status, anchor="w", justify="left", wraplength=530).pack(fill="x", padx=18)
@@ -2038,17 +2070,21 @@ def launch_gui() -> None:
             return
         acc = license_support.account_summary()
         if acc["signed_in"]:
-            lic_status_var.set(f"SIGNED IN  ·  {acc['email']}  ·  Basic scans")
-            side_mode_var.set("SIGNED IN · BASIC")
+            if acc.get("is_guest"):
+                lic_status_var.set(f"GUEST SESSION  ·  {acc['email']}  ·  Basic scans")
+                side_mode_var.set("GUEST · BASIC")
+            else:
+                lic_status_var.set(f"SIGNED IN  ·  {acc['email']}  ·  Basic scans")
+                side_mode_var.set("SIGNED IN · BASIC")
         else:
-            lic_status_var.set("NOT SIGNED IN  ·  Sign in with Google: Help > Account & license")
+            lic_status_var.set("NOT SIGNED IN  ·  Sign in with Google or continue as guest: Help > Account & license")
             side_mode_var.set("SIGN IN · BASIC")
 
     def _license_blocks_scan() -> bool:
         if ACCOUNT_REQUIRED and license_support is not None:
             if not license_support.account_summary()["signed_in"]:
                 _open_license_dialog()
-                messagebox.showwarning("Sign-in required", "Sign in with Google to run scans. In the browser, approve the code shown here.")
+                messagebox.showwarning("Sign-in required", "Sign in with Google or continue as a guest to run scans.")
                 return True
         if not LICENSE_REQUIRED or license_support is None:
             return False

@@ -62,15 +62,16 @@ def test_guest_sign_in_endpoint_creates_a_session(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
 
     client = TestClient(app)
-    response = client.post("/api/user-monitoring/auth/guest")
+    response = client.post("/api/user-monitoring/auth/guest/device")
     assert response.status_code == 200
     body = response.json()
     assert body["user"]["is_guest"] is True
     assert body["expires_in_minutes"] == settings.guest_session_minutes
 
-    me = client.get("/api/user-monitoring/auth/me")
-    assert me.status_code == 200
-    assert me.json()["user"]["id"] == body["user"]["id"]
+    token = body["session_token"]
+    assert service.user_from_session(token)["id"] == body["user"]["id"]
+    # The desktop endpoint returns the token in the body and sets no browser cookie.
+    assert service.SESSION_COOKIE not in client.cookies
 
     status = client.get("/api/user-monitoring/status")
     assert status.json()["guest_login_enabled"] is True
@@ -83,4 +84,4 @@ def test_guest_sign_in_can_be_disabled(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
 
     client = TestClient(app)
-    assert client.post("/api/user-monitoring/auth/guest").status_code == 403
+    assert client.post("/api/user-monitoring/auth/guest/device").status_code == 403

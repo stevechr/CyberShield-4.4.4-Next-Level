@@ -104,7 +104,6 @@ def free_scan_status(request: Request):
         "sign_in_required": required,
         "google_login_configured": accounts.google_configured(),
         "email_login_configured": accounts.email_configured(),
-        "guest_login_enabled": accounts.guest_access_enabled(),
         "free_scans_per_account": settings.scan_free_allowance,
         "scans_remaining": _scans_remaining(user),
         "scopes": {k: {"name": v["name"], "summary": v["summary"]} for k, v in SCOPES.items()},
