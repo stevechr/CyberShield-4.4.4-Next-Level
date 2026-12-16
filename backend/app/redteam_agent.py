@@ -1,0 +1,421 @@
+"""Bounded red-team playbooks over the existing read-only scanner engines.
+
+The playbooks are CyberShield-native profiles inspired by public AI red-team
+projects (Pentest AI, RTG Red OS Arsenal, Strix, Decepticon and general red-team
+agents). No third-party code is bundled and nothing here executes exploits,
+brute-forces credentials, persists, evades detection or exfiltrates data. A
+playbook sequences the existing safe scanners, maps the evidence to MITRE
+ATT&CK and turns it into attack-path hypotheses that still need a human to
+validate them.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import time
+import uuid
+from dataclasses import dataclass
+
+from app.ai_orchestrator import run_agentic_analysis
+from app.compliance import compliance_summary, map_findings
+from app.finding_correlation import correlate_findings
+from app.scanner import run_safe_assessment
+from app.va_deep import run_deep_va
+
+SEVERITY = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
+MAX_FINDINGS = 300
+MAX_TEXT = 600
+MAX_PATH_FINDINGS = 10
+MAX_TECHNIQUE_FINDINGS = 25
+
+
+class RedTeamError(ValueError):
+    """Unknown playbook or invalid red-team input."""
+
+
+@dataclass(frozen=True)
+class Playbook:
+    id: str
+    name: str
+    tagline: str
+    inspiration: str
+    depth: str  # "standard" or "advanced"
+    focus: str
+    stages: tuple[str, ...]  # subset of mitre, paths, compliance, ai, remediation
+
+    @property
+    def tier(self) -> str:
+        return "standard-scan" if self.depth == "standard" else "advanced-scan"
+
+
+PLAYBOOK_ORDER = ("red_team_agent", "pentest_ai", "strix", "decepticon", "rtg_red_os_arsenal")
+
+PLAYBOOKS: dict[str, Playbook] = {
+    "red_team_agent": Playbook(
+        "red_team_agent", "Red Team Agent",
+        "The full chain: recon, deep validation, ATT&CK mapping, attack paths, compliance and AI review.",
+        "General AI red-team agent workflow", "advanced", "Full-spectrum red-team assessment",
+        ("mitre", "paths", "compliance", "ai", "remediation"),
+    ),
+    "pentest_ai": Playbook(
+        "pentest_ai", "Pentest AI",
+        "Planner-first pentest: quick recon, then AI-prioritised findings and fixes.",
+        "Pentest AI style planning assistant", "standard", "Fast triage with AI prioritisation",
+        ("mitre", "paths", "ai", "remediation"),
+    ),
+    "strix": Playbook(
+        "strix", "Strix",
+        "Autonomous web-pentest profile: crawl-level web checks, ATT&CK mapping and path hypotheses.",
+        "Strix style autonomous web pentesting", "advanced", "Web application and API surface",
+        ("mitre", "paths", "ai"),
+    ),
+    "decepticon": Playbook(
+        "decepticon", "Decepticon",
+        "Red-teaming profile focused on attack paths, control gaps and AI-assisted impact analysis.",
+        "Decepticon style red-teaming agent", "advanced", "Attack paths and control gaps",
+        ("mitre", "paths", "compliance", "ai"),
+    ),
+    "rtg_red_os_arsenal": Playbook(
+        "rtg_red_os_arsenal", "RTG Red OS Arsenal",
+        "Toolkit sweep: infrastructure, DNS and email surface mapped to ATT&CK with compliance context.",
+        "RTG Red OS Arsenal toolkit workflow", "standard", "Infrastructure, DNS and email surface",
+        ("mitre", "paths", "compliance", "remediation"),
+    ),
+}
+
+_PHASE_TEXT = {
+    "scope": ("Authorization and scope gate", "Target parsed and restricted to a public hostname; the caller confirmed authorization."),
+    "recon": ("Reconnaissance", "Safe assessment: DNS/ASN, hosting, CMS fingerprint, TLS certificate, HTTP headers and redirects."),
+    "deep": ("Deep validation", "Deeper read-only checks: cookies/CORS, SPF/DMARC/CAA, methods, sensitive paths, TLS protocols and bounded port inventory."),
+    "mitre": ("MITRE ATT&CK mapping", "Evidence is mapped to ATT&CK techniques by deterministic rules; no technique is claimed as executed."),
+    "paths": ("Attack-path hypotheses", "Findings are chained into plausible paths. Every path is a hypothesis that needs manual validation."),
+    "compliance": ("Compliance context", "Indicative control mapping for triage, not an audit or a certification."),
+    "ai": ("AI review", "Optional bounded LLM specialists review the evidence when a provider is configured; output is advisory."),
+    "remediation": ("Remediation priorities", "Findings are ordered by severity with the scanner's own fix guidance."),
+    "report": ("Report assembly", "Structured JSON report with evidence, limits and safety notes."),
+}
+
+
+def _clean(value, limit: int = MAX_TEXT) -> str:
+    text = str(value or "")
+    text = "".join(ch for ch in text if ch in "\n\t" or ord(ch) >= 32)
+    return text[:limit]
+
+
+def _evidence_text(evidence) -> str:
+    if isinstance(evidence, dict):
+        try:
+            return json.dumps(evidence, ensure_ascii=True, default=str)[:MAX_TEXT]
+        except (TypeError, ValueError):
+            return ""
+    return _clean(evidence, MAX_TEXT)
+
+
+def _normalise(scan_result: dict) -> tuple[list[dict], dict]:
+    raw = scan_result.get("findings") if isinstance(scan_result, dict) else []
+    raw = [item for item in (raw or []) if isinstance(item, dict)]
+    correlation = correlate_findings(raw)
+    rows = []
+    for item in correlation["findings"][:MAX_FINDINGS]:
+        severity = _clean(item.get("severity") or "info", 16).lower()
+        if severity not in SEVERITY:
+            severity = "info"
+        title = _clean(item.get("title") or item.get("label") or "Unlabelled finding", 180)
+        fingerprint = str(item.get("fingerprint") or "")
+        if not fingerprint:
+            fingerprint = hashlib.sha256((title + "|" + _evidence_text(item.get("evidence"))).encode()).hexdigest()
+        rows.append({
+            "id": fingerprint[:80],
+            "check_id": _clean(item.get("check_id") or "", 40),
+            "title": title,
+            "severity": severity,
+            "confidence": _clean(item.get("confidence") or "unknown", 16),
+            "description": _clean(item.get("description") or item.get("detail") or "", MAX_TEXT),
+            "evidence": _evidence_text(item.get("evidence")),
+            "recommendation": _clean(item.get("recommendation") or "", MAX_TEXT),
+            "source_count": int(item.get("source_count") or 1),
+            "sources": [_clean(x, 40) for x in (item.get("sources") or [])][:10],
+        })
+    return rows, correlation["stats"]
+
+
+# Deterministic ATT&CK rules. Each rule describes what the evidence suggests
+# an attacker could attempt; it never means the technique was performed.
+MITRE_RULES = (
+    {"id": "T1190", "name": "Exploit Public-Facing Application", "tactic": "Initial Access",
+     "pattern": re.compile(r"sql injection|cross-site|\bxss\b|\bssrf\b|\bxxe\b|traversal|deseriali|command injection|\brce\b|remote code|template injection|open redirect|injection|csrf", re.I)},
+    {"id": "T1059.007", "name": "JavaScript", "tactic": "Execution",
+     "pattern": re.compile(r"cross-site scripting|\bxss\b|\bdom\b|javascript", re.I)},
+    {"id": "T1552.001", "name": "Credentials In Files", "tactic": "Credential Access",
+     "pattern": re.compile(r"secret|api key|private key|\.env\b|credential|password|backup|config file|token", re.I)},
+    {"id": "T1539", "name": "Steal Web Session Cookie", "tactic": "Credential Access",
+     "pattern": re.compile(r"cookie|session", re.I)},
+    {"id": "T1557", "name": "Adversary-in-the-Middle", "tactic": "Credential Access",
+     "pattern": re.compile(r"\btls\b|\bssl\b|certificate|\bhsts\b|cipher|mixed content|redirect", re.I)},
+    {"id": "T1110", "name": "Brute Force", "tactic": "Credential Access",
+     "pattern": re.compile(r"login|authentication|password|rate limit|lockout", re.I)},
+    {"id": "T1078", "name": "Valid Accounts", "tactic": "Initial Access",
+     "pattern": re.compile(r"default credential|admin|\bauth bypass\b|anonymous|\bidor\b|\bbola\b|access control|authori[sz]ation", re.I)},
+    {"id": "T1083", "name": "File and Directory Discovery", "tactic": "Discovery",
+     "pattern": re.compile(r"directory listing|sensitive path|exposed path|discovery|robots|\bbackup\b|\.git\b|\.env\b", re.I)},
+    {"id": "T1592", "name": "Gather Victim Host Information", "tactic": "Reconnaissance",
+     "pattern": re.compile(r"version|banner|\bserver\b|technology|fingerprint|\bcms\b|header|\bport\b", re.I)},
+    {"id": "T1590", "name": "Gather Victim Network Information", "tactic": "Reconnaissance",
+     "pattern": re.compile(r"\bdns\b|\bspf\b|\bdmarc\b|\bmx\b|\basn\b|subdomain|\bcaa\b", re.I)},
+    {"id": "T1566", "name": "Phishing", "tactic": "Initial Access",
+     "pattern": re.compile(r"\bspf\b|\bdmarc\b|\bdkim\b|spoof|mta-sts|\bsmtp\b|exchange", re.I)},
+    {"id": "T1021", "name": "Remote Services", "tactic": "Lateral Movement",
+     "pattern": re.compile(r"\brdp\b|\bssh\b|\bsmb\b|exchange|database|mysql|redis|\bport\b|service", re.I)},
+    {"id": "T1046", "name": "Network Service Discovery", "tactic": "Discovery",
+     "pattern": re.compile(r"port inventory|open port|service inventory|banner inventory", re.I)},
+    {"id": "T1505", "name": "Server Software Component", "tactic": "Persistence",
+     "pattern": re.compile(r"webshell|backdoor|malware", re.I)},
+    {"id": "T1111", "name": "Multi-Factor Authentication Interception", "tactic": "Credential Access",
+     "pattern": re.compile(r"\bmfa\b|two-factor|2fa", re.I)},
+)
+
+
+def map_mitre(findings: list[dict]) -> dict:
+    """Map finding text to ATT&CK techniques, keeping the supporting evidence."""
+    techniques: dict[str, dict] = {}
+    for finding in findings:
+        text = " ".join((finding["title"], finding["description"], finding["evidence"], finding["recommendation"]))
+        for rule in MITRE_RULES:
+            if not rule["pattern"].search(text):
+                continue
+            entry = techniques.setdefault(rule["id"], {
+                "id": rule["id"], "name": rule["name"], "tactic": rule["tactic"],
+                "count": 0, "findings": [],
+            })
+            entry["count"] += 1
+            if len(entry["findings"]) < MAX_TECHNIQUE_FINDINGS:
+                entry["findings"].append({"id": finding["id"], "title": finding["title"],
+                                          "severity": finding["severity"]})
+    ranked = sorted(techniques.values(), key=lambda row: (
+        min(SEVERITY.get(item["severity"], 9) for item in row["findings"]), row["id"]))
+    return {
+        "techniques": ranked,
+        "technique_count": len(ranked),
+        "tactics": sorted({row["tactic"] for row in ranked}),
+        "note": "Indicative mapping from scanner evidence to ATT&CK techniques. It does not show that any technique was executed.",
+    }
+
+
+_PATH_TEMPLATES = (
+    {"id": "AP-PUBLIC-ENTRY", "name": "Public input to application compromise",
+     "requires": {"T1190"}, "objective": "Turn an exposed input into an application-level compromise.",
+     "steps": ["Identify an input that reaches server-side logic", "Confirm the injection class with inert test values",
+               "Measure impact in an authorised test account", "Fix and retest"],
+     "safe_next_step": "The scanner already sent inert probes. Manual confirmation needs an authorised test account and an agreed test window."},
+    {"id": "AP-SESSION", "name": "Session theft or interception",
+     "requires": {"T1539", "T1557"}, "objective": "Reuse or intercept a victim session.",
+     "steps": ["Observe cookies without protective flags or weak transport settings", "Capture a session in a lab setup",
+               "Replay it against the application"],
+     "safe_next_step": "Check cookie flags and TLS settings, then test session rotation with your own account."},
+    {"id": "AP-CREDS", "name": "Exposed artifact to credential recovery",
+     "requires": {"T1083", "T1552.001"}, "objective": "Recover a credential or secret from an exposed file.",
+     "steps": ["Fetch an exposed backup, config or environment file", "Extract a secret", "Authenticate as a valid account"],
+     "safe_next_step": "The scanner records the exposed path and bounded evidence only. Do not download third-party data; ask the owner to rotate the secret."},
+    {"id": "AP-SPOOF", "name": "Email spoofing to phishing",
+     "requires": {"T1566"}, "objective": "Send mail that appears to come from the target domain.",
+     "steps": ["Observe missing or weak SPF/DMARC", "Send a test message to your own mailbox",
+               "Assess whether the domain can be impersonated"],
+     "safe_next_step": "Use a mailbox you own and a plain test message; never phish real users."},
+    {"id": "AP-REMOTE", "name": "Remote service reach",
+     "requires": {"T1021", "T1046"}, "objective": "Reach an exposed remote service and test its authentication.",
+     "steps": ["Inventory open ports and banners", "Fingerprint the service", "Test authentication with provided credentials only"],
+     "safe_next_step": "Review the port inventory and close services that should not be public. Do not attempt credential guessing."},
+    {"id": "AP-WEBSHELL", "name": "Webshell persistence",
+     "requires": {"T1505"}, "objective": "Establish persistence through a malicious upload.",
+     "steps": ["Find an upload or file-write path", "Drop a benign marker file", "Confirm execution"],
+     "safe_next_step": "Use a harmless marker with the owner's approval and delete it afterwards."},
+    {"id": "AP-BRUTE", "name": "Login guessing to valid account",
+     "requires": {"T1110", "T1078"}, "objective": "Obtain a valid account on an exposed login.",
+     "steps": ["Find an exposed login", "Check lockout and rate limiting", "Use known test credentials only"],
+     "safe_next_step": "Confirm rate limiting and lockout with a handful of allowed attempts on test accounts. No password guessing."},
+)
+
+
+def build_attack_paths(findings: list[dict], mitre: dict) -> list[dict]:
+    """Chain mapped techniques into hypotheses. Nothing here is validated."""
+    present = {row["id"]: row for row in mitre["techniques"]}
+    paths = []
+    for template in _PATH_TEMPLATES:
+        matched = sorted(template["requires"] & set(present))
+        if not matched:
+            continue
+        supporting: dict[str, dict] = {}
+        for technique_id in matched:
+            for item in present[technique_id]["findings"]:
+                supporting.setdefault(item["id"], {"id": item["id"], "title": item["title"],
+                                                   "severity": item["severity"]})
+        rows = list(supporting.values())
+        worst = min((SEVERITY.get(item["severity"], 9) for item in rows), default=9)
+        severity = next((name for name, rank in SEVERITY.items() if rank == worst), "info")
+        paths.append({
+            "id": template["id"], "name": template["name"], "objective": template["objective"],
+            "steps": list(template["steps"]),
+            "techniques": [{"id": tid, "name": present[tid]["name"]} for tid in matched],
+            "supporting_findings": rows[:MAX_PATH_FINDINGS],
+            "supporting_count": len(rows),
+            "severity": severity,
+            "confidence": "medium" if len(rows) >= 2 and worst <= 1 else "low",
+            "validated": False,
+            "required_authorization": True,
+            "safe_next_step": template["safe_next_step"],
+        })
+    return sorted(paths, key=lambda row: (SEVERITY.get(row["severity"], 9), row["id"]))
+
+
+def _risk(findings: list[dict]) -> dict:
+    counts = {level: 0 for level in SEVERITY}
+    for finding in findings:
+        counts[finding["severity"]] += 1
+    if counts["critical"]:
+        rating = "critical"
+    elif counts["high"]:
+        rating = "high"
+    elif counts["medium"]:
+        rating = "moderate"
+    elif counts["low"]:
+        rating = "low"
+    else:
+        rating = "no_confirmed_findings"
+    return {"rating": rating, "counts": counts, "total": len(findings),
+            "note": "A zero-finding result is not proof that the target is secure."}
+
+
+def _remediation(findings: list[dict]) -> list[dict]:
+    rows = [f for f in findings if f["severity"] != "info" and f["recommendation"]]
+    rows = sorted(rows, key=lambda f: SEVERITY.get(f["severity"], 9))
+    return [{"finding_id": f["id"], "severity": f["severity"], "title": f["title"],
+             "action": f["recommendation"]} for f in rows[:15]]
+
+
+def _ai_review(hostname: str, depth: str, scan_result: dict) -> dict:
+    try:
+        analysis = run_agentic_analysis(hostname, depth, scan_result)
+    except Exception as exc:  # the deterministic report must survive an AI failure
+        return {"status": "unavailable", "error": type(exc).__name__,
+                "summary": "AI review could not complete. Deterministic results remain available."}
+    review = analysis.get("ai_analysis") or {}
+    return {
+        "status": review.get("status"),
+        "enabled": review.get("enabled"),
+        "provider": review.get("provider"),
+        "model": review.get("model"),
+        "executive_summary": review.get("executive_summary") or review.get("summary"),
+        "key_risks": review.get("key_risks") or [],
+        "false_positive_checks": review.get("false_positive_checks") or [],
+        "prioritized_actions": review.get("prioritized_actions") or [],
+        "confidence": review.get("confidence"),
+        "budget": review.get("budget"),
+        "disclaimer": review.get("disclaimer") or "AI analysis is advisory; confirm every statement against scanner evidence.",
+    }
+
+
+def _public_playbook(playbook: Playbook) -> dict:
+    return {
+        "id": playbook.id, "name": playbook.name, "tagline": playbook.tagline,
+        "inspiration": playbook.inspiration, "depth": playbook.depth,
+        "focus": playbook.focus,
+        "phases": [{"id": stage, "name": _PHASE_TEXT[stage][0]} for stage in playbook.stages],
+    }
+
+
+def playbook_catalog() -> list[dict]:
+    return [_public_playbook(PLAYBOOKS[pid]) for pid in PLAYBOOK_ORDER]
+
+
+def run_playbook(hostname: str, playbook_id: str = "red_team_agent",
+                 scan_result: dict | None = None) -> dict:
+    """Run one playbook. Pass ``scan_result`` to analyse an existing scan."""
+    playbook = PLAYBOOKS.get((playbook_id or "").strip().lower())
+    if playbook is None:
+        raise RedTeamError("Unknown playbook. Choose one from /api/redteam/playbooks.")
+    started = time.monotonic()
+
+    performed_scan = scan_result is None
+    if performed_scan:
+        scan_result = run_safe_assessment(hostname)
+        scan_result = run_deep_va(hostname, playbook.tier, scan_result)
+
+    findings, correlation_stats = _normalise(scan_result)
+    risk = _risk(findings)
+    mitre = map_mitre(findings) if "mitre" in playbook.stages else None
+    paths = build_attack_paths(findings, mitre) if ("paths" in playbook.stages and mitre) else None
+
+    compliance = None
+    if "compliance" in playbook.stages:
+        mapping = map_findings(findings)
+        compliance = {
+            "summary": compliance_summary(mapping),
+            "frameworks": {name: {control: len(refs) for control, refs in rows.items()}
+                           for name, rows in mapping["frameworks"].items()},
+            "unmapped_findings": len(mapping["unmapped"]),
+            "note": "Indicative control mapping for triage, not an audit or a certification.",
+        }
+
+    remediation = _remediation(findings) if "remediation" in playbook.stages else None
+    ai_review = _ai_review(hostname, playbook.depth, scan_result) if "ai" in playbook.stages else None
+
+    phases = [
+        {"id": "scope", "name": _PHASE_TEXT["scope"][0], "status": "passed", "detail": _PHASE_TEXT["scope"][1]},
+        {"id": "recon", "name": _PHASE_TEXT["recon"][0], "status": "completed" if performed_scan else "not_run",
+         "detail": _PHASE_TEXT["recon"][1] if performed_scan else "Existing scan evidence was supplied; no new scan was started."},
+        {"id": "deep", "name": _PHASE_TEXT["deep"][0], "status": "completed" if performed_scan else "not_run",
+         "detail": (f"{_PHASE_TEXT['deep'][1]} Tier: {playbook.tier}." if performed_scan
+                    else "Existing scan evidence was supplied; no deep scan was started.")},
+    ]
+    if mitre is not None:
+        phases.append({"id": "mitre", "name": _PHASE_TEXT["mitre"][0], "status": "completed",
+                       "detail": f"{_PHASE_TEXT['mitre'][1]} Techniques: {mitre['technique_count']}."})
+    if paths is not None:
+        phases.append({"id": "paths", "name": _PHASE_TEXT["paths"][0], "status": "completed",
+                       "detail": f"{_PHASE_TEXT['paths'][1]} Paths: {len(paths)}."})
+    if compliance is not None:
+        phases.append({"id": "compliance", "name": _PHASE_TEXT["compliance"][0], "status": "completed",
+                       "detail": _PHASE_TEXT["compliance"][1]})
+    if ai_review is not None:
+        phases.append({"id": "ai", "name": _PHASE_TEXT["ai"][0],
+                       "status": "completed" if ai_review.get("status") == "completed" else (ai_review.get("status") or "unavailable"),
+                       "detail": f"{_PHASE_TEXT['ai'][1]} Provider: {ai_review.get('provider') or 'none configured'}."})
+    if remediation is not None:
+        phases.append({"id": "remediation", "name": _PHASE_TEXT["remediation"][0], "status": "completed",
+                       "detail": f"{_PHASE_TEXT['remediation'][1]} Items: {len(remediation)}."})
+    phases.append({"id": "report", "name": _PHASE_TEXT["report"][0], "status": "completed", "detail": _PHASE_TEXT["report"][1]})
+
+    return {
+        "engine": "CyberShield Red Team Playbooks",
+        "engine_version": "1.0.0",
+        "run_id": uuid.uuid4().hex,
+        "playbook": {"id": playbook.id, "name": playbook.name, "tagline": playbook.tagline,
+                     "inspiration": playbook.inspiration, "depth": playbook.depth,
+                     "focus": playbook.focus, "tier": playbook.tier},
+        "mode": "safe_validation_only",
+        "target": {
+            "hostname": _clean(scan_result.get("hostname") or hostname, 253),
+            "primary_ip": _clean(scan_result.get("primary_ip") or "", 64),
+            "cms": _clean((scan_result.get("cms") or {}).get("name") or "", 80),
+            "tls_expires_at": _clean(scan_result.get("tls_expires_at") or "", 64),
+            "completed_at": _clean(scan_result.get("completed_at") or "", 64),
+        },
+        "phases": phases,
+        "risk": risk,
+        "mitre": mitre,
+        "attack_paths": paths,
+        "findings": findings,
+        "finding_stats": correlation_stats,
+        "compliance": compliance,
+        "remediation_priorities": remediation,
+        "ai_review": ai_review,
+        "safety": {
+            "authorization": "The caller must confirm they are authorized to assess the target.",
+            "exploitation": "No exploit code is executed. Checks are the existing read-only, bounded scanner probes.",
+            "validation": "Attack paths are hypotheses derived from evidence; none is validated automatically.",
+            "prohibited": ["brute force", "credential harvesting", "persistence", "evasion", "data exfiltration", "target modification"],
+        },
+        "data_retention": "Returned to the caller; this module persists nothing.",
+        "duration_ms": round((time.monotonic() - started) * 1000, 2),
+    }

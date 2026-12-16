@@ -1,0 +1,233 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI Red Team Playbooks | Cybersoft Shield</title>
+<meta name="description" content="Run bounded AI red-team playbooks: Pentest AI, RTG Red OS Arsenal, Strix, Decepticon and the full Red Team Agent. ATT&CK mapping, attack-path hypotheses and evidence-backed findings.">
+<meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1,max-video-preview:-1">
+<link rel="canonical" href="https://cybersoftshield.com/redteam.html">
+<meta name="theme-color" content="#07111f">
+<link rel="icon" href="/assets/favicon.ico" sizes="any">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="stylesheet" href="/site.css?v=6">
+<script>try{document.documentElement.setAttribute("data-theme",localStorage.getItem("cs_theme")==="dark"?"dark":"light");}catch(_){}</script>
+<script defer src="/site.js?v=6"></script>
+<style>
+.ps-wrap{max-width:1000px;margin:0 auto;padding:24px 24px 80px}
+.ps-hero{text-align:left;padding:32px 0 24px}
+.ps-hero h1{font-size:clamp(28px,4.2vw,42px);margin:10px 0 10px}
+.tier-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:20px}
+.tier-card{border:1px solid var(--line);border-radius:10px;background:var(--panel);padding:20px;cursor:pointer;transition:border-color .15s,background .15s;display:flex;flex-direction:column;box-shadow:var(--shadow)}
+.tier-card:hover{border-color:var(--line-hover)}
+.tier-card.active{border-color:var(--accent);background:var(--panel2)}
+.tier-card h3{margin:10px 0 6px;font-size:20px;color:var(--heading)}
+.tier-feats{margin:12px 0 0;padding:12px 0 0;border-top:1px solid var(--line);list-style:none;font-size:12.5px;color:var(--muted)}
+.tier-feats li{padding:3px 0}
+.tier-feats li:before{content:"• ";color:var(--heading);font-weight:600}
+.scan-card{border:1px solid var(--line);border-radius:12px;background:var(--panel);padding:28px;margin-bottom:18px;box-shadow:var(--shadow)}
+.results-card{border:1px solid var(--line);border-radius:12px;background:var(--panel);padding:28px;margin-bottom:18px;display:none;box-shadow:var(--shadow);scroll-margin-top:105px}
+.checks-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-bottom:18px}
+.check-cell{border:1px solid var(--line);border-radius:8px;padding:13px 14px;display:flex;gap:10px;align-items:flex-start;background:var(--bg)}
+.finding-row{border:1px solid var(--line);border-left:3px solid var(--line);padding:14px 16px;border-radius:8px;margin-bottom:10px;background:var(--bg)}
+.finding-row.critical{border-left-color:#ef4444}.finding-row.high{border-left-color:#f97316}.finding-row.medium{border-left-color:#eab308}.finding-row.low{border-left-color:#3b82f6}.finding-row.info{border-left-color:#64748b}
+.pill{display:inline-block;border:1px solid var(--line);border-radius:999px;padding:2px 9px;font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);margin:0 6px 6px 0}
+.pill.hypothesis{border-color:#eab308;color:#a16207}
+.phase{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-bottom:1px solid var(--line);font-size:13px}
+.phase:last-child{border-bottom:0}
+.phase .dot{width:9px;height:9px;border-radius:50%;margin-top:5px;flex-shrink:0;background:#10b981}
+.phase .dot.not_run{background:#94a3b8}.phase .dot.unavailable{background:#f59e0b}.phase .dot.rules_only{background:#3b82f6}
+.path-card{border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:12px;background:var(--bg)}
+.tech-row{display:grid;grid-template-columns:90px 1fr 140px 70px;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);font-size:13px;align-items:center}
+.tech-row:last-child{border-bottom:0}
+@media(max-width:720px){.tier-grid,.checks-grid{grid-template-columns:1fr}.tech-row{grid-template-columns:70px 1fr 60px}.tech-row .tactic{display:none}}
+</style>
+</head><body>
+<header class="site-header"><div class="container nav">
+<a class="brand" href="/"><span class="brand-mark"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3z"/></svg></span><span>CYBERSOFT SHIELD<small style="display:block;color:var(--muted);font-size:9px;letter-spacing:.12em;font-weight:600">STAY AWARE. DEFEND WITH CARE.</small></span></a>
+<nav class="nav-links"><a href="/free-scan.html">Free Scan</a><a href="/scan-scopes.html">Scan Scopes</a><a href="/redteam.html" class="active-nav">Red Team</a><a href="/tools.html">Free Tools</a><a href="/download.html">Download</a></nav>
+</div></header>
+
+<div class="ps-wrap">
+  <div class="ps-hero">
+    <span class="eyebrow">AI RED TEAM · AUTHORIZED TARGETS ONLY</span>
+    <h1>Pick a red-team playbook.</h1>
+    <p class="lead muted">Five native CyberShield profiles inspired by public AI red-team projects: <b>Red Team Agent</b>, <b>Pentest AI</b>, <b>Strix</b>, <b>Decepticon</b> and <b>RTG Red OS Arsenal</b>. Each one sequences the existing read-only scanners, maps evidence to MITRE ATT&amp;CK and turns it into attack-path hypotheses that still need a human to validate them.</p>
+  </div>
+
+  <div class="tier-grid" id="pbGrid">Loading playbooks…</div>
+
+  <div class="scan-card">
+    <label for="rtHost">Target hostname or URL</label>
+    <input id="rtHost" placeholder="https://example.com" autocomplete="off" spellcheck="false" style="font-family:ui-monospace,monospace">
+    <label style="display:flex;align-items:center;gap:8px;margin:14px 0;font-size:13px;color:var(--muted)">
+      <input type="checkbox" id="rtConsent" style="width:16px;height:16px"> I confirm I am authorised to assess this target.
+    </label>
+    <button class="btn primary" id="rtBtn" style="width:100%;padding:14px;font-size:15px">Run Red Team Playbook</button>
+    <div id="rtMsg" style="margin-top:12px"></div>
+  </div>
+
+  <div class="box" style="margin-bottom:20px">
+    <span class="eyebrow">WHAT THIS IS · AND WHAT IT IS NOT</span>
+    <p class="muted small" style="margin:10px 0 0">These are CyberShield-native playbooks inspired by the named open-source projects, not bundled copies of their code. Nothing here executes exploit code, brute-forces credentials, persists, evades detection or exfiltrates data. Attack paths are hypotheses derived from scanner evidence: each one is marked <b>not validated</b> and lists a safe next step. Use it only on systems you own or are authorised to test.</p>
+  </div>
+
+  <div class="results-card" id="rtResults">
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:18px">
+      <div>
+        <span class="eyebrow" id="rtBadge">RED TEAM RUN</span>
+        <h2 id="rtResHost" style="margin:8px 0 4px"></h2>
+        <div class="muted small" id="rtResMeta"></div>
+      </div>
+      <button class="btn secondary" id="rtDownloadJson" type="button">Download Report JSON</button>
+    </div>
+    <div class="checks-grid" id="rtRiskGrid"></div>
+    <h3 style="margin:18px 0 10px">Execution phases</h3>
+    <div id="rtPhases"></div>
+    <div id="rtMitreSection"><h3 style="margin:18px 0 10px">MITRE ATT&amp;CK mapping</h3><div id="rtMitre"></div></div>
+    <div id="rtPathsSection"><h3 style="margin:18px 0 10px">Attack-path hypotheses</h3><div id="rtPaths"></div></div>
+    <div id="rtAiSection"><h3 style="margin:18px 0 10px">AI review</h3><div id="rtAi"></div></div>
+    <div id="rtComplianceSection"><h3 style="margin:18px 0 10px">Compliance context</h3><div id="rtCompliance"></div></div>
+    <div id="rtRemediationSection"><h3 style="margin:18px 0 10px">Remediation priorities</h3><div id="rtRemediation"></div></div>
+    <h3 style="margin:18px 0 12px">Findings</h3>
+    <div id="rtFindings"></div>
+  </div>
+</div>
+
+<script>
+const API="/api";
+const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let playbooks=[], selected="red_team_agent", lastResult=null;
+
+function downloadReport(filename,content,mime){const url=URL.createObjectURL(new Blob([content],{type:mime}));const a=document.createElement("a");a.href=url;a.download=filename;a.style.display="none";document.body.appendChild(a);a.click();a.remove();window.setTimeout(()=>URL.revokeObjectURL(url),60000);}
+
+async function loadPlaybooks(){
+  const grid=document.getElementById("pbGrid");
+  try{
+    const r=await fetch(API+"/redteam/playbooks",{cache:"no-store"});
+    const d=await r.json().catch(()=>({}));
+    if(!r.ok) throw new Error(d.detail||("HTTP "+r.status));
+    playbooks=d.playbooks||[];
+  }catch(e){
+    playbooks=[];
+    grid.innerHTML='<div class="notice">Could not load playbooks: '+esc(e.message)+'. Reload the page to retry.</div>';
+    return;
+  }
+  if(!playbooks.length){grid.innerHTML='<div class="notice">No playbooks are available right now.</div>';return;}
+  if(!playbooks.some(p=>p.id===selected)) selected=playbooks[0].id;
+  grid.innerHTML=playbooks.map(p=>`<article class="tier-card ${p.id===selected?"active":""}" data-id="${esc(p.id)}">
+      <span class="eyebrow">${esc((p.depth||"standard").toUpperCase())} · ${esc(p.focus||"")}</span>
+      <h3>${esc(p.name)}</h3>
+      <p class="muted small" style="margin:0">${esc(p.tagline)}</p>
+      <ul class="tier-feats">${(p.phases||[]).map(x=>`<li>${esc(x.name)}</li>`).join("")}</ul>
+      <div class="muted small" style="margin-top:10px;font-style:italic">Inspired by: ${esc(p.inspiration||"public red-team workflows")}</div>
+    </article>`).join("");
+  grid.querySelectorAll(".tier-card").forEach(card=>card.addEventListener("click",()=>{
+    selected=card.dataset.id;
+    grid.querySelectorAll(".tier-card").forEach(c=>c.classList.toggle("active",c===card));
+    document.getElementById("rtBtn").textContent="Run "+((playbooks.find(p=>p.id===selected)||{}).name||"Playbook");
+  }));
+  document.getElementById("rtBtn").textContent="Run "+((playbooks.find(p=>p.id===selected)||{}).name||"Playbook");
+}
+
+document.getElementById("rtBtn").onclick=async()=>{
+  const host=document.getElementById("rtHost").value.trim();
+  const consent=document.getElementById("rtConsent").checked;
+  const msg=document.getElementById("rtMsg");
+  if(!host){msg.innerHTML='<div class="err">Enter a hostname or URL.</div>';return;}
+  if(!consent){msg.innerHTML='<div class="err">Please confirm you are authorised to assess this target.</div>';return;}
+  const btn=document.getElementById("rtBtn"), label=btn.textContent;
+  btn.disabled=true; btn.textContent="Running playbook…";
+  msg.innerHTML='<div class="notice">Running the playbook. Deeper playbooks send more read-only requests and can take a moment.</div>';
+  try{
+    const r=await fetch(API+"/redteam/run",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({hostname:host,playbook:selected,confirmed_authorised:true})});
+    const body=await r.json().catch(()=>({}));
+    if(!r.ok){
+      if(r.status===401) throw new Error((body.detail||"Sign in to run a playbook.")+" Sign in on the Free Scan page first.");
+      throw new Error(body.detail||("Run failed (HTTP "+r.status+")."));
+    }
+    lastResult={...body.result,hostname:body.hostname,playbook_id:body.playbook,scans_remaining:body.scans_remaining};
+    renderResult(lastResult);
+    msg.innerHTML='<div class="notice">Playbook complete.</div>';
+  }catch(e){
+    msg.innerHTML='<div class="err">'+esc(e.message)+'</div>';
+  }finally{
+    btn.disabled=false; btn.textContent=label;
+  }
+};
+
+function sevClass(s){s=(s||"info").toLowerCase();return ["critical","high","medium","low","info"].includes(s)?s:"info";}
+function hide(id){document.getElementById(id).style.display="none";}
+function show(id){document.getElementById(id).style.display="block";}
+
+function renderResult(data){
+  const card=document.getElementById("rtResults"); card.style.display="block";
+  const pb=data.playbook||{};
+  document.getElementById("rtBadge").textContent="RED TEAM · "+String(pb.name||"PLAYBOOK").toUpperCase()+" · SAFE VALIDATION";
+  document.getElementById("rtResHost").textContent=data.hostname||(data.target||{}).hostname||"target";
+  document.getElementById("rtResMeta").textContent="Tier: "+(pb.tier||"standard-scan")+" · Mode: "+(data.mode||"safe_validation_only")+" · "+new Date().toLocaleString();
+
+  const risk=data.risk||{}, counts=risk.counts||{};
+  document.getElementById("rtRiskGrid").innerHTML=
+    `<div class="check-cell"><div><b>Risk rating</b><div class="muted small">${esc(String(risk.rating||"unknown").replaceAll("_"," "))}</div></div></div>`+
+    ["critical","high","medium","low","info"].map(s=>`<div class="check-cell"><div><b>${esc(s[0].toUpperCase()+s.slice(1))}</b><div class="muted small">${esc(counts[s]||0)} finding(s)</div></div></div>`).join("")+
+    `<div class="check-cell"><div><b>Target IP</b><div class="muted small">${esc((data.target||{}).primary_ip||"not resolved")}</div></div></div>`;
+
+  document.getElementById("rtPhases").innerHTML=(data.phases||[]).map(p=>{
+    const status=String(p.status||"completed").toLowerCase().replace(/[^a-z_]/g,"");
+    return `<div class="phase"><span class="dot ${esc(status)}"></span><div><b>${esc(p.name)}</b> <span class="pill">${esc(p.status||"completed")}</span><div class="muted small">${esc(p.detail||"")}</div></div></div>`;
+  }).join("");
+
+  const mitre=data.mitre;
+  if(mitre){show("rtMitreSection");
+    const rows=mitre.techniques||[];
+    document.getElementById("rtMitre").innerHTML=rows.length?rows.map(t=>`<div class="tech-row"><b>${esc(t.id)}</b><span>${esc(t.name)}<span class="tactic muted small" style="display:block">${esc(t.tactic)}</span></span><span class="muted small">${(t.findings||[]).slice(0,2).map(f=>esc(f.title)).join(" · ")||""}</span><span class="pill">${esc(t.count)}</span></div>`).join("")+
+      `<p class="muted small" style="margin-top:10px">${esc(mitre.note||"")}</p>`
+      :'<div class="notice">No ATT&CK technique matched the evidence.</div>';
+  } else hide("rtMitreSection");
+
+  const paths=data.attack_paths;
+  if(paths){show("rtPathsSection");
+    document.getElementById("rtPaths").innerHTML=paths.length?paths.map(p=>`<div class="path-card finding-row ${sevClass(p.severity)}">
+        <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><b>${esc(p.name)}</b><span><span class="pill">${esc(p.severity)}</span><span class="pill hypothesis">Hypothesis · not validated</span></span></div>
+        <div class="muted small" style="margin:6px 0"><b>Objective:</b> ${esc(p.objective)}</div>
+        <div class="small"><b>Techniques:</b> ${(p.techniques||[]).map(t=>esc(t.id+" "+t.name)).join(", ")}</div>
+        <ol class="muted small" style="margin:8px 0 8px 18px">${(p.steps||[]).map(s=>`<li>${esc(s)}</li>`).join("")}</ol>
+        <div class="small"><b>Supporting evidence:</b> ${(p.supporting_findings||[]).map(f=>esc(f.title)).join("; ")||"none"}</div>
+        <div class="notice" style="margin-top:8px"><b>Safe next step:</b> ${esc(p.safe_next_step)}</div>
+      </div>`).join("")
+      :'<div class="notice">No attack-path hypothesis was formed from this evidence.</div>';
+  } else hide("rtPathsSection");
+
+  const ai=data.ai_review;
+  if(ai){show("rtAiSection");
+    document.getElementById("rtAi").innerHTML=`<div class="box"><span class="eyebrow">AI · ${esc(ai.status||"unknown")} · ${esc(ai.provider||"no provider configured")}</span>
+      <p class="small" style="margin:10px 0 0">${esc(ai.executive_summary||ai.summary||"No summary returned.")}</p>
+      ${(ai.key_risks||[]).length?'<div class="small" style="margin-top:8px"><b>Key risks:</b><ul style="margin:6px 0 0 18px">'+ai.key_risks.map(x=>'<li>'+esc(x)+'</li>').join("")+'</ul></div>':""}
+      ${(ai.prioritized_actions||[]).length?'<div class="small" style="margin-top:8px"><b>Prioritised actions:</b><ul style="margin:6px 0 0 18px">'+ai.prioritized_actions.map(x=>'<li>'+esc(x)+'</li>').join("")+'</ul></div>':""}
+      <div class="muted small" style="margin-top:8px">${esc(ai.disclaimer||"AI output is advisory.")}</div></div>`;
+  } else hide("rtAiSection");
+
+  const comp=data.compliance;
+  if(comp){show("rtComplianceSection");
+    document.getElementById("rtCompliance").innerHTML=Object.entries(comp.summary||{}).map(([name,s])=>`<div class="check-cell" style="margin-bottom:8px"><div><b>${esc(name)}</b><div class="muted small">${esc(s.controls_touched)} control(s) touched · ${esc(s.findings_mapped)} finding(s) mapped</div></div></div>`).join("")+
+      `<p class="muted small">${esc(comp.note||"")}</p>`;
+  } else hide("rtComplianceSection");
+
+  const rem=data.remediation_priorities;
+  if(rem){show("rtRemediationSection");
+    document.getElementById("rtRemediation").innerHTML=rem.length?rem.map(x=>`<div class="finding-row ${sevClass(x.severity)}"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><b>${esc(x.title)}</b><span class="pill">${esc(x.severity)}</span></div><div class="small" style="margin-top:6px">${esc(x.action)}</div></div>`).join(""):'<div class="notice">No remediation items.</div>';
+  } else hide("rtRemediationSection");
+
+  const findings=data.findings||[];
+  document.getElementById("rtFindings").innerHTML=findings.length?findings.map(f=>`<div class="finding-row ${sevClass(f.severity)}">
+      <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><b>${esc(f.title)}</b><span class="muted small" style="text-transform:uppercase;font-weight:700">${esc(f.severity)}</span></div>
+      <div class="muted small" style="margin-top:6px">${esc(f.description||"")}</div>
+      ${f.evidence?`<details class="muted small"><summary>Evidence</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(f.evidence)}</pre></details>`:""}
+      ${f.recommendation?'<div class="small" style="margin-top:6px"><b>Fix:</b> '+esc(f.recommendation)+'</div>':""}
+    </div>`).join(""):'<div class="notice">No findings were returned. That is not proof that the target is secure.</div>';
+
+  document.getElementById("rtDownloadJson").onclick=()=>downloadReport(("redteam-"+String(data.hostname||"target")).replace(/[^a-z0-9.-]+/gi,"-")+".json",JSON.stringify(data,null,2),"application/json;charset=utf-8");
+  card.scrollIntoView({behavior:"smooth",block:"start"});
+}
+
+loadPlaybooks();
+</script>
+</body></html>

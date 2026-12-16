@@ -1,3 +1,12 @@
+## AI red-team playbooks (2026-12-16)
+
+- Five native playbooks inspired by public AI red-team projects: Red Team Agent, Pentest AI, Strix, Decepticon and RTG Red OS Arsenal. They are CyberShield profiles, not bundled third-party agent code.
+- Each playbook sequences the existing read-only scanners (standard or advanced tier), maps evidence to MITRE ATT&CK with deterministic rules, and builds attack-path hypotheses that are explicitly unvalidated and list a safe next step.
+- Optional stages: compliance context, remediation priorities and the bounded AI review. No stage executes exploits, brute-forces, persists, evades or exfiltrates.
+- API: `GET /api/redteam/playbooks`, `POST /api/redteam/run`, with the same authorization, sign-in, rate-limit, scan-slot and allowance gates as a free scan.
+- Frontend: `/redteam.html`, linked from the site navigation.
+- Eleven new backend tests; full suite run before release.
+
 ## Release 4.10.0: proper desktop logo and a full menu bar (2026-12-14)
 
 - Desktop 4.10.0 fixes the app logo in both apps (multi-size Windows icon, scaled fallback, real logo mark in the VA sidebar instead of "CS").
