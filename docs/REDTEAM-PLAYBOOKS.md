@@ -51,6 +51,19 @@ A finding that matches no rule is returned under `unmapped_findings` with its
 check id, severity, evidence and fix, so nothing is silently dropped. Every
 technique and path references its supporting findings with their evidence.
 
+## Evidence quality
+
+Every finding is labelled with how it was obtained, and the summary counts them:
+
+- **Verified:** the engine observed it directly and kept structured evidence.
+- **Inferred:** version-based CVEs and heuristics that still need manual
+  confirmation.
+- **Unverified:** no structured evidence. These are listed by title in the
+  report instead of being hidden, so an empty evidence field is never mistaken
+  for proof.
+
+The report, the PDF and the page all show the same three counts.
+
 ## Coverage ledger
 
 Each report states what actually ran instead of assuming it:

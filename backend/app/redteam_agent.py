@@ -106,10 +106,14 @@ def _clean(value, limit: int = MAX_TEXT) -> str:
 
 def _evidence_text(evidence) -> str:
     if isinstance(evidence, dict):
+        if not evidence:
+            return ""
         try:
             return json.dumps(evidence, ensure_ascii=True, default=str)[:MAX_TEXT]
         except (TypeError, ValueError):
             return ""
+    if isinstance(evidence, (list, tuple)) and not evidence:
+        return ""
     return _clean(evidence, MAX_TEXT)
 
 
@@ -126,19 +130,47 @@ def _normalise(scan_result: dict) -> tuple[list[dict], dict]:
         fingerprint = str(item.get("fingerprint") or "")
         if not fingerprint:
             fingerprint = hashlib.sha256((title + "|" + _evidence_text(item.get("evidence"))).encode()).hexdigest()
+        evidence = _evidence_text(item.get("evidence"))
+        confidence = _clean(item.get("confidence") or "unknown", 16)
+        # Say plainly how each claim was obtained instead of treating them all as proof.
+        if confidence in ("medium", "low"):
+            quality = "inferred"
+        elif confidence == "high" and evidence:
+            quality = "verified"
+        elif evidence:
+            quality = "inferred"
+        else:
+            quality = "unverified"
         rows.append({
             "id": fingerprint[:80],
             "check_id": _clean(item.get("check_id") or "", 40),
             "title": title,
             "severity": severity,
-            "confidence": _clean(item.get("confidence") or "unknown", 16),
+            "confidence": confidence,
+            "evidence_quality": quality,
             "description": _clean(item.get("description") or item.get("detail") or "", MAX_TEXT),
-            "evidence": _evidence_text(item.get("evidence")),
+            "evidence": evidence,
             "recommendation": _clean(item.get("recommendation") or "", MAX_TEXT),
             "source_count": int(item.get("source_count") or 1),
             "sources": [_clean(x, 40) for x in (item.get("sources") or [])][:10],
         })
     return rows, correlation["stats"]
+
+
+def _evidence_summary(findings: list[dict]) -> dict:
+    counts = {"verified": 0, "inferred": 0, "unverified": 0}
+    for finding in findings:
+        counts[finding.get("evidence_quality") or "unverified"] = \
+            counts.get(finding.get("evidence_quality") or "unverified", 0) + 1
+    return {
+        **counts,
+        "total": len(findings),
+        "unverified_titles": [f["title"] for f in findings
+                              if f.get("evidence_quality") == "unverified"][:20],
+        "note": ("Verified means the engine observed it directly and kept structured evidence. "
+                 "Inferred covers version-based CVEs and heuristics that still need manual confirmation. "
+                 "Unverified findings had no structured evidence and are listed here, not hidden."),
+    }
 
 
 # Deterministic ATT&CK rules. Each rule describes what the evidence suggests
@@ -476,6 +508,7 @@ def run_playbook(hostname: str, playbook_id: str = "red_team_agent",
         "attack_paths": paths,
         "findings": findings,
         "finding_stats": correlation_stats,
+        "evidence_summary": _evidence_summary(findings),
         "compliance": compliance,
         "remediation_priorities": remediation,
         "ai_review": ai_review,

@@ -66,6 +66,7 @@ def _meta(run: dict) -> dict:
         "run_id": run.get("id") or result.get("run_id") or "",
         "risk": result.get("risk") or {},
         "counts": (result.get("risk") or {}).get("counts") or {},
+        "evidence": result.get("evidence_summary"),
         "findings": result.get("findings") or [],
         "mitre": result.get("mitre"),
         "paths": result.get("attack_paths") or [],
@@ -152,6 +153,18 @@ def render_report_html(run: dict) -> str:
     add(f'<div class="cell"><b>Target IP</b><span>{_esc(target.get("primary_ip") or "not resolved")}</span></div>')
     add('</div>')
     add(f'<div class="card small muted">{_esc(risk.get("note") or "")}</div>')
+
+    evidence = m["evidence"]
+    if evidence:
+        add('<h2>Evidence quality</h2><div class="grid">')
+        for key in ("verified", "inferred", "unverified"):
+            add(f'<div class="cell"><b>{_esc(key)}</b><span>{_esc(evidence.get(key, 0))}</span></div>')
+        add('</div>')
+        unverified = evidence.get("unverified_titles") or []
+        if unverified:
+            add('<div class="notice"><b>Findings without structured evidence:</b><ul>'
+                + "".join(f'<li>{_esc(t)}</li>' for t in unverified) + '</ul></div>')
+        add(f'<p class="small muted">{_esc(evidence.get("note") or "")}</p>')
 
     # Coverage
     coverage = m["coverage"]
@@ -292,7 +305,7 @@ def render_report_html(run: dict) -> str:
         add(f'<div class="finding {_sev(f.get("severity"))}"><div class="head">'
             f'<b>{index}. {_esc(f.get("title"))}</b>'
             f'<span class="pill sev-{_sev(f.get("severity"))}">{_esc(f.get("severity"))}</span></div>'
-            f'<div class="small muted">Check {_esc(f.get("check_id") or "n/a")} · confidence {_esc(f.get("confidence"))}</div>'
+            f'<div class="small muted">Check {_esc(f.get("check_id") or "n/a")} · confidence {_esc(f.get("confidence"))} · evidence {_esc(f.get("evidence_quality") or "unverified")}</div>'
             + (f'<div class="small" style="margin-top:6px">{_esc(f.get("description"))}</div>' if f.get("description") else "")
             + (f'<pre>{_esc(f.get("evidence"))}</pre>' if f.get("evidence") else "")
             + (f'<div class="small" style="margin-top:6px"><b>Fix:</b> {_esc(f.get("recommendation"))}</div>' if f.get("recommendation") else "")
@@ -357,6 +370,15 @@ def _pdf_lines(run: dict) -> list[tuple[str, str]]:
     add("txt", " | ".join(f"{sev.capitalize()}: {counts.get(sev, 0)}" for sev in SEV_ORDER))
     add("small", f"Target IP: {m['target'].get('primary_ip') or 'not resolved'} | CMS: {m['target'].get('cms') or 'unknown'}")
     add("small", risk.get("note") or "")
+    evidence = m["evidence"]
+    if evidence:
+        add("h2", "Evidence quality")
+        add("txt", f"Verified: {evidence.get('verified', 0)} | Inferred: {evidence.get('inferred', 0)} | "
+                   f"Unverified: {evidence.get('unverified', 0)}")
+        unverified = evidence.get("unverified_titles") or []
+        if unverified:
+            add("small", "Findings without structured evidence: " + "; ".join(str(x) for x in unverified))
+        add("small", evidence.get("note") or "")
     add("space")
 
     coverage = m["coverage"]
@@ -452,7 +474,7 @@ def _pdf_lines(run: dict) -> list[tuple[str, str]]:
         add("small", "No findings were returned. That is not proof that the target is secure.")
     for index, f in enumerate(m["findings"], 1):
         add(_sev(f.get("severity")), f"{index}. {f.get('title')} [{f.get('severity')}]")
-        add("small", f"Check: {f.get('check_id') or 'n/a'} | Confidence: {f.get('confidence')}")
+        add("small", f"Check: {f.get('check_id') or 'n/a'} | Confidence: {f.get('confidence')} | Evidence: {f.get('evidence_quality') or 'unverified'}")
         if f.get("description"):
             add("txt", f.get("description"))
         if f.get("evidence"):

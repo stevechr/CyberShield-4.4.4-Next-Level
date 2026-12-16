@@ -92,6 +92,7 @@
       </div>
     </div>
     <div class="checks-grid" id="rtRiskGrid"></div>
+    <div id="rtEvidence"></div>
     <h3 style="margin:18px 0 10px">Coverage</h3>
     <div id="rtCoverage"></div>
     <h3 style="margin:18px 0 10px">Execution phases</h3>
@@ -188,6 +189,14 @@ function renderResult(data){
     ["critical","high","medium","low","info"].map(s=>`<div class="check-cell"><div><b>${esc(s[0].toUpperCase()+s.slice(1))}</b><div class="muted small">${esc(counts[s]||0)} finding(s)</div></div></div>`).join("")+
     `<div class="check-cell"><div><b>Target IP</b><div class="muted small">${esc((data.target||{}).primary_ip||"not resolved")}</div></div></div>`;
 
+  const ev=data.evidence_summary;
+  document.getElementById("rtEvidence").innerHTML=ev?
+    `<h3 style="margin:18px 0 10px">Evidence quality</h3><div class="checks-grid">
+       ${["verified","inferred","unverified"].map(k=>`<div class="check-cell"><div><b>${esc(k[0].toUpperCase()+k.slice(1))}</b><div class="muted small">${esc(ev[k]||0)} finding(s)</div></div></div>`).join("")}
+     </div>
+     ${(ev.unverified_titles||[]).length?`<div class="notice"><b>Findings without structured evidence:</b><ul style="margin:6px 0 0 18px">${ev.unverified_titles.map(t=>`<li>${esc(t)}</li>`).join("")}</ul></div>`:""}
+     <p class="muted small">${esc(ev.note||"")}</p>`:"";
+
   const cov=data.coverage;
   document.getElementById("rtCoverage").innerHTML=cov?
     `<div class="checks-grid">
@@ -251,6 +260,7 @@ function renderResult(data){
   const findings=data.findings||[];
   document.getElementById("rtFindings").innerHTML=findings.length?findings.map(f=>`<div class="finding-row ${sevClass(f.severity)}">
       <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><b>${esc(f.title)}</b><span class="muted small" style="text-transform:uppercase;font-weight:700">${esc(f.severity)}</span></div>
+      <div class="muted small">Check ${esc(f.check_id||"n/a")} · confidence ${esc(f.confidence||"unknown")} · evidence ${esc(f.evidence_quality||"unverified")}</div>
       <div class="muted small" style="margin-top:6px">${esc(f.description||"")}</div>
       ${f.evidence?`<details class="muted small"><summary>Evidence</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(f.evidence)}</pre></details>`:""}
       ${f.recommendation?'<div class="small" style="margin-top:6px"><b>Fix:</b> '+esc(f.recommendation)+'</div>':""}

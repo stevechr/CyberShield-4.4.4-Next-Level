@@ -113,6 +113,25 @@ def test_advanced_flag_upgrades_a_standard_playbook(monkeypatch):
     assert "advanced-scan" in deep_phase["detail"]
 
 
+def test_evidence_quality_separates_verified_from_inferred():
+    result = run_playbook("example.com", "strix", scan_result=_scan([
+        {"fingerprint": "v1", "check_id": "WEB-A", "title": "Verified observation",
+         "severity": "low", "confidence": "high", "evidence": {"header": "x"}, "recommendation": "Fix it."},
+        {"fingerprint": "i1", "check_id": "INTEL-B", "title": "Version-based CVE",
+         "severity": "high", "confidence": "medium", "evidence": {"cve": "CVE-2020-0001"},
+         "recommendation": "Upgrade."},
+        {"fingerprint": "u1", "check_id": "HEUR-C", "title": "No evidence at all",
+         "severity": "medium", "confidence": "unknown", "evidence": {}, "recommendation": "Confirm."},
+    ]))
+    quality = {row["id"]: row["evidence_quality"] for row in result["findings"]}
+    assert quality == {"v1": "verified", "i1": "inferred", "u1": "unverified"}
+    summary = result["evidence_summary"]
+    assert (summary["verified"], summary["inferred"], summary["unverified"]) == (1, 1, 1)
+    assert summary["total"] == 3
+    assert summary["unverified_titles"] == ["No evidence at all"]
+    assert "not hidden" in summary["note"]
+
+
 def test_mitre_mapper_ignores_clean_text():
     assert map_mitre([{"title": "Site reachable", "description": "HTTP 200",
                        "evidence": "", "recommendation": "", "severity": "info", "id": "x"}])["technique_count"] == 0
