@@ -838,7 +838,9 @@ def run_deep_va(host: str, tier: str, base_result: dict) -> dict:
                 ipaddress.ip_address(host)
                 surface = None
             except ValueError:
-                surface = discover_surface(host, max_subdomains=20, workers=6, timeout=1.5)
+                surface = discover_surface(host, max_subdomains=30, workers=8, timeout=1.5,
+                                           include_passive=True, http_get=_intel_http_get,
+                                           passive_limit=120)
             if surface is not None:
                 base_result["surface"] = surface
                 base_result["subdomain_takeover"] = _audit_subdomain_takeover(host, surface["subdomains"], findings)
@@ -846,12 +848,14 @@ def run_deep_va(host: str, tier: str, base_result: dict) -> dict:
                                "evidence": {"checked": len(base_result["subdomain_takeover"]),
                                             "signals": sum(1 for row in base_result["subdomain_takeover"] if row["takeover_signal"])}})
                 if surface["subdomains"]:
+                    sources = sorted({src for row in surface["subdomains"] for src in (row.get("sources") or [])})
                     findings.append(_make_finding(
                         host,
                         f"External attack surface: {len(surface['subdomains'])} subdomains resolve",
                         "info",
-                        "Passive DNS discovery found additional hosts under the scanned domain.",
+                        "Passive DNS, certificate transparency and a wordlist named additional hosts under the scanned domain.",
                         {"subdomains": [row["host"] for row in surface["subdomains"]][:20],
+                         "sources": sources,
                          "addresses": surface["addresses"][:8], "asn": surface["asn"]},
                         "Review each exposed host, retire unused names and monitor DNS for unexpected changes.",
                     ))

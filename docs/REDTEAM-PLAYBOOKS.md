@@ -38,6 +38,14 @@ Host-header reflection. Each finding keeps its structured evidence. The
 coverage ledger, the phases and the report record the tier that actually ran, and
 a retest keeps the depth of the run it compares against.
 
+Subdomain discovery aggregates the free, keyless sources used by the
+most-starred open-source enumerators (certificate transparency, certspotter,
+AlienVault OTX, urlscan, HackerTarget, RapidDNS) plus a DNS wordlist. Every host
+records the sources that named it, names are validated against the requested
+domain, and a host is listed only after it resolves. The same enumerator is
+available on its own through `POST /api/tools/subdomains` and the "Find
+Subdomains" button on the Free Tools page.
+
 ## MITRE ATT&CK mapping
 
 Each rule links evidence text to a technique. A mapping means an attacker could

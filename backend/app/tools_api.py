@@ -418,6 +418,48 @@ def dns_check(payload: HostIn, request: Request):
     return {"hostname": host, "records": records}
 
 
+class SubdomainIn(BaseModel):
+    domain: str = Field(min_length=4, max_length=253)
+    passive: bool = True
+    certificate_transparency: bool = True
+    wordlist: bool = True
+    limit: int = Field(default=150, ge=1, le=300)
+
+
+@router.post("/subdomains")
+def subdomains(payload: SubdomainIn, request: Request):
+    """Enumerate subdomains from passive sources, certificate transparency and a wordlist."""
+    from app.surface import discover_surface
+    _enforce_rate_limit(_client_ip(request), limit=10, window_sec=60)
+    try:
+        domain = normalize_hostname(payload.domain)
+    except UnsafeTarget as exc:
+        raise HTTPException(422, str(exc))
+    try:
+        result = discover_surface(
+            domain, max_subdomains=payload.limit, workers=12, timeout=2.5,
+            include_ct=payload.certificate_transparency,
+            include_passive=payload.passive,
+            subdomain_wordlist=None if payload.wordlist else [],
+            passive_limit=max(payload.limit, 100),
+        )
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
+    rows = result["subdomains"]
+    return {
+        "domain": domain,
+        "count": len(rows),
+        "subdomains": rows,
+        "sources": sorted({src for row in rows for src in (row.get("sources") or [])}),
+        "addresses": result["addresses"],
+        "asn": result["asn"],
+        "passive_source_status": result["passive_source_status"],
+        "ct_checked": result["ct_checked"],
+        "ct_names": result["ct_names"],
+        "note": "A name is listed only after it resolves. Absence of a name is not proof that it does not exist.",
+    }
+
+
 @router.post("/host-check")
 def host_check(payload: HostIn, request: Request):
     """Check public DNS and HTTP(S) availability; retain TLS expiry evidence for expired certificates."""

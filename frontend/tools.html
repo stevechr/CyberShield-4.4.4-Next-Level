@@ -130,6 +130,7 @@
         <button class="btn" id="dnsBtn">DNS Check</button>
         <button class="btn" id="hostBtn">Host Up / Down</button>
         <button class="btn" id="certBtn">TLS Certificate / Expiry</button>
+        <button class="btn" id="subBtn" title="Enter a domain, e.g. example.com">Find Subdomains</button>
       </div>
       <div id="diagMsg"></div><div id="diagResult" style="margin-top:14px"></div>
     </section>
@@ -363,6 +364,27 @@
   document.getElementById("dnsBtn").onclick=()=>diagRun("dns-check","dnsBtn");
   document.getElementById("hostBtn").onclick=()=>diagRun("host-check","hostBtn");
   document.getElementById("certBtn").onclick=()=>diagRun("certificate-check","certBtn");
+
+  document.getElementById("subBtn").onclick=async()=>{
+    const domain=document.getElementById("diagInput").value.trim();
+    const msg=document.getElementById("diagMsg"), out=document.getElementById("diagResult"), btn=document.getElementById("subBtn");
+    if(!domain){msg.innerHTML='<div class="notice error">Enter a domain name, for example example.com.</div>';return;}
+    msg.innerHTML="";out.innerHTML="";btn.disabled=true;btn.textContent="Enumerating...";
+    try{
+      const r=await fetch("/api/tools/subdomains",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({domain})});
+      const d=await r.json();if(!r.ok)throw new Error(d.detail||"Subdomain lookup failed");
+      const rows=(d.subdomains||[]);
+      const sourceText=Object.entries((d.passive_source_status||{}).source_status||{}).map(([k,v])=>k+": "+(v.status==="ok"?(v.found+" found"):(v.error||"error"))).join(" | ");
+      out.innerHTML=`<div class="meta-kv">
+          <div class="meta-cell"><b>Live subdomains</b><span>${esc(d.count)}</span></div>
+          <div class="meta-cell"><b>Sources with a hit</b><span>${esc((d.sources||[]).join(", ")||"none")}</span></div>
+        </div>
+        ${rows.length?`<div class="meta-cell" style="margin-top:10px"><b>Hosts</b><span style="font-family:monospace;word-break:break-all">${rows.map(s=>esc(s.host)+((s.addresses||[]).length?` (${esc(s.addresses.join(", "))})`:"")+" ["+esc((s.sources||[]).join(", "))+"]").join("<br>")}</span></div>`:"<div class=\"notice\">No subdomain resolved.</div>"}
+        ${sourceText?`<div class="notice">Source status: ${esc(sourceText)}</div>`:""}
+        <div class="notice">${esc(d.note)}</div>`;
+    }catch(e){msg.innerHTML=`<div class="notice error">${esc(e.message)}</div>`;}
+    finally{btn.disabled=false;btn.textContent="Find Subdomains";}
+  };
 
   const sha1Hex=async text=>{const buf=await crypto.subtle.digest("SHA-1",new TextEncoder().encode(text));return Array.from(new Uint8Array(buf)).map(b=>b.toString(16).padStart(2,"0")).join("").toUpperCase();};
 

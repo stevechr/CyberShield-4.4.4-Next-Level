@@ -14,6 +14,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
 from app.wordlists import load_subdomain_labels
+from app.subdomain_sources import enumerate_passive
 
 DNS_TYPES = ("A", "AAAA", "CNAME", "MX", "NS", "TXT", "SOA", "CAA")
 MAX_RECORDS_PER_TYPE = 12
@@ -156,7 +157,8 @@ def discover_surface(domain: str, resolver=None, resolve=resolve_host,
                      subdomain_wordlist: list[str] | None = None,
                      max_subdomains: int = DEFAULT_MAX_SUBDOMAINS,
                      workers: int = DEFAULT_WORKERS, timeout: float = DEFAULT_TIMEOUT,
-                     include_ct: bool = False, http_get=None) -> dict:
+                     include_ct: bool = False, http_get=None,
+                     include_passive: bool = False, passive_limit: int = 200) -> dict:
     """Build one passive asset inventory for a domain."""
     domain = (domain or "").strip().lower().rstrip(".")
     if not domain or " " in domain:
@@ -180,15 +182,37 @@ def discover_surface(domain: str, resolver=None, resolve=resolve_host,
     subdomains = discover_subdomains(domain, wordlist=subdomain_wordlist,
                                      max_candidates=max_subdomains,
                                      workers=workers, resolve=resolve)
+    for row in subdomains:
+        row.setdefault("sources", ["wordlist"])
+    known = {row["host"] for row in subdomains}
+
+    named: dict[str, set[str]] = {}
+    ct_names: list[str] = []
     if include_ct:
-        known = {row["host"] for row in subdomains}
-        for host in certificate_subdomains(domain, timeout=max(timeout, 5.0), http_get=http_get):
-            if host not in known and len(subdomains) < max_subdomains:
-                addresses_for_host = resolve(host)
-                if addresses_for_host:
-                    subdomains.append({"host": host, "addresses": addresses_for_host,
-                                       "public": all(is_public_address(a) for a in addresses_for_host)})
-                    known.add(host)
+        ct_names = certificate_subdomains(domain, timeout=max(timeout, 5.0), http_get=http_get)
+        for host in ct_names:
+            named.setdefault(host, set()).add("crt.sh")
+
+    passive_status = None
+    if include_passive:
+        passive = enumerate_passive(domain, http_get=http_get,
+                                    timeout=max(timeout, 4.0), limit=max(passive_limit, 1))
+        passive_status = {"source_status": passive["source_status"],
+                          "total": passive["total"], "truncated": passive["truncated"]}
+        for row in passive["hosts"]:
+            named.setdefault(row["host"], set()).update(row["sources"])
+
+    remaining = max(max_subdomains - len(subdomains), 0)
+    candidates = [host for host in named if host not in known][:remaining]
+    if candidates:
+        with ThreadPoolExecutor(max_workers=max(1, min(workers, len(candidates)))) as pool:
+            resolved = list(pool.map(resolve, candidates))
+        for host, host_addresses in zip(candidates, resolved):
+            if host_addresses:
+                subdomains.append({"host": host, "addresses": host_addresses,
+                                   "public": all(is_public_address(a) for a in host_addresses),
+                                   "sources": sorted(named[host])})
+
     return {
         "domain": domain,
         "dns": records,
@@ -197,4 +221,7 @@ def discover_surface(domain: str, resolver=None, resolve=resolve_host,
         "subdomains": subdomains,
         "candidates": len(subdomain_wordlist) if subdomain_wordlist is not None else DEFAULT_MAX_SUBDOMAINS,
         "ct_checked": bool(include_ct),
+        "ct_names": len(ct_names),
+        "passive_checked": bool(include_passive),
+        "passive_source_status": passive_status,
     }
