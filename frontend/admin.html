@@ -39,22 +39,13 @@
 
   <section class="monitor-card" id="loginPanel">
     <h2>Sign in</h2>
-    <p class="muted small">Use the email address that is set as admin. We send a one-time login link, or you can continue with Google.</p>
-    <div id="googleLogin" hidden style="margin-bottom:14px">
-      <a class="monitor-btn" id="googleLink" href="/api/user-monitoring/auth/google/start?next=%2Fadmin.html" style="display:inline-block;text-decoration:none">Continue with Google</a>
-      <p class="muted small" style="margin-top:8px">We never see your Google password.</p>
-    </div>
-    <form class="monitor-form" id="loginForm">
-      <label for="email">Email address</label>
-      <input id="email" type="email" required maxlength="320" autocomplete="email" placeholder="you@your-business.com">
-      <button class="monitor-btn" type="submit">Email me a login link</button>
-    </form>
-    <form class="monitor-form" id="passwordForm" style="margin-top:16px">
+    <p class="muted small">Sign in with the email address that is set as admin and its password.</p>
+    <form class="monitor-form" id="passwordForm">
       <label for="pwLoginEmail">Email address</label>
       <input id="pwLoginEmail" type="email" required maxlength="320" autocomplete="username" placeholder="you@your-business.com">
       <label for="pwLoginPassword">Password</label>
       <input id="pwLoginPassword" type="password" required maxlength="200" autocomplete="current-password" placeholder="Your password">
-      <button class="monitor-btn" type="submit">Sign in with password</button>
+      <button class="monitor-btn" type="submit">Sign in</button>
     </form>
     <div class="notice" id="loginNotice" role="status"></div>
   </section>
@@ -296,19 +287,9 @@ $('createForm').onsubmit=async e=>{
     $('createForm').reset();$('newGuest').value='0';await load();
   }catch(err){note(err.message,true,'createNotice')}
 };
-$('loginForm').onsubmit=async e=>{
-  e.preventDefault();
-  try{
-    const d=await login('/auth/request-link',{method:'POST',body:JSON.stringify({email:$('email').value})});
-    let message=d.email_sent?'Login link sent. Check your email. It expires in 15 minutes.':'Login link created, but email could not be sent. Check server email settings.';
-    if(d.development_link)message+=' Development link: '+d.development_link;
-    note(message,!d.email_sent,'loginNotice');
-  }catch(err){note(err.message,true,'loginNotice')}
-};
 async function init(){
   const params=new URLSearchParams(location.search);
-  const magic=params.get('magic');const google=params.get('google');
-  if(google&&google!=='success')note(google==='cancelled'?'Google sign-in cancelled.':'Google sign-in failed. Try again or use the email link.',true,'loginNotice');
+  const magic=params.get('magic');
   if(magic){
     try{await login('/auth/verify',{method:'POST',body:JSON.stringify({token:magic})});history.replaceState({},'',location.pathname)}catch(err){note(err.message,true,'loginNotice')}
   }
@@ -326,7 +307,6 @@ async function init(){
     }
   }
 }
-fetch('/api/user-monitoring/status').then(r=>r.json()).then(s=>{if(s.google_login_configured)$('googleLogin').hidden=false}).catch(()=>{});
 init();
 setInterval(()=>{if(signedIn)load()},30000);
 })();
