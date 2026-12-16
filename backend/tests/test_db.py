@@ -27,6 +27,8 @@ def test_pragma_table_info_becomes_information_schema():
     assert "information_schema.columns" in sql
     assert "table_name = 'jobs'" in sql
     assert sql.index("ordinal_position") < sql.index("column_name")
+    # Quoted identifiers (the migration tool quotes table names) work too.
+    assert "table_name = 'jobs'" in db.prepare('PRAGMA table_info("jobs")')
 
 
 def test_ddl_types_are_mapped():
@@ -280,6 +282,16 @@ def test_sqlite_remains_the_default(monkeypatch, tmp_path):
     row = con.execute("SELECT * FROM t").fetchone()
     assert row["id"] == "x"
     con.close()
+
+
+def test_sslmode_follows_libpq_semantics():
+    import ssl
+
+    assert db._ssl_context("disable") is None
+    require = db._ssl_context("require")
+    assert require.verify_mode == ssl.CERT_NONE and require.check_hostname is False
+    full = db._ssl_context("verify-full")
+    assert full.verify_mode == ssl.CERT_REQUIRED and full.check_hostname is True
 
 
 def test_is_postgres_reads_both_variables(monkeypatch):

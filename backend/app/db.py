@@ -156,7 +156,7 @@ def _translate_insert_modifiers(sql: str) -> str:
 
 
 def _pragma_to_select(sql: str) -> str | None:
-    match = re.match(r"\s*PRAGMA\s+table_info\s*\(\s*([A-Za-z0-9_]+)\s*\)\s*;?\s*$", sql, re.I)
+    match = re.match(r"\s*PRAGMA\s+table_info\s*\(\s*[\"'`]?([A-Za-z0-9_]+)[\"'`]?\s*\)\s*;?\s*$", sql, re.I)
     if not match:
         return None
     table = match.group(1)
@@ -389,6 +389,23 @@ def _discard(raw) -> None:
             cache.pop(key, None)
 
 
+def _ssl_context(sslmode: str):
+    """Follow libpq semantics: encrypt unless disabled; verify only on request."""
+    mode = (sslmode or "prefer").lower()
+    if mode == "disable":
+        return None
+    context = ssl.create_default_context()
+    if mode in ("verify-ca", "verify-full"):
+        context.check_hostname = mode == "verify-full"
+        context.verify_mode = ssl.CERT_REQUIRED
+    else:
+        # allow / prefer / require: encrypted, certificate not verified, exactly
+        # like libpq's "require". Use sslmode=verify-full to verify.
+        context.check_hostname = False
+        context.verify_mode = ssl.CERT_NONE
+    return context
+
+
 def _open_pg(url: str):
     """Open a pg8000 DB-API connection from a Postgres URL."""
     try:
@@ -402,21 +419,13 @@ def _open_pg(url: str):
     parsed = urlparse(url)
     query = parse_qs(parsed.query or "")
     database = (parsed.path or "/postgres").lstrip("/") or "postgres"
-    sslmode = (query.get("sslmode") or ["prefer"])[0].lower()
-    ssl_context = None
-    if sslmode != "disable":
-        ssl_context = ssl.create_default_context()
-        if sslmode in ("require", "prefer"):
-            # Supabase presents a valid certificate; "require" in libpq terms
-            # still means encrypted, and verifying is the safer default here.
-            ssl_context.check_hostname = True
-            ssl_context.verify_mode = ssl.CERT_REQUIRED
+    sslmode = (query.get("sslmode") or ["prefer"])[0]
     return pg8000.dbapi.connect(
         user=unquote(parsed.username or "postgres"),
         password=unquote(parsed.password or ""),
         host=parsed.hostname or "localhost",
         port=parsed.port or 5432,
         database=database,
-        ssl_context=ssl_context,
+        ssl_context=_ssl_context(sslmode),
         timeout=15,
     )

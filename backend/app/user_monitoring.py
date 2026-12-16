@@ -824,7 +824,7 @@ def reserve_scan(user_id: str, limit: int) -> bool:
         cur = con.execute(
             """INSERT INTO user_monitoring_scan_usage(user_id, scans, first_scan_at, last_scan_at)
                VALUES(?, 1, ?, ?)
-               ON CONFLICT(user_id) DO UPDATE SET scans=scans+1, last_scan_at=excluded.last_scan_at
+               ON CONFLICT(user_id) DO UPDATE SET scans=user_monitoring_scan_usage.scans+1, last_scan_at=excluded.last_scan_at
                WHERE user_monitoring_scan_usage.scans < ?""",
             (user_id, now, now, limit),
         )
