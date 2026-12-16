@@ -20,9 +20,10 @@ FINDINGS = [
 ]
 
 
-def _scan(findings=None):
+def _scan(findings=None, checks=None):
     return {"hostname": "example.com", "primary_ip": "93.184.216.34", "findings": findings or [],
-            "cms": {"name": "WordPress"}, "completed_at": "2026-12-16T00:00:00+00:00"}
+            "checks": checks or [], "cms": {"name": "WordPress"},
+            "completed_at": "2026-12-16T00:00:00+00:00"}
 
 
 def test_catalog_lists_all_requested_playbooks():
@@ -101,6 +102,49 @@ def test_playbook_depth_selects_the_deep_tier(monkeypatch):
 def test_mitre_mapper_ignores_clean_text():
     assert map_mitre([{"title": "Site reachable", "description": "HTTP 200",
                        "evidence": "", "recommendation": "", "severity": "info", "id": "x"}])["technique_count"] == 0
+
+
+def test_findings_that_match_no_technique_are_listed_not_dropped():
+    result = run_playbook("example.com", "strix", scan_result=_scan([
+        {"fingerprint": "z9", "check_id": "WEB-CLICKJACK", "title": "Clickjacking protection missing",
+         "severity": "low", "description": "No frame-ancestors directive", "evidence": {"path": "/"},
+         "recommendation": "Set frame-ancestors 'none'."},
+    ]))
+    assert result["mitre"]["technique_count"] == 0
+    assert result["mitre"]["unmapped_count"] == 1
+    row = result["mitre"]["unmapped_findings"][0]
+    assert row["id"] == "z9" and row["check_id"] == "WEB-CLICKJACK"
+    assert "frame-ancestors" in row["recommendation"]
+    assert "/" in row["evidence"]
+    # The finding is still in the main list, so the report loses nothing.
+    assert result["findings"][0]["id"] == "z9"
+
+
+def test_attack_paths_carry_supporting_evidence():
+    result = run_playbook("example.com", "decepticon", scan_result=_scan(FINDINGS))
+    refs = [ref for path in result["attack_paths"] for ref in path["supporting_findings"]]
+    assert refs
+    assert all("evidence" in ref and "check_id" in ref for ref in refs)
+    assert any(ref["evidence"] for ref in refs)
+
+
+def test_coverage_reports_what_was_not_tested():
+    checks = [{"type": "https_head", "status": "passed", "evidence": {}},
+              {"type": "http_head", "status": "failed", "evidence": {"reason": "TimeoutError"}}]
+    result = run_playbook("example.com", "pentest_ai", scan_result=_scan(checks=checks))
+    coverage = result["coverage"]
+    assert coverage["checks_run"] == 2
+    assert coverage["check_types"]["https_head"] == 1
+    assert coverage["failed_checks"][0] == {"type": "http_head", "reason": "TimeoutError"}
+    assert any("advanced tier" in item for item in coverage["not_tested"])
+    assert any("JavaScript" in item for item in coverage["not_tested"])
+    assert "never clean" in coverage["note"]
+    assert any(phase["id"] == "coverage" for phase in result["phases"])
+
+
+def test_advanced_playbook_has_no_tier_gap_note():
+    result = run_playbook("example.com", "strix", scan_result=_scan())
+    assert not any("advanced tier" in item for item in result["coverage"]["not_tested"])
 
 
 def test_redteam_api_endpoints(monkeypatch):

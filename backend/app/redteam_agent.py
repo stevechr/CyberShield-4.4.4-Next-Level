@@ -93,6 +93,7 @@ _PHASE_TEXT = {
     "compliance": ("Compliance context", "Indicative control mapping for triage, not an audit or a certification."),
     "ai": ("AI review", "Optional bounded LLM specialists review the evidence when a provider is configured; output is advisory."),
     "remediation": ("Remediation priorities", "Findings are ordered by severity with the scanner's own fix guidance."),
+    "coverage": ("Coverage ledger", "What ran, what failed and what was not tested, so gaps are explicit instead of assumed clean."),
     "report": ("Report assembly", "Structured JSON report with evidence, limits and safety notes."),
 }
 
@@ -167,6 +168,12 @@ MITRE_RULES = (
      "pattern": re.compile(r"\bspf\b|\bdmarc\b|\bdkim\b|spoof|mta-sts|\bsmtp\b|exchange", re.I)},
     {"id": "T1021", "name": "Remote Services", "tactic": "Lateral Movement",
      "pattern": re.compile(r"\brdp\b|\bssh\b|\bsmb\b|exchange|database|mysql|redis|\bport\b|service", re.I)},
+    {"id": "T1133", "name": "External Remote Services", "tactic": "Initial Access",
+     "pattern": re.compile(r"\bvpn\b|remote desktop|\brdp\b|exchange|\bssh\b|\bsmb\b|citrix|rdweb", re.I)},
+    {"id": "T1213", "name": "Data from Information Repositories", "tactic": "Collection",
+     "pattern": re.compile(r"swagger|openapi|graphql|api doc|directory listing|exposed (?:file|path|backup)", re.I)},
+    {"id": "T1596", "name": "Search Open Technical Databases", "tactic": "Reconnaissance",
+     "pattern": re.compile(r"robots\.txt|sitemap|\.git\b|backup file|archive|public repository", re.I)},
     {"id": "T1046", "name": "Network Service Discovery", "tactic": "Discovery",
      "pattern": re.compile(r"port inventory|open port|service inventory|banner inventory", re.I)},
     {"id": "T1505", "name": "Server Software Component", "tactic": "Persistence",
@@ -176,28 +183,46 @@ MITRE_RULES = (
 )
 
 
+def _evidence_ref(finding: dict, limit: int = 160) -> dict:
+    return {"id": str(finding.get("id") or ""), "title": str(finding.get("title") or ""),
+            "severity": str(finding.get("severity") or "info"),
+            "check_id": str(finding.get("check_id") or ""),
+            "evidence": str(finding.get("evidence") or "")[:limit]}
+
+
 def map_mitre(findings: list[dict]) -> dict:
-    """Map finding text to ATT&CK techniques, keeping the supporting evidence."""
+    """Map finding text to ATT&CK techniques, and keep what mapped nowhere.
+
+    Every finding ends up either under a technique or in ``unmapped_findings``,
+    so nothing is silently dropped from the report.
+    """
     techniques: dict[str, dict] = {}
+    unmapped: list[dict] = []
     for finding in findings:
         text = " ".join((finding["title"], finding["description"], finding["evidence"], finding["recommendation"]))
+        matched = False
         for rule in MITRE_RULES:
             if not rule["pattern"].search(text):
                 continue
+            matched = True
             entry = techniques.setdefault(rule["id"], {
                 "id": rule["id"], "name": rule["name"], "tactic": rule["tactic"],
                 "count": 0, "findings": [],
             })
             entry["count"] += 1
             if len(entry["findings"]) < MAX_TECHNIQUE_FINDINGS:
-                entry["findings"].append({"id": finding["id"], "title": finding["title"],
-                                          "severity": finding["severity"]})
+                entry["findings"].append(_evidence_ref(finding))
+        if not matched:
+            unmapped.append({**_evidence_ref(finding, 240),
+                             "recommendation": finding["recommendation"][:200]})
     ranked = sorted(techniques.values(), key=lambda row: (
         min(SEVERITY.get(item["severity"], 9) for item in row["findings"]), row["id"]))
     return {
         "techniques": ranked,
         "technique_count": len(ranked),
         "tactics": sorted({row["tactic"] for row in ranked}),
+        "unmapped_findings": unmapped[:50],
+        "unmapped_count": len(unmapped),
         "note": "Indicative mapping from scanner evidence to ATT&CK techniques. It does not show that any technique was executed.",
     }
 
@@ -249,7 +274,9 @@ def build_attack_paths(findings: list[dict], mitre: dict) -> list[dict]:
         for technique_id in matched:
             for item in present[technique_id]["findings"]:
                 supporting.setdefault(item["id"], {"id": item["id"], "title": item["title"],
-                                                   "severity": item["severity"]})
+                                                   "severity": item["severity"],
+                                                   "check_id": item.get("check_id", ""),
+                                                   "evidence": item.get("evidence", "")})
         rows = list(supporting.values())
         worst = min((SEVERITY.get(item["severity"], 9) for item in rows), default=9)
         severity = next((name for name, rank in SEVERITY.items() if rank == worst), "info")
@@ -290,7 +317,39 @@ def _remediation(findings: list[dict]) -> list[dict]:
     rows = [f for f in findings if f["severity"] != "info" and f["recommendation"]]
     rows = sorted(rows, key=lambda f: SEVERITY.get(f["severity"], 9))
     return [{"finding_id": f["id"], "severity": f["severity"], "title": f["title"],
-             "action": f["recommendation"]} for f in rows[:15]]
+             "evidence": f["evidence"][:240], "action": f["recommendation"]} for f in rows[:15]]
+
+
+_NOT_TESTED_BASE = (
+    "Client-side JavaScript execution: the scanner reads HTTP responses, it does not run a browser.",
+    "Authenticated business logic and multi-step workflows: need a test account and agreed rules of engagement.",
+    "Source code, repository secrets and malware: use the source/ZIP audit tools; a hostname scan cannot see them.",
+    "Credential attacks or exploitation of any kind: deliberately out of scope for these playbooks.",
+)
+
+
+def _coverage(scan_result: dict, playbook: Playbook) -> dict:
+    """State what actually ran, what failed, and what was not tested."""
+    checks = [c for c in (scan_result.get("checks") or []) if isinstance(c, dict)]
+    by_type: dict[str, int] = {}
+    failed = []
+    for check in checks:
+        ctype = _clean(check.get("type") or "unknown", 40)
+        by_type[ctype] = by_type.get(ctype, 0) + 1
+        if str(check.get("status") or "").lower() == "failed":
+            evidence = check.get("evidence")
+            reason = evidence.get("reason") if isinstance(evidence, dict) else ""
+            failed.append({"type": ctype, "reason": _clean(reason, 80)})
+    not_tested = list(_NOT_TESTED_BASE)
+    if playbook.depth == "standard":
+        not_tested.insert(0, "TLS protocol/cipher audit and TCP port inventory: advanced tier only (use Red Team Agent or Strix).")
+    return {
+        "checks_run": len(checks),
+        "check_types": by_type,
+        "failed_checks": failed[:20],
+        "not_tested": not_tested,
+        "note": "Coverage is reported, not assumed: a check that did not run is unknown, never clean.",
+    }
 
 
 def _ai_review(hostname: str, depth: str, scan_result: dict) -> dict:
@@ -359,6 +418,7 @@ def run_playbook(hostname: str, playbook_id: str = "red_team_agent",
 
     remediation = _remediation(findings) if "remediation" in playbook.stages else None
     ai_review = _ai_review(hostname, playbook.depth, scan_result) if "ai" in playbook.stages else None
+    coverage = _coverage(scan_result, playbook)
 
     phases = [
         {"id": "scope", "name": _PHASE_TEXT["scope"][0], "status": "passed", "detail": _PHASE_TEXT["scope"][1]},
@@ -384,6 +444,8 @@ def run_playbook(hostname: str, playbook_id: str = "red_team_agent",
     if remediation is not None:
         phases.append({"id": "remediation", "name": _PHASE_TEXT["remediation"][0], "status": "completed",
                        "detail": f"{_PHASE_TEXT['remediation'][1]} Items: {len(remediation)}."})
+    phases.append({"id": "coverage", "name": _PHASE_TEXT["coverage"][0], "status": "completed",
+                   "detail": f"{_PHASE_TEXT['coverage'][1]} Checks: {coverage['checks_run']}, not tested: {len(coverage['not_tested'])}."})
     phases.append({"id": "report", "name": _PHASE_TEXT["report"][0], "status": "completed", "detail": _PHASE_TEXT["report"][1]})
 
     return {
@@ -410,6 +472,7 @@ def run_playbook(hostname: str, playbook_id: str = "red_team_agent",
         "compliance": compliance,
         "remediation_priorities": remediation,
         "ai_review": ai_review,
+        "coverage": coverage,
         "safety": {
             "authorization": "The caller must confirm they are authorized to assess the target.",
             "exploitation": "No exploit code is executed. Checks are the existing read-only, bounded scanner probes.",

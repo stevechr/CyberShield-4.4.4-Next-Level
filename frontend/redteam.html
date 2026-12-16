@@ -79,6 +79,8 @@
       <button class="btn secondary" id="rtDownloadJson" type="button">Download Report JSON</button>
     </div>
     <div class="checks-grid" id="rtRiskGrid"></div>
+    <h3 style="margin:18px 0 10px">Coverage</h3>
+    <div id="rtCoverage"></div>
     <h3 style="margin:18px 0 10px">Execution phases</h3>
     <div id="rtPhases"></div>
     <div id="rtMitreSection"><h3 style="margin:18px 0 10px">MITRE ATT&amp;CK mapping</h3><div id="rtMitre"></div></div>
@@ -170,17 +172,31 @@ function renderResult(data){
     ["critical","high","medium","low","info"].map(s=>`<div class="check-cell"><div><b>${esc(s[0].toUpperCase()+s.slice(1))}</b><div class="muted small">${esc(counts[s]||0)} finding(s)</div></div></div>`).join("")+
     `<div class="check-cell"><div><b>Target IP</b><div class="muted small">${esc((data.target||{}).primary_ip||"not resolved")}</div></div></div>`;
 
-  document.getElementById("rtPhases").innerHTML=(data.phases||[]).map(p=>{
-    const status=String(p.status||"completed").toLowerCase().replace(/[^a-z_]/g,"");
+  const cov=data.coverage;
+  document.getElementById("rtCoverage").innerHTML=cov?
+    `<div class="checks-grid">
+      <div class="check-cell"><div><b>Checks run</b><div class="muted small">${esc(cov.checks_run||0)}</div></div></div>
+      ${Object.entries(cov.check_types||{}).map(([k,v])=>`<div class="check-cell"><div><b>${esc(k.replaceAll("_"," "))}</b><div class="muted small">${esc(v)} check(s)</div></div></div>`).join("")}
+    </div>
+    ${(cov.failed_checks||[]).length?`<div class="notice" style="margin-bottom:8px"><b>Checks that failed:</b> ${cov.failed_checks.map(f=>esc(f.type+(f.reason?(" ("+f.reason+")"):""))).join(", ")}</div>`:""}
+    <div class="notice"><b>Not tested:</b><ul style="margin:6px 0 0 18px">${(cov.not_tested||[]).map(x=>`<li>${esc(x)}</li>`).join("")}</ul></div>
+    <p class="muted small">${esc(cov.note||"")}</p>`
+    :'<div class="notice">No coverage data returned.</div>';
+
+  document.getElementById("rtPhases").innerHTML=(data.phases||[]).map(p=>{    const status=String(p.status||"completed").toLowerCase().replace(/[^a-z_]/g,"");
     return `<div class="phase"><span class="dot ${esc(status)}"></span><div><b>${esc(p.name)}</b> <span class="pill">${esc(p.status||"completed")}</span><div class="muted small">${esc(p.detail||"")}</div></div></div>`;
   }).join("");
 
   const mitre=data.mitre;
   if(mitre){show("rtMitreSection");
     const rows=mitre.techniques||[];
-    document.getElementById("rtMitre").innerHTML=rows.length?rows.map(t=>`<div class="tech-row"><b>${esc(t.id)}</b><span>${esc(t.name)}<span class="tactic muted small" style="display:block">${esc(t.tactic)}</span></span><span class="muted small">${(t.findings||[]).slice(0,2).map(f=>esc(f.title)).join(" · ")||""}</span><span class="pill">${esc(t.count)}</span></div>`).join("")+
-      `<p class="muted small" style="margin-top:10px">${esc(mitre.note||"")}</p>`
-      :'<div class="notice">No ATT&CK technique matched the evidence.</div>';
+    const unmapped=mitre.unmapped_findings||[];
+    const evidenceBlock=list=>`<details class="muted small" style="margin:-4px 0 10px"><summary>Evidence (${list.length})</summary>${list.map(f=>`<div style="padding:5px 0;border-bottom:1px solid var(--line)"><b>${esc(f.title)}</b> <span class="pill">${esc(f.severity)}</span> <span class="muted small">${esc(f.check_id||"")}</span><pre style="white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0 0">${esc(f.evidence||"no structured evidence")}</pre></div>`).join("")}</details>`;
+    document.getElementById("rtMitre").innerHTML=
+      (rows.length?rows.map(t=>`<div class="tech-row"><b>${esc(t.id)}</b><span>${esc(t.name)}<span class="tactic muted small" style="display:block">${esc(t.tactic)}</span></span><span class="muted small">${(t.findings||[]).slice(0,2).map(f=>esc(f.title)).join(" · ")||""}</span><span class="pill">${esc(t.count)}</span></div>`+evidenceBlock(t.findings||[])).join("")+
+        `<p class="muted small" style="margin-top:10px">${esc(mitre.note||"")}</p>`
+        :'<div class="notice">No ATT&CK technique matched the evidence.</div>')+
+      (unmapped.length?`<h4 style="margin:14px 0 8px">Unmapped evidence (${esc(mitre.unmapped_count)})</h4><p class="muted small">These findings matched no ATT&CK rule. They are kept here instead of being dropped.</p>`+unmapped.map(f=>`<div class="finding-row ${sevClass(f.severity)}"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><b>${esc(f.title)}</b><span class="pill">${esc(f.severity)}</span></div><div class="muted small">${esc(f.check_id||"")}</div><pre class="muted small" style="white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0 0">${esc(f.evidence||"no structured evidence")}</pre>${f.recommendation?'<div class="small" style="margin-top:4px"><b>Fix:</b> '+esc(f.recommendation)+'</div>':''}</div>`).join(""):"");
   } else hide("rtMitreSection");
 
   const paths=data.attack_paths;
@@ -190,7 +206,7 @@ function renderResult(data){
         <div class="muted small" style="margin:6px 0"><b>Objective:</b> ${esc(p.objective)}</div>
         <div class="small"><b>Techniques:</b> ${(p.techniques||[]).map(t=>esc(t.id+" "+t.name)).join(", ")}</div>
         <ol class="muted small" style="margin:8px 0 8px 18px">${(p.steps||[]).map(s=>`<li>${esc(s)}</li>`).join("")}</ol>
-        <div class="small"><b>Supporting evidence:</b> ${(p.supporting_findings||[]).map(f=>esc(f.title)).join("; ")||"none"}</div>
+        <details class="muted small" style="margin-top:6px"><summary>Supporting evidence (${esc(p.supporting_count||0)})</summary>${(p.supporting_findings||[]).map(f=>`<div style="padding:5px 0;border-bottom:1px solid var(--line)"><b>${esc(f.title)}</b> <span class="pill">${esc(f.severity)}</span> <span class="muted small">${esc(f.check_id||"")}</span><pre style="white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0 0">${esc(f.evidence||"no structured evidence")}</pre></div>`).join("")}</details>
         <div class="notice" style="margin-top:8px"><b>Safe next step:</b> ${esc(p.safe_next_step)}</div>
       </div>`).join("")
       :'<div class="notice">No attack-path hypothesis was formed from this evidence.</div>';
@@ -213,7 +229,7 @@ function renderResult(data){
 
   const rem=data.remediation_priorities;
   if(rem){show("rtRemediationSection");
-    document.getElementById("rtRemediation").innerHTML=rem.length?rem.map(x=>`<div class="finding-row ${sevClass(x.severity)}"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><b>${esc(x.title)}</b><span class="pill">${esc(x.severity)}</span></div><div class="small" style="margin-top:6px">${esc(x.action)}</div></div>`).join(""):'<div class="notice">No remediation items.</div>';
+    document.getElementById("rtRemediation").innerHTML=rem.length?rem.map(x=>`<div class="finding-row ${sevClass(x.severity)}"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><b>${esc(x.title)}</b><span class="pill">${esc(x.severity)}</span></div><div class="small" style="margin-top:6px">${esc(x.action)}</div>${x.evidence?`<pre class="muted small" style="white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0 0">${esc(x.evidence)}</pre>`:""}</div>`).join(""):'<div class="notice">No remediation items.</div>';
   } else hide("rtRemediationSection");
 
   const findings=data.findings||[];

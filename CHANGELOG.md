@@ -1,3 +1,10 @@
+## Red-team evidence completeness (2026-12-16)
+
+- Every finding now lands somewhere in the report: ATT&CK-mapped or listed under `unmapped_findings` with its check id, evidence and fix.
+- Techniques, attack paths and remediation items reference their supporting findings with the evidence excerpt.
+- New coverage ledger per run: checks run and their types, failed checks with reasons, and an explicit not-tested list (client-side JavaScript, authenticated business logic, source/malware, credential attacks, plus the advanced-only checks on standard playbooks). A check that did not run is unknown, never clean.
+- Four more tests; full suite: 332 passed, 1 skipped.
+
 ## AI red-team playbooks (2026-12-16)
 
 - Five native playbooks inspired by public AI red-team projects: Red Team Agent, Pentest AI, Strix, Decepticon and RTG Red OS Arsenal. They are CyberShield profiles, not bundled third-party agent code.

@@ -36,6 +36,23 @@ credentials in files, session theft, adversary-in-the-middle, brute force, valid
 accounts, file discovery, host and network reconnaissance, phishing, remote
 services, service discovery, server components and MFA interception.
 
+A finding that matches no rule is returned under `unmapped_findings` with its
+check id, severity, evidence and fix, so nothing is silently dropped. Every
+technique and path references its supporting findings with their evidence.
+
+## Coverage ledger
+
+Each report states what actually ran instead of assuming it:
+
+- checks run and their types
+- checks that failed, with the reason
+- what was not tested and why: client-side JavaScript execution,
+  authenticated business logic, source code and malware, credential attacks or
+  exploitation, and (for standard-tier playbooks) the TLS protocol/cipher audit
+  and TCP port inventory
+
+A check that did not run is unknown, never clean.
+
 ## Attack paths
 
 Paths chain techniques such as exposed artifact to credential recovery, or
