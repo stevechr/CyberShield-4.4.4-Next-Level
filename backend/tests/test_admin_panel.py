@@ -213,7 +213,7 @@ def test_desktop_downloads_are_counted(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
 
     anonymous = TestClient(app)
-    assert anonymous.get("/api/desktop/setup", follow_redirects=False).status_code == 401
+    assert anonymous.get("/api/desktop/setup", follow_redirects=False).status_code in (307, 302)
 
     response = client.get("/api/desktop/setup", follow_redirects=False)
     assert response.status_code in (307, 302)

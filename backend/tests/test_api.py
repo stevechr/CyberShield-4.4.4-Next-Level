@@ -356,16 +356,15 @@ def test_desktop_downloads_and_version(tmp_path, monkeypatch):
         assert c.get("/api/desktop/agent").status_code == 404
         assert c.get("/api/desktop/guard/windows").status_code == 404
         assert "macos" not in v["platforms"]
-        # Downloads are gated behind the same sign-in as scans.
-        assert c.get("/api/desktop/download/linux", follow_redirects=False).status_code == 401
-        assert c.get("/api/desktop/setup", follow_redirects=False).status_code == 401
-        link = accounts.request_magic_link("person@example.com")["development_link"]
-        _, session = accounts.verify_magic_link(link.split("magic=")[1])
-        c.cookies.set(accounts.SESSION_COOKIE, session)
+        # Downloads are open to everyone; signing in only records the download.
         linux = c.get("/api/desktop/download/linux", follow_redirects=False)
         assert linux.status_code == 307 and linux.headers["location"] == VA_LINUX_RELEASE_URL
         setup = c.get("/api/desktop/setup", follow_redirects=False)
         assert setup.status_code == 307 and setup.headers["location"] == SETUP_RELEASE_URL
+        link = accounts.request_magic_link("person@example.com")["development_link"]
+        _, session = accounts.verify_magic_link(link.split("magic=")[1])
+        c.cookies.set(accounts.SESSION_COOKIE, session)
+        assert c.get("/api/desktop/setup", follow_redirects=False).status_code == 307
         assert c.get("/api/desktop/download/script").status_code == 404
         assert c.get("/api/desktop/download/all").status_code == 404
         assert c.get("/api/desktop/download/macos").status_code == 404
@@ -373,16 +372,15 @@ def test_desktop_downloads_and_version(tmp_path, monkeypatch):
         assert c.get("/api/desktop/download/nope").status_code == 404
 
 
-def test_download_files_require_signin_except_terms(tmp_path, monkeypatch):
+def test_download_files_are_public(tmp_path, monkeypatch):
     import app.user_monitoring as accounts
     monkeypatch.setattr(accounts, "_DB", str(tmp_path / "monitoring.sqlite3"))
     accounts.init_db()
     with client() as c:
-        # The installer terms and checksums stay readable before sign-in.
+        # Terms, checksums and the app archive are all readable without sign-in.
         assert c.get("/downloads/EULA.txt").status_code == 200
         assert c.get("/downloads/SHA256SUMS-windows.txt").status_code == 200
-        # The actual app archive needs a signed-in visitor.
-        assert c.get("/downloads/CybersoftShield-Linux.tar.gz").status_code == 401
+        assert c.get("/downloads/CybersoftShield-Linux.tar.gz").status_code == 200
         assert c.get("/downloads/missing-file.zip").status_code == 404
 
 

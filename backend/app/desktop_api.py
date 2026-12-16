@@ -16,12 +16,9 @@ router = APIRouter(prefix="/api/desktop", tags=["desktop-va-tool"])
 downloads_router = APIRouter(tags=["desktop-va-tool"])
 
 
-def signed_in_user(request: Request) -> dict:
-    """Downloads are tied to the same signed-in session as scans on the website."""
-    user = accounts.user_from_session(request.cookies.get(accounts.SESSION_COOKIE, ""))
-    if not user:
-        raise HTTPException(401, "Sign in with Google to download the desktop app.")
-    return user
+def optional_user(request: Request) -> dict | None:
+    """Downloads are public; a signed-in visitor is recorded for the admin panel."""
+    return accounts.user_from_session(request.cookies.get(accounts.SESSION_COOKIE, ""))
 
 
 class LicenseIssueIn(BaseModel):
@@ -155,7 +152,7 @@ def _client_ip(request: Request) -> str:
 
 
 @router.get("/setup")
-def download_windows_setup(request: Request, user: dict = Depends(signed_in_user)):
+def download_windows_setup(request: Request, user: dict | None = Depends(optional_user)):
     """Redirect to the current Windows setup wizard published as a release asset."""
     accounts.record_download(user, "windows", "CybersoftShield-Setup.exe",
                             _client_ip(request), request.headers.get("user-agent", ""))
@@ -163,7 +160,7 @@ def download_windows_setup(request: Request, user: dict = Depends(signed_in_user
 
 
 @router.get("/download/{platform_name}")
-def download_desktop_tool(platform_name: str, request: Request, user: dict = Depends(signed_in_user)):
+def download_desktop_tool(platform_name: str, request: Request, user: dict | None = Depends(optional_user)):
     """Redirect to the Linux desktop VA package (Windows uses the setup installer)."""
     plat = platform_name.lower().strip()
     if plat == "linux":
@@ -183,10 +180,8 @@ def download_file(file_path: str, request: Request):
     if DOWNLOADS_DIR.resolve() not in target.parents or not target.is_file():
         raise HTTPException(404, "File not found.")
     public = target.name == "EULA.txt" or target.name.startswith("SHA256SUMS")
-    user = accounts.user_from_session(request.cookies.get(accounts.SESSION_COOKIE, ""))
-    if not public and not user:
-        raise HTTPException(401, "Sign in with Google to download the desktop app.")
     if not public:
+        user = accounts.user_from_session(request.cookies.get(accounts.SESSION_COOKIE, ""))
         accounts.record_download(user, target.suffix.lstrip(".") or "file", target.name,
                                 _client_ip(request), request.headers.get("user-agent", ""))
     return FileResponse(target)
