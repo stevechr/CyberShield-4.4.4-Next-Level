@@ -120,6 +120,22 @@ SMTP_STARTTLS=true
 
 Only exact configured domains and their subdomains are accepted. Public IPs, localhost, private targets, unlisted domains, and URL credentials remain blocked by the scanner's target validation. Scheduling is limited to 6-168 hours and 25 active jobs. Baseline and Deep scopes are supported; Full port inventory is intentionally excluded from unattended scheduling. The Docker Compose setup mounts a persistent volume at `/data`. Back up this volume.
 
+### Durable storage (Supabase or any Postgres)
+
+SQLite is the default and needs no setup. On an ephemeral host (Vercel), accounts, sessions, monitoring history and the admin panel reset when the instance restarts. Set one variable to keep them:
+
+```dotenv
+SUPABASE_DATABASE_URL=postgresql://postgres.<ref>:<password>@<region>.pooler.supabase.com:6543/postgres
+```
+
+The same SQL runs on Postgres through `backend/app/db.py`, with rows readable by name and index exactly as before. The value is a server-side secret: never put it in frontend code, the repo, or a shared table. To move existing local data across, run once from `backend/`:
+
+```bash
+SUPABASE_DATABASE_URL=postgresql://... python -m app.storage_migration --sqlite ./data/cybershield-automation.sqlite3
+```
+
+The tool creates the schema with the services' own migrations and copies rows without overwriting anything, so it is safe to run again. Use `--dry-run` first to see what would be copied.
+
 Create a recurring monitor (the owner token is sent as a header, never in a URL):
 
 ```bash

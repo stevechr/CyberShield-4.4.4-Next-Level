@@ -819,19 +819,18 @@ def reserve_scan(user_id: str, limit: int) -> bool:
     now = _now_iso()
     con = _connect()
     try:
-        con.execute("BEGIN IMMEDIATE")
-        row = con.execute(
-            "SELECT scans FROM user_monitoring_scan_usage WHERE user_id=?", (user_id,)
-        ).fetchone()
-        if row and int(row["scans"]) >= limit:
-            con.rollback()
-            return False
-        con.execute(
+        # One guarded upsert instead of read-then-write: the row lock makes it
+        # atomic on Postgres, and SQLite's own lock serializes it locally.
+        cur = con.execute(
             """INSERT INTO user_monitoring_scan_usage(user_id, scans, first_scan_at, last_scan_at)
                VALUES(?, 1, ?, ?)
-               ON CONFLICT(user_id) DO UPDATE SET scans=scans+1, last_scan_at=excluded.last_scan_at""",
-            (user_id, now, now),
+               ON CONFLICT(user_id) DO UPDATE SET scans=scans+1, last_scan_at=excluded.last_scan_at
+               WHERE user_monitoring_scan_usage.scans < ?""",
+            (user_id, now, now, limit),
         )
+        if cur.rowcount == 0:
+            con.rollback()
+            return False
         con.commit()
         return True
     finally:

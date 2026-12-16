@@ -267,20 +267,39 @@ class _Cursor:
 
 
 class PgConnection:
-    def __init__(self, raw):
+    def __init__(self, raw, url: str = ""):
         self._raw = raw
+        self._url = url
 
     def _normalize(self, params):
         # Flags are stored as INTEGER columns, so a Python bool must arrive as 1/0.
         return tuple(int(p) if isinstance(p, bool) else p for p in params)
 
+    def _run(self, statement, params):
+        cursor = self._raw.cursor()
+        # pg8000 branches on len(args), so an empty tuple is required, not None.
+        cursor.execute(statement, self._normalize(params) if params else ())
+        return _Cursor(cursor)
+
     def execute(self, sql: str, params=()):
         statement = prepare(sql, params)
         if statement is None:
             return _Cursor(_EmptyCursor())
-        cursor = self._raw.cursor()
-        cursor.execute(statement, self._normalize(params) if params else None)
-        return _Cursor(cursor)
+        try:
+            return self._run(statement, params)
+        except Exception as exc:  # noqa: BLE001 - retried once on a dead socket
+            if not _is_connection_error(exc) or not self._url:
+                raise
+            # A pooled connection may have been closed by the server while it
+            # sat idle. Discard it and retry once on a fresh connection.
+            _discard(self._raw)
+            try:
+                self._raw.close()
+            except Exception:  # noqa: BLE001 - already dead
+                pass
+            self._raw = _open_pg(self._url)
+            _cache()[self._url] = self._raw
+            return self._run(statement, params)
 
     def executemany(self, sql: str, rows):
         statement = prepare(sql, rows[0] if rows else ())
@@ -336,20 +355,35 @@ class PgConnection:
         return False
 
 
-def _connect_postgres(url: str) -> PgConnection:
+def _cache() -> dict:
     cache = getattr(_STATE, "connections", None)
     if cache is None:
         cache = _STATE.connections = {}
+    return cache
+
+
+def _connect_postgres(url: str) -> PgConnection:
+    cache = _cache()
     raw = cache.get(url)
     if raw is not None and getattr(raw, "closed", False) is False:
-        return PgConnection(raw)
+        return PgConnection(raw, url)
     raw = _open_pg(url)
     cache[url] = raw
-    return PgConnection(raw)
+    return PgConnection(raw, url)
+
+
+def _is_connection_error(exc: Exception) -> bool:
+    if isinstance(exc, OSError):
+        return True
+    try:
+        from pg8000.exceptions import InterfaceError  # noqa: PLC0415 - optional dependency
+    except ImportError:  # pragma: no cover - depends on install
+        return False
+    return isinstance(exc, InterfaceError)
 
 
 def _discard(raw) -> None:
-    cache = getattr(_STATE, "connections", {}) or {}
+    cache = _cache()
     for key, value in list(cache.items()):
         if value is raw:
             cache.pop(key, None)

@@ -176,6 +176,48 @@ def test_booleans_arrive_as_integers(fake_pg):
     assert params == (1, "x")
 
 
+def test_no_params_is_an_empty_tuple_not_none(fake_pg):
+    # pg8000 calls len(args), so None would raise TypeError.
+    con = db.connect("ignored.sqlite3")
+    con.execute("SELECT 1")
+    _, params = fake_pg[0].log[0]
+    assert params == ()
+
+
+def test_dead_cached_connection_is_replaced_once(monkeypatch):
+    db._STATE.connections = {}
+    attempts = []
+
+    class FlakyCursor(_FakeCursor):
+        def execute(self, statement, params=None):
+            attempts.append(statement)
+            if len(attempts) == 1:
+                raise OSError("connection reset by peer")
+            super().execute(statement, params)
+
+    class FlakyConnection(_FakeConnection):
+        def cursor(self):
+            return FlakyCursor(self.log, {})
+
+    opened = []
+
+    def open_pg(url):
+        raw = FlakyConnection()
+        opened.append(raw)
+        return raw
+
+    monkeypatch.setattr(db, "_open_pg", open_pg)
+    monkeypatch.setenv("SUPABASE_DATABASE_URL", "postgresql://u:p@example.test/postgres")
+    try:
+        con = db.connect("ignored.sqlite3")
+        con.execute("SELECT 1")
+        assert len(attempts) == 2  # failed once, retried once
+        assert len(opened) == 2    # second, healthy connection
+        assert db._STATE.connections["postgresql://u:p@example.test/postgres"] is opened[1]
+    finally:
+        db._STATE.connections = {}
+
+
 def test_context_manager_commits_and_keeps_connection(fake_pg):
     with db.connect("ignored.sqlite3") as con:
         con.execute("SELECT 1")
