@@ -293,4 +293,8 @@ def test_thorough_flag_is_used_and_kept_on_retest(tmp_path, monkeypatch):
                              json={"confirmed_authorised": True})
         assert retest.status_code == 200, retest.text
         assert retest.json()["result"]["playbook"]["thorough"] is True
+        trend = client.get("/api/redteam/history/trend?hostname=example.com")
+        assert trend.status_code == 200, trend.text
+        assert trend.json()["runs"] == 2
+        assert len(trend.json()["series"]) == 2
     assert seen == [("advanced-scan", True), ("advanced-scan", True)]

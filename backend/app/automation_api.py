@@ -17,7 +17,7 @@ def owner_guard(x_cybershield_token: str = Header(default="")):
 
 class JobIn(BaseModel):
     hostname: str = Field(min_length=4, max_length=500)
-    scope: str = Field(default="baseline", pattern="^(baseline|deep)$")
+    scope: str = Field(default="baseline", pattern="^(baseline|deep|redteam)$")
     interval_hours: int = Field(default=24, ge=6, le=168)
     uptime_interval_minutes: int = Field(default=5, ge=1, le=60)
     confirmed_authorised: bool = False

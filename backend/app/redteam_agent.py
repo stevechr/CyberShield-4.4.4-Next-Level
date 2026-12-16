@@ -606,3 +606,61 @@ def compare_playbook_runs(previous: dict, current: dict | None) -> dict:
         "note": ("A retest re-runs the same playbook and compares the evidence. "
                  "No path is automatically marked validated or fixed; a human confirms it."),
     }
+
+
+_RISK_SCORE = {"critical": 4, "high": 3, "moderate": 2, "low": 1,
+               "no_confirmed_findings": 0}
+
+
+def build_trend(runs: list[dict]) -> dict:
+    """Summarise saved runs of one asset over time, oldest to newest.
+
+    ``runs`` are history summaries (risk_rating, findings_count, paths_count).
+    The direction is a hint for triage, not a verdict: different playbooks or
+    depths are not strictly comparable, and the note says so.
+    """
+    points = []
+    for run in sorted(runs or [], key=lambda row: str(row.get("created_at") or "")):
+        rating = str(run.get("risk_rating") or "unknown").lower()
+        points.append({
+            "run_id": run.get("id"),
+            "at": run.get("created_at"),
+            "hostname": run.get("hostname"),
+            "playbook": run.get("playbook_name") or run.get("playbook"),
+            "risk_rating": rating,
+            "risk_score": _RISK_SCORE.get(rating),
+            "findings": int(run.get("findings_count") or 0),
+            "paths": int(run.get("paths_count") or 0),
+        })
+    playbooks = {str(row["playbook"]) for row in points if row["playbook"]}
+    result = {
+        "hostname": points[-1]["hostname"] if points else None,
+        "runs": len(points),
+        "series": points,
+        "direction": "not_enough_runs",
+        "delta_findings": None,
+        "delta_paths": None,
+        "first": points[0] if points else None,
+        "last": points[-1] if points else None,
+        "comparable_playbooks": len(playbooks) <= 1,
+        "note": ("Direction is a triage hint, not a verdict. A shorter run can look "
+                 "cleaner because it tested less: compare the coverage ledger too."),
+    }
+    if len(points) < 2:
+        return result
+    first, last = points[0], points[-1]
+    result["delta_findings"] = last["findings"] - first["findings"]
+    result["delta_paths"] = last["paths"] - first["paths"]
+    if first["risk_score"] is None or last["risk_score"] is None:
+        result["direction"] = "unknown"
+    elif last["risk_score"] > first["risk_score"]:
+        result["direction"] = "worsening"
+    elif last["risk_score"] < first["risk_score"]:
+        result["direction"] = "improving"
+    elif last["findings"] != first["findings"]:
+        result["direction"] = "worsening" if last["findings"] > first["findings"] else "improving"
+    else:
+        result["direction"] = "stable"
+    if not result["comparable_playbooks"]:
+        result["note"] += " These runs used different playbooks."
+    return result

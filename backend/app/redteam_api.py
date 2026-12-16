@@ -23,7 +23,7 @@ from app import user_monitoring as accounts
 from app.config import settings
 from app.free_scan_api import SIGN_IN_MESSAGE, sign_in_required
 from app.ratelimit import client_ip, enforce, enforce_rate_limit
-from app.redteam_agent import (RedTeamError, compare_playbook_runs,
+from app.redteam_agent import (RedTeamError, build_trend, compare_playbook_runs,
                                playbook_catalog, run_playbook)
 from app.redteam_report import render_report_html, render_report_pdf
 from app.resource_budget import acquire_scan_slot, release_scan_slot
@@ -169,6 +169,20 @@ def run_redteam(payload: RedTeamIn, request: Request):
 def list_history(request: Request, limit: int = 30):
     user = _require_user(request)
     return {"runs": history.list_runs(user["id"], limit=limit)}
+
+
+@router.get("/history/trend")
+def history_trend(request: Request, hostname: str = "", limit: int = 50):
+    """Risk and finding trend for one asset across its saved runs."""
+    user = _require_user(request)
+    runs = history.list_runs(user["id"], limit=limit)
+    wanted = hostname.strip().lower()
+    if wanted:
+        runs = [run for run in runs if str(run.get("hostname") or "").lower() == wanted]
+    trend = build_trend(runs)
+    if wanted:
+        trend["hostname"] = wanted
+    return trend
 
 
 @router.get("/history/{run_id}")

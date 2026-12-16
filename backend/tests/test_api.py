@@ -506,6 +506,14 @@ def test_automation_owner_auth_allowlist_and_schedule(monkeypatch, tmp_path):
         assert c.get("/api/automation/jobs", headers=headers).json()["jobs"][0]["id"] == job["id"]
         assert c.post(f"/api/automation/jobs/{job['id']}/pause", headers=headers).json()["enabled"] is False
         assert c.post(f"/api/automation/jobs/{job['id']}/resume", headers=headers).json()["enabled"] is True
+        scheduled = c.post("/api/automation/jobs", headers=headers, json={
+            "hostname": "example.com", "scope": "redteam", "interval_hours": 24,
+            "confirmed_authorised": True})
+        assert scheduled.status_code == 200, scheduled.text
+        assert scheduled.json()["scope"] == "redteam"
+        bad_scope = c.post("/api/automation/jobs", headers=headers, json={
+            "hostname": "example.com", "scope": "exploit", "confirmed_authorised": True})
+        assert bad_scope.status_code == 422
 
 
 def test_automation_executes_and_persists_findings(monkeypatch, tmp_path):
@@ -523,6 +531,33 @@ def test_automation_executes_and_persists_findings(monkeypatch, tmp_path):
     runs = automation.list_runs(job["id"])
     assert len(runs) == 1 and runs[0]["status"] == "completed"
     assert runs[0]["high_count"] == 1
+
+
+def test_automation_redteam_scope_runs_the_playbook(monkeypatch, tmp_path):
+    import app.automation_service as automation
+    import app.redteam_agent as redteam
+    db = tmp_path / "automation.sqlite3"
+    monkeypatch.setattr(automation, "_DB", str(db))
+    monkeypatch.setattr(automation, "_ALLOWED", ("example.com",))
+    seen = {}
+
+    def fake_playbook(host, playbook, **kwargs):
+        seen.update({"host": host, "playbook": playbook, **kwargs})
+        return {"run_id": "rt-123", "risk": {"rating": "high"},
+                "attack_paths": [{"id": "path-1"}], "coverage": {"checks_run": 3},
+                "findings": [{"fingerprint": "f1", "title": "Exposed service",
+                              "severity": "high"}]}
+
+    monkeypatch.setattr(redteam, "run_playbook", fake_playbook)
+    automation.init_db()
+    job = automation.create_job("example.com", "redteam", 24)
+    result = automation.execute_job(job["id"])
+    assert result["status"] == "completed"
+    assert result["high"] == 1
+    assert seen == {"host": "example.com", "playbook": "red_team_agent",
+                    "force_advanced": True}
+    stored = automation.list_runs(job["id"])[0]
+    assert stored["high_count"] == 1
 
 
 def test_automation_settings_use_documented_environment_names(monkeypatch):

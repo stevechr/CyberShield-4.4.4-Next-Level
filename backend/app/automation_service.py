@@ -284,13 +284,27 @@ def _execute_job(job_id: str) -> dict:
         raise ValueError("Target is no longer in the configured automation allowlist.")
     started = datetime.now(timezone.utc).isoformat()
     try:
-        scan = run_safe_assessment(job["hostname"])
-        findings = scan.get("findings", [])
-        if job["scope"] == "deep":
-            from app.va_deep import run_deep_va
-            scan = run_deep_va(job["hostname"], "standard-scan", scan)
+        redteam = None
+        if job["scope"] == "redteam":
+            # A scheduled red-team run uses the full playbook: advanced checks,
+            # ATT&CK mapping, paths, coverage and the advisory AI review.
+            from app.redteam_agent import run_playbook
+            redteam = run_playbook(job["hostname"], "red_team_agent", force_advanced=True)
+            scan = {"hostname": job["hostname"],
+                    "findings": redteam.get("findings", []),
+                    "risk": redteam.get("risk"),
+                    "attack_paths": redteam.get("attack_paths"),
+                    "coverage": redteam.get("coverage"),
+                    "redteam_run_id": redteam.get("run_id")}
+            findings = scan["findings"]
+        else:
+            scan = run_safe_assessment(job["hostname"])
             findings = scan.get("findings", [])
-        ai = run_agentic_analysis(job["hostname"], job["scope"], scan)
+            if job["scope"] == "deep":
+                from app.va_deep import run_deep_va
+                scan = run_deep_va(job["hostname"], "standard-scan", scan)
+                findings = scan.get("findings", [])
+        ai = None if redteam else run_agentic_analysis(job["hostname"], job["scope"], scan)
         result = {"hostname": job["hostname"], "scope": job["scope"], "scan": scan,
                   "agentic_assessment": ai, "automated": True}
         fingerprint = hashlib.sha256(json.dumps(sorted(f.get("fingerprint") or f.get("title", "") for f in findings)).encode()).hexdigest()

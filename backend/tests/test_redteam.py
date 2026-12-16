@@ -237,3 +237,39 @@ def test_redteam_api_rejects_private_targets(monkeypatch):
         response = client.post("/api/redteam/run", json={
             "hostname": "http://127.0.0.1", "confirmed_authorised": True})
         assert response.status_code == 422
+
+def test_build_trend_orders_runs_and_finds_the_direction():
+    from app.redteam_agent import build_trend
+    runs = [
+        {"id": "new", "created_at": "2026-02-01", "hostname": "example.com",
+         "playbook_name": "Strix", "risk_rating": "high", "findings_count": 6,
+         "paths_count": 2},
+        {"id": "old", "created_at": "2026-01-01", "hostname": "example.com",
+         "playbook_name": "Strix", "risk_rating": "critical", "findings_count": 10,
+         "paths_count": 4},
+    ]
+    trend = build_trend(runs)
+    assert [point["run_id"] for point in trend["series"]] == ["old", "new"]
+    assert trend["direction"] == "improving"
+    assert trend["delta_findings"] == -4
+    assert trend["delta_paths"] == -2
+    assert trend["comparable_playbooks"] is True
+
+
+def test_build_trend_is_honest_about_short_and_mixed_history():
+    from app.redteam_agent import build_trend
+    one = build_trend([{"id": "a", "created_at": "2026-01-01", "hostname": "x.test",
+                        "playbook_name": "Strix", "risk_rating": "low",
+                        "findings_count": 1, "paths_count": 0}])
+    assert one["direction"] == "not_enough_runs"
+    assert one["delta_findings"] is None
+
+    mixed = build_trend([
+        {"id": "a", "created_at": "2026-01-01", "hostname": "x.test",
+         "playbook_name": "Strix", "risk_rating": "low", "findings_count": 1, "paths_count": 0},
+        {"id": "b", "created_at": "2026-02-01", "hostname": "x.test",
+         "playbook_name": "Pentest AI", "risk_rating": "high", "findings_count": 5, "paths_count": 2},
+    ])
+    assert mixed["comparable_playbooks"] is False
+    assert "different playbooks" in mixed["note"]
+    assert mixed["direction"] == "worsening"

@@ -79,6 +79,7 @@
     <span class="eyebrow">SAVED RUNS · PRIVATE TO YOUR ACCOUNT</span>
     <p class="muted small" style="margin:8px 0 12px">Each signed-in run is kept with its evidence. Open one, export it as HTML or PDF, or retest it to see what changed.</p>
     <div id="rtHistoryList"></div>
+    <div id="rtTrend"></div>
   </div>
 
   <div class="results-card" id="rtResults">
@@ -324,6 +325,7 @@ async function loadHistory(){
           <button class="btn secondary" data-act="view" data-id="${esc(run.id)}" type="button">Open</button>
           <button class="btn secondary" data-act="html" data-id="${esc(run.id)}" type="button">HTML</button>
           <button class="btn secondary" data-act="pdf" data-id="${esc(run.id)}" type="button">PDF</button>
+          <button class="btn secondary" data-act="trend" data-host="${esc(run.hostname)}" type="button">Trend</button>
           ${run.parent_run_id?"":`<button class="btn secondary" data-act="retest" data-id="${esc(run.id)}" type="button">Retest</button>`}
           <button class="btn secondary" data-act="delete" data-id="${esc(run.id)}" type="button">Delete</button>
         </div>
@@ -335,9 +337,27 @@ async function loadHistory(){
   }
 }
 
+async function showTrend(host){
+  const box=document.getElementById("rtTrend");
+  box.innerHTML='<div class="notice">Loading trend…</div>';
+  try{
+    const r=await fetch(API+"/redteam/history/trend?hostname="+encodeURIComponent(host),{cache:"no-store"});
+    const d=await r.json().catch(()=>({}));
+    if(!r.ok) throw new Error(d.detail||("HTTP "+r.status));
+    if(!(d.series||[]).length){box.innerHTML='<div class="notice">No saved runs for this host yet.</div>';return;}
+    const dir={improving:"improving",worsening:"worsening",stable:"stable",unknown:"unclear",not_enough_runs:"not enough runs"}[d.direction]||d.direction;
+    const delta=d.delta_findings===null?"":(" · findings "+(d.delta_findings>=0?"+":"")+d.delta_findings);
+    box.innerHTML=`<div class="box" style="margin-top:12px"><span class="eyebrow">TREND · ${esc(host)}</span>
+      <p class="muted small" style="margin:8px 0">${esc(d.runs)} run(s) · ${esc(dir)}${esc(delta)}</p>
+      <div>${d.series.map(p=>`<div class="muted small">${esc(new Date(p.at).toLocaleString())} · ${esc(p.playbook||"")} · risk ${esc(String(p.risk_rating).replaceAll("_"," "))} · ${esc(p.findings)} finding(s) · ${esc(p.paths)} path(s)</div>`).join("")}</div>
+      <p class="muted small" style="margin:8px 0 0">${esc(d.note||"")}</p></div>`;
+  }catch(e){box.innerHTML='<div class="notice">Could not load the trend: '+esc(e.message)+'</div>';}
+}
+
 document.getElementById("rtHistoryList").addEventListener("click",async ev=>{
   const btn=ev.target.closest("button[data-act]"); if(!btn) return;
   const id=btn.dataset.id, act=btn.dataset.act;
+  if(act==="trend"){showTrend(btn.dataset.host);return;}
   if(act==="html"||act==="pdf"){window.open(reportUrl(id,act),"_blank","noopener");return;}
   if(act==="view"){
     try{

@@ -18,6 +18,8 @@ These complement the active engine and never read other users' data:
 * request smuggling: one ambiguous Content-Length/Transfer-Encoding request,
   with no smuggled second request;
 * mixed content: http:// subresources on already-fetched HTTPS pages;
+* DOM XSS: inline JavaScript that passes a browser-controlled source into an
+  HTML/code sink (static source-to-sink analysis, nothing is executed);
 * sensitive data: secrets accidentally rendered in crawled responses, masked;
 * IDOR surface: enumerable identifiers are listed, never requested with other IDs;
 * rate limiting: observed headers only, no request flooding.
@@ -491,6 +493,144 @@ def inspect_jwt_tokens(responses: list[dict], limit: int = 5) -> list[dict]:
     return findings
 
 
+_INLINE_SCRIPT_RE = re.compile(r"(?is)<script(?![^>]*\bsrc\s*=)[^>]*>(.*?)</script>")
+_EVENT_HANDLER_RE = re.compile(r"(?is)\bon[a-z]{3,}\s*=\s*(?:\"([^\"]*)\"|'([^']*)')")
+
+_DOM_SOURCES = (
+    (re.compile(r"location\s*\.\s*hash", re.I), "location.hash"),
+    (re.compile(r"location\s*\.\s*search", re.I), "location.search"),
+    (re.compile(r"location\s*\.\s*href", re.I), "location.href"),
+    (re.compile(r"document\s*\.\s*(?:URL|documentURI)", re.I), "document.URL"),
+    (re.compile(r"document\s*\.\s*referrer", re.I), "document.referrer"),
+    (re.compile(r"window\s*\.\s*name", re.I), "window.name"),
+    (re.compile(r"document\s*\.\s*cookie", re.I), "document.cookie"),
+)
+_MESSAGE_SOURCE_RE = re.compile(r"(?:\bevent|\be|\bmsg|\bmessage)\s*\.\s*data\b")
+
+_DOM_SINKS = (
+    (re.compile(r"\.\s*innerHTML\s*\+?=", re.I), "innerHTML"),
+    (re.compile(r"\.\s*outerHTML\s*\+?=", re.I), "outerHTML"),
+    (re.compile(r"document\s*\.\s*write(?:ln)?\s*\(", re.I), "document.write"),
+    (re.compile(r"\.\s*insertAdjacentHTML\s*\(", re.I), "insertAdjacentHTML"),
+    (re.compile(r"(?<![\w.$])eval\s*\(", re.I), "eval"),
+    (re.compile(r"(?<![\w.$])Function\s*\("), "Function"),
+    (re.compile(r"set(?:Timeout|Interval)\s*\(", re.I), "setTimeout/setInterval"),
+    (re.compile(r"\.\s*(?:html|append|prepend|after|before|replaceWith)\s*\(", re.I), "jQuery html/append"),
+    (re.compile(r"location\s*(?:\.\s*href)?\s*=(?!=)", re.I), "location assignment"),
+)
+# A sink fed through one of these is treated as handled, not reported.
+_DOM_SANITIZER_RE = re.compile(
+    r"escapeHtml|escape_html|sanitiz|DOMPurify|textContent|innerText|"
+    r"encodeURIComponent|encodeURI|htmlEncode|htmlspecialchars", re.I)
+_ASSIGNMENT_RE = re.compile(r"(?:var|let|const)?\s*([A-Za-z_$][\w$]*)\s*=\s*([^;\n]{0,200})")
+
+
+def _dom_blocks(body: str) -> list[tuple[str, str]]:
+    """Return (kind, code) pairs from inline scripts and event handlers."""
+    blocks = [("script", match.group(1)) for match in _INLINE_SCRIPT_RE.finditer(body)]
+    for match in _EVENT_HANDLER_RE.finditer(body):
+        code = match.group(1) if match.group(1) is not None else match.group(2)
+        if code:
+            blocks.append(("event handler", code))
+    return blocks
+
+
+def _dom_sources(code: str) -> list[tuple[str, int]]:
+    found = []
+    for regex, label in _DOM_SOURCES:
+        for match in regex.finditer(code):
+            found.append((label, match.start()))
+    if re.search(r"addEventListener\s*\(\s*['\"]message['\"]", code, re.I):
+        for match in _MESSAGE_SOURCE_RE.finditer(code):
+            found.append(("message event.data", match.start()))
+    return found
+
+
+def _statement_at(code: str, index: int, limit: int = 220) -> str:
+    end = len(code)
+    for stop in (";", "\n"):
+        position = code.find(stop, index)
+        if position != -1:
+            end = min(end, position)
+    return re.sub(r"\s+", " ", code[index:min(end, index + limit)]).strip()
+
+
+def scan_dom_xss(responses: list[dict], max_findings: int = 10) -> list[dict]:
+    """Statically trace browser-controlled sources into DOM/code sinks.
+
+    This reads the JavaScript that was already fetched. Nothing is executed and
+    no payload is sent, so a hit is a candidate for manual confirmation.
+    """
+    findings: list[dict] = []
+    seen: set[tuple[str, str, str]] = set()
+    for response in responses or []:
+        body = str(response.get("body") or "")
+        if not body or ("<script" not in body.lower() and "on" not in body.lower()):
+            continue
+        path = urlsplit(response.get("url") or "").path or "/"
+        for kind, code in _dom_blocks(body):
+            sources = _dom_sources(code)
+            if not sources:
+                continue
+            tainted: dict[str, str] = {}
+            for assignment in _ASSIGNMENT_RE.finditer(code):
+                variable, value = assignment.group(1), assignment.group(2)
+                source_in_value = next(
+                    (label for regex, label in _DOM_SOURCES if regex.search(value)), None)
+                if source_in_value:
+                    tainted[variable] = source_in_value
+                    continue
+                for other, label in tainted.items():
+                    if re.search(rf"\b{re.escape(other)}\b", value):
+                        tainted[variable] = label
+                        break
+            for regex, sink in _DOM_SINKS:
+                for match in regex.finditer(code):
+                    statement = _statement_at(code, match.start())
+                    if _DOM_SANITIZER_RE.search(statement):
+                        continue
+                    source = next(
+                        (label for source_regex, label in _DOM_SOURCES
+                         if source_regex.search(statement)), None)
+                    if (source is None
+                            and any(label == "message event.data" for label, _ in sources)
+                            and _MESSAGE_SOURCE_RE.search(statement)):
+                        source = "message event.data"
+                    via = "direct"
+                    if source is None:
+                        for variable, label in tainted.items():
+                            if re.search(rf"\b{re.escape(variable)}\b", statement):
+                                source, via = label, variable
+                                break
+                    if source is None:
+                        continue
+                    key = (path, sink, source)
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    findings.append({
+                        "fingerprint": f"dom-xss:{path}:{sink}:{source}",
+                        "check_id": "WEB-DOM-XSS",
+                        "category": "Web Application",
+                        "severity": "medium",
+                        "confidence": "medium" if via == "direct" else "low",
+                        "title": "DOM XSS: untrusted input reaches a dangerous sink",
+                        "description": (
+                            f"Inline JavaScript ({kind}) reads a browser-controlled value "
+                            f"({source}) and passes it to {sink}. This is static analysis: "
+                            "nothing was executed. Confirm it in a browser with a harmless payload."),
+                        "evidence": {"path": path, "sink": sink, "source": source,
+                                     "via": via, "snippet": statement[:180],
+                                     "status": response.get("status")},
+                        "recommendation": (
+                            "Render untrusted values with textContent, sanitize HTML with "
+                            "DOMPurify, avoid eval/document.write, and add a strict CSP."),
+                    })
+                    if len(findings) >= max_findings:
+                        return findings
+    return findings
+
+
 def _query_value(url: str, name: str) -> str:
     for key, value in parse_qsl(urlsplit(url).query, keep_blank_values=True):
         if key == name:
@@ -546,7 +686,7 @@ def run_supplemental_web_tests(fetch, parameters: list[dict], forms: list[dict],
     """Run every supplemental check within the shared request budget."""
     findings = (scan_sensitive_data(responses) + audit_forms(forms)
                 + scan_mixed_content(responses) + audit_file_uploads(forms)
-                + inspect_jwt_tokens(responses))
+                + inspect_jwt_tokens(responses) + scan_dom_xss(responses))
     counters = {"redirect_tested": 0, "traversal_tested": 0, "ssrf_tested": 0,
                 "xxe_tested": 0, "sqli_tested": 0, "xss_tested": 0, "smuggling_tested": 0}
     exhausted = False

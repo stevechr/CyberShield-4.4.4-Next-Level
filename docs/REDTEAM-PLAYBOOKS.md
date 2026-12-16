@@ -38,6 +38,12 @@ Host-header reflection. Each finding keeps its structured evidence. The
 coverage ledger, the phases and the report record the tier that actually ran, and
 a retest keeps the depth of the run it compares against.
 
+The active web engine also statically traces inline JavaScript and event handlers
+from browser-controlled sources (`location.hash`, `document.referrer`,
+`postMessage` data and similar) into DOM or code sinks (`innerHTML`, `eval`,
+`document.write`, jQuery HTML writes). Nothing is executed: a hit is a DOM XSS
+candidate to confirm in a browser, and sanitized flows are not reported.
+
 Subdomain discovery aggregates the free, keyless sources used by the
 most-starred open-source enumerators (certificate transparency, certspotter,
 AlienVault OTX, urlscan, HackerTarget, RapidDNS) plus a DNS wordlist. Every host
@@ -95,6 +101,23 @@ Every finding is labelled with how it was obtained, and the summary counts them:
   for proof.
 
 The report, the PDF and the page all show the same three counts.
+
+## Trend across saved runs
+
+`GET /api/redteam/history/trend?hostname=...` summarises an asset's saved runs
+oldest to newest: risk rating, finding and path counts per run, and an
+improving / worsening / stable direction. The **Trend** button on each saved run
+opens it. The direction is a triage hint, not a verdict: a shorter run can look
+cleaner because it tested less, so compare the coverage ledger too.
+
+## Scheduled red-team runs
+
+The automation API (`POST /api/automation/jobs`) accepts `scope: "redteam"`.
+Each scheduled run executes the Red Team Agent playbook with advanced scanning,
+stores its findings with the run, and reuses the existing allowlist, owner token,
+pause/resume and email alerts. The in-process scheduler is intentionally
+disabled on the hosted web deployment because Vercel functions are ephemeral; it
+runs in the desktop app and in self-hosted deployments with durable storage.
 
 ## Coverage ledger
 

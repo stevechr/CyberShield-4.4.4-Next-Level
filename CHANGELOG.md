@@ -1,3 +1,10 @@
+## DOM XSS analysis, run trends and scheduled red-team runs (2026-12-16)
+
+- The active web engine now statically traces inline JavaScript and event handlers from browser-controlled sources into DOM/code sinks (`innerHTML`, `eval`, `document.write`, jQuery HTML writes). Nothing is executed; sanitized flows are skipped and `postMessage` data is recognised as a source.
+- Saved red-team history gains a trend view: `GET /api/redteam/history/trend` and a **Trend** button summarise risk, findings and paths per run with an improving/worsening/stable hint that says when runs are not comparable.
+- The automation scheduler accepts `scope: "redteam"`: a scheduled run executes the Red Team Agent playbook with advanced scanning and keeps the findings, allowlist, owner token, pause/resume and alerts. The in-process scheduler stays disabled on Vercel, which is ephemeral.
+- Nine DOM XSS tests, two trend tests and one scheduled red-team test; full suite run before release.
+
 ## Thorough scan mode (2026-12-16)
 
 - New `Thorough mode` on the Red Team page: implies the advanced tier and widens every safe, read-only limit so a run can take its time.
