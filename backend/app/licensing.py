@@ -287,3 +287,43 @@ def list_activations(license_id: str) -> list[dict]:
             (license_id,),
         ).fetchall()
     return [_activation_out(row) for row in rows]
+
+
+def admin_overview(limit: int = 100) -> dict:
+    """Read-only view of desktop licenses and activated devices for the admin panel."""
+    init_db()
+    limit = max(1, min(int(limit), 250))
+    with _connect() as con:
+        licenses = con.execute("SELECT COUNT(*) FROM desktop_licenses").fetchone()[0]
+        active_licenses = con.execute(
+            "SELECT COUNT(*) FROM desktop_licenses WHERE status='active'"
+        ).fetchone()[0]
+        activations = con.execute(
+            "SELECT COUNT(*) FROM desktop_activations WHERE revoked_at IS NULL"
+        ).fetchone()[0]
+        rows = con.execute(
+            """SELECT a.device_name, a.platform, a.activated_at, a.last_seen_at, a.revoked_at,
+                      l.plan, l.seats, l.status, l.note
+               FROM desktop_activations a LEFT JOIN desktop_licenses l ON l.id=a.license_id
+               ORDER BY a.last_seen_at DESC LIMIT ?""",
+            (limit,),
+        ).fetchall()
+    return {
+        "licenses": licenses,
+        "active_licenses": active_licenses,
+        "activations": activations,
+        "devices": [
+            {
+                "device_name": row["device_name"] or "unknown",
+                "platform": row["platform"],
+                "plan": row["plan"] or "",
+                "seats": row["seats"],
+                "license_status": row["status"] or "",
+                "note": row["note"] or "",
+                "activated_at": row["activated_at"],
+                "last_seen_at": row["last_seen_at"],
+                "revoked": bool(row["revoked_at"]),
+            }
+            for row in rows
+        ],
+    }

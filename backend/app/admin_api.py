@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel
 
 from app import user_monitoring as service
+from app import licensing
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
@@ -70,6 +71,11 @@ def snapshot(limit: int = Query(100, ge=1, le=250), user: dict = Depends(require
     data = service.admin_snapshot(limit)
     data["admin"] = {"email": user["email"]}
     return data
+
+
+@router.get("/desktop")
+def desktop_overview(limit: int = Query(100, ge=1, le=250), user: dict = Depends(require_admin)):
+    return licensing.admin_overview(limit)
 
 
 @router.post("/users/scans")

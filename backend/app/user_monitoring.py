@@ -209,6 +209,18 @@ def init_db():
         );
         CREATE INDEX IF NOT EXISTS idx_user_monitoring_admin_audit_created
           ON user_monitoring_admin_audit(created_at);
+        CREATE TABLE IF NOT EXISTS user_monitoring_downloads (
+          id TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL DEFAULT '',
+          email TEXT NOT NULL DEFAULT '',
+          platform TEXT NOT NULL DEFAULT '',
+          file TEXT NOT NULL DEFAULT '',
+          ip TEXT NOT NULL DEFAULT '',
+          user_agent TEXT NOT NULL DEFAULT '',
+          created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_user_monitoring_downloads_created
+          ON user_monitoring_downloads(created_at);
         """)
         _migrate_columns(con)
 
@@ -1642,6 +1654,19 @@ def _worker():
         _STOP.wait(15)
 
 
+def record_download(user: dict | None, platform: str, file: str = "", ip: str = "", user_agent: str = ""):
+    """Remember one signed-in desktop download so the admin panel can count them."""
+    if not user or not user.get("email"):
+        return
+    with _connect() as con:
+        con.execute(
+            """INSERT INTO user_monitoring_downloads (id,user_id,email,platform,file,ip,user_agent,created_at)
+               VALUES(?,?,?,?,?,?,?,?)""",
+            (uuid.uuid4().hex, user.get("id", ""), user.get("email", ""), (platform or "")[:40],
+             (file or "")[:120], (ip or "")[:60], (user_agent or "")[:300], _now_iso()),
+        )
+
+
 def _audit_admin(admin_email: str, action: str, target: str = "", detail: str = ""):
     with _connect() as con:
         con.execute(
@@ -1806,6 +1831,8 @@ def admin_snapshot(limit: int = 100) -> dict:
             "access_requests": count("SELECT COUNT(*) FROM user_monitoring_access_requests"),
             "scans_used": count("SELECT COALESCE(SUM(scans),0) FROM user_monitoring_scan_usage"),
             "admin_actions": count("SELECT COUNT(*) FROM user_monitoring_admin_audit"),
+            "downloads": count("SELECT COUNT(*) FROM user_monitoring_downloads"),
+            "downloads_unique": count("SELECT COUNT(DISTINCT email) FROM user_monitoring_downloads"),
         }
         user_rows = con.execute(
             """SELECT u.id, u.email, u.created_at, u.verified_at, u.notification_channel, u.plan, u.plan_status,
@@ -1847,6 +1874,11 @@ def admin_snapshot(limit: int = 100) -> dict:
         audit_rows = con.execute(
             """SELECT admin_email, action, target, detail, created_at
                FROM user_monitoring_admin_audit ORDER BY created_at DESC LIMIT ?""",
+            (limit,),
+        ).fetchall()
+        download_rows = con.execute(
+            """SELECT email, platform, file, ip, created_at
+               FROM user_monitoring_downloads ORDER BY created_at DESC LIMIT ?""",
             (limit,),
         ).fetchall()
 
@@ -1949,6 +1981,16 @@ def admin_snapshot(limit: int = 100) -> dict:
                 "created_at": row["created_at"],
             }
             for row in audit_rows
+        ],
+        "downloads": [
+            {
+                "email": row["email"],
+                "platform": row["platform"],
+                "file": row["file"],
+                "ip": row["ip"],
+                "created_at": row["created_at"],
+            }
+            for row in download_rows
         ],
     }
 

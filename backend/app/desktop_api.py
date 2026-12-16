@@ -148,17 +148,27 @@ def desktop_version():
     }
 
 
+def _client_ip(request: Request) -> str:
+    forwarded = request.headers.get("x-forwarded-for", "")
+    return (forwarded.split(",")[0].strip() if forwarded else
+            (request.client.host if request.client else ""))
+
+
 @router.get("/setup")
-def download_windows_setup(user: dict = Depends(signed_in_user)):
+def download_windows_setup(request: Request, user: dict = Depends(signed_in_user)):
     """Redirect to the current Windows setup wizard published as a release asset."""
+    accounts.record_download(user, "windows", "CybersoftShield-Setup.exe",
+                            _client_ip(request), request.headers.get("user-agent", ""))
     return RedirectResponse(SETUP_RELEASE_URL, status_code=307)
 
 
 @router.get("/download/{platform_name}")
-def download_desktop_tool(platform_name: str, user: dict = Depends(signed_in_user)):
+def download_desktop_tool(platform_name: str, request: Request, user: dict = Depends(signed_in_user)):
     """Redirect to the Linux desktop VA package (Windows uses the setup installer)."""
     plat = platform_name.lower().strip()
     if plat == "linux":
+        accounts.record_download(user, "linux", LINUX_VA_MEMBER,
+                                _client_ip(request), request.headers.get("user-agent", ""))
         return RedirectResponse(VA_LINUX_RELEASE_URL, status_code=307)
     raise HTTPException(404, "Supported platform: linux. Windows uses /api/desktop/setup.")
 
@@ -173,6 +183,10 @@ def download_file(file_path: str, request: Request):
     if DOWNLOADS_DIR.resolve() not in target.parents or not target.is_file():
         raise HTTPException(404, "File not found.")
     public = target.name == "EULA.txt" or target.name.startswith("SHA256SUMS")
-    if not public and not accounts.user_from_session(request.cookies.get(accounts.SESSION_COOKIE, "")):
+    user = accounts.user_from_session(request.cookies.get(accounts.SESSION_COOKIE, ""))
+    if not public and not user:
         raise HTTPException(401, "Sign in with Google to download the desktop app.")
+    if not public:
+        accounts.record_download(user, target.suffix.lstrip(".") or "file", target.name,
+                                _client_ip(request), request.headers.get("user-agent", ""))
     return FileResponse(target)

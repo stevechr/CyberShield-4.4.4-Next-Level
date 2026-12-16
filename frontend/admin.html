@@ -77,6 +77,8 @@
     <section class="monitor-card"><h2>Incidents</h2><div class="table-scroll"><table class="monitor-table" id="incidentsTable"></table></div></section>
     <section class="monitor-card"><h2>Access requests</h2><div class="table-scroll"><table class="monitor-table" id="requestsTable"></table></div></section>
     <section class="monitor-card"><h2>Sessions and sign-ins</h2><div class="table-scroll"><table class="monitor-table" id="sessionsTable"></table></div></section>
+    <section class="monitor-card"><h2>Desktop downloads</h2><p class="muted small">Each signed-in download of the Windows setup or Linux package. Counting starts with this deployment; earlier downloads were not recorded.</p><div class="table-scroll"><table class="monitor-table" id="downloadsTable"></table></div></section>
+    <section class="monitor-card"><h2>Desktop installs and computer names</h2><p class="muted small">Devices that activated a desktop license. The free app does not report a computer name unless a license is activated.</p><div class="monitor-grid" id="desktopStats"></div><div class="table-scroll"><table class="monitor-table" id="desktopTable"></table></div></section>
     <section class="monitor-card"><h2>Admin activity</h2><p class="muted small">Every management action taken from this panel, newest first.</p><div class="table-scroll"><table class="monitor-table" id="auditTable"></table></div></section>
   </div>
 </main>
@@ -102,7 +104,8 @@ function table(el,columns,rows,empty){
 const stats=[
  ['Accounts',d=>d.totals.accounts],['Guests',d=>d.totals.guests],['Active sessions',d=>d.totals.active_sessions],
  ['Monitored sites',d=>d.totals.monitors],['Open incidents',d=>d.totals.incidents_open],['Access requests',d=>d.totals.access_requests],
- ['Scans used',d=>d.totals.scans_used],['Pending login links',d=>d.totals.pending_login_links],['Admin actions',d=>d.totals.admin_actions??0]
+ ['Scans used',d=>d.totals.scans_used],['Pending login links',d=>d.totals.pending_login_links],['Admin actions',d=>d.totals.admin_actions??0],
+ ['Desktop downloads',d=>d.totals.downloads??0],['Unique downloaders',d=>d.totals.downloads_unique??0]
 ];
 const action=(label,act,id,extra='')=>'<button class="monitor-btn secondary" style="padding:5px 8px;font-size:12px;margin:2px 4px 2px 0" data-act="'+esc(act)+'" data-id="'+esc(id)+'" '+extra+'>'+esc(label)+'</button>';
 function render(d){
@@ -153,8 +156,26 @@ function render(d){
     ['When',r=>esc(fmt(r.created_at))],['Admin',r=>esc(r.admin_email)],['Action',r=>esc(String(r.action||'').replaceAll('_',' '))],
     ['Target',r=>esc(r.target||'')],['Detail',r=>esc(r.detail||'')]
   ],d.audit||[],'No admin actions yet.');
+  table($('downloadsTable'),[
+    ['When',r=>esc(fmt(r.created_at))],['User',r=>esc(r.email)],['Platform',r=>esc(r.platform)],
+    ['File',r=>esc(r.file)],['IP',r=>esc(r.ip)]
+  ],d.downloads||[],'No downloads recorded yet.');
 }
-async function load(){try{render(await api('/snapshot?limit=100'))}catch(err){if(err.status===401||err.status===403){await signOutView()}else note(err.message,true)}}
+function renderDesktop(d){
+  $('desktopStats').innerHTML=[['Licenses',d.licenses],['Active licenses',d.active_licenses],['Activated devices',d.activations]]
+    .map(([label,value])=>'<div class="monitor-card" style="margin:0"><div class="muted small">'+label+'</div><div class="stat-value">'+esc(value)+'</div></div>').join('');
+  table($('desktopTable'),[
+    ['Computer name',r=>esc(r.device_name)],['Platform',r=>esc(r.platform)],['Plan',r=>esc(r.plan)],['Seats',r=>esc(r.seats)],
+    ['License',r=>esc(r.license_status)],['Activated',r=>esc(fmt(r.activated_at))],['Last seen',r=>esc(fmt(r.last_seen_at))],
+    ['Status',r=>r.revoked?'Revoked':'Active']
+  ],d.devices,'No desktop devices activated yet.');
+}
+async function load(){
+  try{render(await api('/snapshot?limit=100'))}
+  catch(err){if(err.status===401||err.status===403){await signOutView()}else note(err.message,true);return}
+  try{renderDesktop(await api('/desktop'))}
+  catch(err){$('desktopStats').innerHTML='';$('desktopTable').innerHTML='<tbody><tr><td class="muted">Could not load desktop data: '+esc(err.message)+'</td></tr></tbody>'}
+}
 function showPanel(email){
   signedIn=true;$('loginPanel').hidden=true;$('denied').hidden=true;$('panel').hidden=false;
   if(email)$('adminEmail').textContent='Signed in as '+email;

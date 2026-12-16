@@ -1,6 +1,7 @@
 import json
 
 import app.user_monitoring as service
+from app import licensing
 
 
 ADMIN = "steve@cybersoftshield.com"
@@ -129,6 +130,7 @@ def test_admin_actions_require_admin(tmp_path, monkeypatch):
     assert client.post("/api/admin/users/delete", json={"user_id": "x"}).status_code == 403
     assert client.post("/api/admin/maintenance/guests").status_code == 403
     assert client.post("/api/admin/users/scans", json={"user_id": "x"}).status_code == 403
+    assert client.get("/api/admin/desktop").status_code == 403
 
 
 def test_admin_can_manage_records(tmp_path, monkeypatch):
@@ -199,3 +201,38 @@ def test_admin_cleanup_guests_and_login_links(tmp_path, monkeypatch):
     assert removed.status_code == 200 and removed.json()["removed"] >= 1
     cleared = client.post("/api/admin/maintenance/login-links")
     assert cleared.status_code == 200 and cleared.json()["cleared"] >= 1
+
+
+def test_desktop_downloads_are_counted(tmp_path, monkeypatch):
+    setup_db(tmp_path, monkeypatch)
+    _, admin_token = make_session(ADMIN)
+    client = client_for(admin_token)
+
+    from app.main import app
+    from fastapi.testclient import TestClient
+
+    anonymous = TestClient(app)
+    assert anonymous.get("/api/desktop/setup", follow_redirects=False).status_code == 401
+
+    response = client.get("/api/desktop/setup", follow_redirects=False)
+    assert response.status_code in (307, 302)
+    snapshot = client.get("/api/admin/snapshot").json()
+    assert snapshot["totals"]["downloads"] == 1
+    assert snapshot["totals"]["downloads_unique"] == 1
+    assert snapshot["downloads"][0]["email"] == ADMIN
+    assert snapshot["downloads"][0]["platform"] == "windows"
+
+
+def test_admin_desktop_overview_lists_computer_names(tmp_path, monkeypatch):
+    setup_db(tmp_path, monkeypatch)
+    monkeypatch.setattr(licensing, "_DB", str(tmp_path / "licensing.sqlite3"))
+    _, admin_token = make_session(ADMIN)
+    issued = licensing.issue_license("pro", 1, 30, "test license")
+    licensing.activate_license(issued["key"], "device-12345678", "STEVE-PC (Windows)", "Windows-11")
+
+    client = client_for(admin_token)
+    body = client.get("/api/admin/desktop").json()
+    assert body["licenses"] == 1
+    assert body["activations"] == 1
+    assert body["devices"][0]["device_name"] == "STEVE-PC (Windows)"
+    assert body["devices"][0]["platform"] == "Windows-11"
