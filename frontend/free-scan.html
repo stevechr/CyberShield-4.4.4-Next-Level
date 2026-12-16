@@ -299,10 +299,12 @@
       .report-actions .btn { margin:0 !important; width:100%; }
     }
     @media print {
-      .site-header, .scan-hero, .scan-card, .progress-wrap, .upgrade-cta, .box, .footer, .report-actions { display:none !important; }
-      body { background:#fff !important; }
+      .site-header, .scan-hero, .scan-card, .progress-wrap, .upgrade-cta, .box, .footer, .report-actions, .finding-controls { display:none !important; }
+      html, body { background:#fff !important; color:#111827 !important; }
       .scan-wrap { max-width:none; padding:0; }
-      .results-card { display:block !important; border:0; box-shadow:none; padding:0; }
+      .results-card { display:block !important; border:0; box-shadow:none; padding:0; background:#fff !important; color:#111827 !important; }
+      .results-card * { color:#111827 !important; background:transparent !important; border-color:#d1d5db !important; box-shadow:none !important; text-shadow:none !important; }
+      .results-card a { color:#111827 !important; text-decoration:none; }
       .finding-row, .check-cell { break-inside:avoid; }
     }
   </style>

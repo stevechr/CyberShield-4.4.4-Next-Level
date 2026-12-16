@@ -1726,7 +1726,7 @@ def render_pdf_report(report: dict, variant: str = "with_recommendations") -> by
         ops.append("q 0.95 0.97 1 rg 46 714 l 55 721 l 55 731 l 48 726 h f Q")
         ops.append("q 0.20 0.78 0.98 rg 55 720 l 66 714 l 66 722 l 55 728 h f Q")
         ops.append("q 0.25 0.72 0.95 rg 55 711 l 64 706 l 64 712 l 55 717 h f Q")
-        ops.append("q 0.35 0.85 1 rg 53 716 m 58 716 m 58 721 m 53 721 h f S")
+        ops.append("q 0.35 0.85 1 rg 53 716 m 58 716 l 58 721 l 53 721 h f Q")
         ops.append(text_op("CYBERSOFT SHIELD", 82, 752, 9, True, (0.75, 0.84, 1.0)))
         ops.append(text_op("VULNERABILITY ASSESSMENT REPORT", 82, 731, 13, True, (1, 1, 1)))
         ops.append(text_op(style_name, 82, 713, 8, True, (0.72, 0.82, 1.0)))
@@ -1782,7 +1782,7 @@ def render_pdf_report(report: dict, variant: str = "with_recommendations") -> by
     for i, ops in enumerate(pages_ops):
         pid, cid = 5 + i*2, 6 + i*2
         stream = "\n".join(ops).encode("latin-1", "replace")
-        objects.append(f"{pid} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents {cid} 0 R >>\nendobj\n".encode("ascii"))
+        objects.append(f"{pid} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /ProcSet [/PDF /Text] /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents {cid} 0 R >>\nendobj\n".encode("ascii"))
         objects.append(f"{cid} 0 obj\n<< /Length {len(stream)} >>\nstream\n".encode("ascii") + stream + b"\nendstream\nendobj\n")
     out = bytearray(b"%PDF-1.4\n")
     offsets = [0]

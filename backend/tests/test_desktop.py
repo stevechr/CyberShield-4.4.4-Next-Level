@@ -1,5 +1,6 @@
 """Desktop app tests: optional licensing, offline audits."""
 import json
+import re
 import sys
 import threading
 import zipfile
@@ -84,6 +85,27 @@ def test_report_bundle_has_every_format_evidence_and_manifest(tmp_path):
         assert pdf.startswith(b"%PDF-1.4")
         evidence = json.loads(archive.read("evidence.json"))
         assert evidence[0]["check_id"] == "HDR-001"
+
+
+def test_pdf_report_stream_lengths_and_text():
+    report = {
+        "target": "example.test", "mode": "basic", "scanned_at": "2026-12-16T00:00:00Z",
+        "findings": [{"title": "Missing HSTS", "severity": "high", "recommendation": "Add HSTS",
+                      "evidence": {"header": "strict-transport-security"}}],
+    }
+    pdf = desk.render_pdf_report(report, "with_recommendations")
+    streams = []
+    for match in re.finditer(rb"<< /Length (\d+) >>\nstream\n", pdf):
+        start = match.end()
+        end = pdf.index(b"\nendstream", start)
+        streams.append((int(match.group(1)), pdf[start:end]))
+    assert streams
+    # Every declared /Length must match the bytes a viewer actually reads.
+    assert all(declared == len(content) for declared, content in streams)
+    joined = b"\n".join(content for _, content in streams)
+    assert b"Missing HSTS" in joined and b"Tj" in joined
+    assert b"/ProcSet [/PDF /Text]" in pdf
+    assert pdf.rstrip().endswith(b"%%EOF")
 
 
 def test_licensing_has_no_hardcoded_secrets_and_is_opt_in():
