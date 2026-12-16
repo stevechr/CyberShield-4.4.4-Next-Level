@@ -24,6 +24,8 @@
 .notice{margin:12px 0;padding:10px;border-radius:8px;background:var(--notice-bg);color:var(--notice-ink);display:none}.notice.show{display:block}.notice.bad{color:var(--danger)}
 .pill{display:inline-block;padding:3px 8px;border-radius:999px;background:var(--panel2);font-size:11px;font-weight:700;margin:0 6px 6px 0}
 .pill.ok{color:#0a7f3f}.pill.bad{color:var(--danger)}.stat-value{font-size:28px;font-weight:750;line-height:1.1}
+.modal{position:fixed;inset:0;background:rgba(7,17,31,.55);display:none;align-items:center;justify-content:center;z-index:60;padding:16px}
+.modal.open{display:flex}
 @media(max-width:600px){.monitor-wrap{padding:0 12px 50px}}
 </style></head><body>
 <header class="site-header"><div class="container nav"><a class="brand" href="/"><span class="brand-mark">CS</span><span>CYBERSOFT SHIELD<small style="display:block;color:var(--muted);font-size:9px;letter-spacing:.12em;font-weight:600">STAY AWARE. DEFEND WITH CARE.</small></span></a><nav class="nav-links"><a href="/">Home</a><a href="/tools.html">Tools</a><a href="/download.html">Desktop apps</a></nav></div></header>
@@ -46,6 +48,13 @@
       <label for="email">Email address</label>
       <input id="email" type="email" required maxlength="320" autocomplete="email" placeholder="you@your-business.com">
       <button class="monitor-btn" type="submit">Email me a login link</button>
+    </form>
+    <form class="monitor-form" id="passwordForm" style="margin-top:16px">
+      <label for="pwLoginEmail">Email address</label>
+      <input id="pwLoginEmail" type="email" required maxlength="320" autocomplete="username" placeholder="you@your-business.com">
+      <label for="pwLoginPassword">Password</label>
+      <input id="pwLoginPassword" type="password" required maxlength="200" autocomplete="current-password" placeholder="Your password">
+      <button class="monitor-btn" type="submit">Sign in with password</button>
     </form>
     <div class="notice" id="loginNotice" role="status"></div>
   </section>
@@ -72,6 +81,18 @@
       <div class="notice" id="notice" role="status"></div>
     </section>
 
+    <section class="monitor-card">
+      <h2>Add an account</h2>
+      <p class="muted small">Create an account by hand with an optional password and an optional guest expiry. The password is hashed, never stored as text.</p>
+      <form class="monitor-form" id="createForm">
+        <input id="newEmail" type="email" required maxlength="320" placeholder="person@example.com">
+        <input id="newPassword" type="password" minlength="8" maxlength="200" placeholder="Password (optional, 8+ characters)" autocomplete="new-password">
+        <input id="newGuest" type="number" min="0" max="43200" value="0" placeholder="Guest minutes (0 = permanent)">
+        <button class="monitor-btn" type="submit">Create account</button>
+      </form>
+      <div class="notice" id="createNotice" role="status"></div>
+    </section>
+
     <section class="monitor-card"><h2>Accounts and guests</h2><div class="table-scroll"><table class="monitor-table" id="usersTable"></table></div></section>
     <section class="monitor-card"><h2>Monitored sites</h2><div class="table-scroll"><table class="monitor-table" id="monitorsTable"></table></div></section>
     <section class="monitor-card"><h2>Incidents</h2><div class="table-scroll"><table class="monitor-table" id="incidentsTable"></table></div></section>
@@ -82,6 +103,20 @@
     <section class="monitor-card"><h2>Admin activity</h2><p class="muted small">Every management action taken from this panel, newest first.</p><div class="table-scroll"><table class="monitor-table" id="auditTable"></table></div></section>
   </div>
 </main>
+<div class="modal" id="pwDialog">
+  <div class="monitor-card" style="max-width:400px;width:100%;margin:0">
+    <h3 id="pwTitle" style="margin-top:0">Set password</h3>
+    <p class="muted small" id="pwWho"></p>
+    <form class="monitor-form" id="pwForm">
+      <input id="pwValue" type="password" minlength="8" maxlength="200" required placeholder="New password (8+ characters)" autocomplete="new-password">
+      <div class="monitor-row">
+        <button class="monitor-btn" type="submit">Save password</button>
+        <button class="monitor-btn secondary" type="button" id="pwCancel">Cancel</button>
+      </div>
+    </form>
+    <div class="notice" id="pwNotice" role="status"></div>
+  </div>
+</div>
 <script>
 (()=>{
 const $=id=>document.getElementById(id);
@@ -128,9 +163,10 @@ function render(d){
   table($('usersTable'),[
     ['Email',r=>esc(r.email)],['Created',r=>esc(fmt(r.created_at))],['Plan',r=>esc(r.plan+(r.plan_status?' / '+r.plan_status:''))],
     ['Type',r=>r.is_guest?'Guest (ends '+esc(fmt(r.guest_expires_at))+')':'Account'],
+    ['Password',r=>r.has_password?'Set':'None'],
     ['Sites',r=>esc(r.monitors)],['Open incidents',r=>esc(r.open_incidents)],['Scans',r=>esc(r.scans)],
     ['Sessions',r=>esc(r.active_sessions)],['Last seen',r=>esc(fmt(r.last_seen))],
-    ['Manage',r=>action('Scans → 0','user-scans',r.id,'data-email="'+esc(r.email)+'"')+action('Sign out','user-signout',r.id,'data-email="'+esc(r.email)+'"')+action('Delete','user-delete',r.id,'data-email="'+esc(r.email)+'"')]
+    ['Manage',r=>action('Scans → 0','user-scans',r.id,'data-email="'+esc(r.email)+'"')+action('Sign out','user-signout',r.id,'data-email="'+esc(r.email)+'"')+action('Password','user-password',r.id,'data-email="'+esc(r.email)+'"')+(r.has_password?action('Remove password','user-password-clear',r.id,'data-email="'+esc(r.email)+'"'):'')+action('Delete','user-delete',r.id,'data-email="'+esc(r.email)+'"')]
   ],d.users,'No accounts yet.');
   table($('monitorsTable'),[
     ['Site',r=>esc(r.hostname)],['Name',r=>esc(r.name)],['Owner',r=>esc(r.owner)],['Status',r=>esc(r.status)],
@@ -201,6 +237,11 @@ async function runAction(btn){
       if(typed===null)return;
       if(typed.trim().toLowerCase()!==email.toLowerCase()){note('Email did not match. Nothing was deleted.',true);return;}
       const d=await post('/users/delete',{user_id:id});note('Deleted '+d.email+'.');
+    }else if(act==='user-password'){
+      openPassword(id,email);return;
+    }else if(act==='user-password-clear'){
+      if(!confirm('Remove the password for '+email+'?'))return;
+      const d=await post('/users/password/clear',{user_id:id});note('Password removed for '+d.email+'.');
     }else if(act==='monitor-toggle'){
       const on=btn.dataset.enabled!=='1';
       if(!confirm((on?'Resume':'Pause')+' monitoring for '+label+'?'))return;
@@ -224,6 +265,37 @@ async function runAction(btn){
 $('panel').addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(b)runAction(b)});
 $('cleanupGuests').onclick=async()=>{try{const d=await post('/maintenance/guests',{});note('Removed '+d.removed+' expired guest account(s).');await load()}catch(err){note(err.message,true)}};
 $('clearLinks').onclick=async()=>{if(!confirm('Delete every pending login link?'))return;try{const d=await post('/maintenance/login-links',{});note('Cleared '+d.cleared+' pending login link(s).');await load()}catch(err){note(err.message,true)}};
+let pwTarget=null;
+function openPassword(id,email){
+  pwTarget={id,email};$('pwTitle').textContent='Set password';$('pwWho').textContent=email;
+  $('pwValue').value='';$('pwNotice').classList.remove('show');$('pwDialog').classList.add('open');
+  setTimeout(()=>$('pwValue').focus(),0);
+}
+function closePassword(){$('pwDialog').classList.remove('open');pwTarget=null}
+$('pwCancel').onclick=closePassword;
+$('pwForm').onsubmit=async e=>{
+  e.preventDefault();
+  if(!pwTarget)return;
+  try{
+    const d=await post('/users/password',{user_id:pwTarget.id,password:$('pwValue').value});
+    closePassword();note('Password set for '+d.email+(d.revoked?'; '+d.revoked+' session(s) signed out':'')+'.');await load();
+  }catch(err){note(err.message,true,'pwNotice')}
+};
+$('passwordForm').onsubmit=async e=>{
+  e.preventDefault();
+  try{
+    const d=await login('/auth/password',{method:'POST',body:JSON.stringify({email:$('pwLoginEmail').value,password:$('pwLoginPassword').value})});
+    note('Signed in as '+d.user.email);showPanel(d.user.email);await load();
+  }catch(err){note(err.message,true,'loginNotice')}
+};
+$('createForm').onsubmit=async e=>{
+  e.preventDefault();
+  try{
+    const d=await post('/users/create',{email:$('newEmail').value,password:$('newPassword').value,guest_minutes:Number($('newGuest').value||0)});
+    note('Created '+d.email+(d.is_guest?' (guest)':'')+(d.has_password?' with a password':'')+'.');
+    $('createForm').reset();$('newGuest').value='0';await load();
+  }catch(err){note(err.message,true,'createNotice')}
+};
 $('loginForm').onsubmit=async e=>{
   e.preventDefault();
   try{

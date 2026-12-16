@@ -29,6 +29,11 @@ class MagicVerifyIn(BaseModel):
     token: str = Field(min_length=1, max_length=500)
 
 
+class PasswordIn(BaseModel):
+    email: str = Field(min_length=3, max_length=320)
+    password: str = Field(min_length=1, max_length=200)
+
+
 class PreferencesIn(BaseModel):
     notification_channel: str = Field(pattern="^(telegram|email|both|off)$")
 
@@ -137,6 +142,17 @@ def request_link(payload: EmailIn):
 def verify_link(payload: MagicVerifyIn, response: Response):
     try:
         user, session_token = service.verify_magic_link(payload.token)
+    except ValueError as exc:
+        raise _bad_value(exc) from exc
+    _set_session_cookie(response, session_token)
+    return {"ok": True, "user": user}
+
+
+@router.post("/auth/password")
+def password_sign_in(payload: PasswordIn, response: Response):
+    """Sign in with an email and a password that an admin set for the account."""
+    try:
+        user, session_token = service.password_login(payload.email, payload.password)
     except ValueError as exc:
         raise _bad_value(exc) from exc
     _set_session_cookie(response, session_token)

@@ -35,6 +35,17 @@ class UserIn(BaseModel):
     user_id: str
 
 
+class CreateAccountIn(BaseModel):
+    email: str
+    password: str = ""
+    guest_minutes: int = 0
+
+
+class PasswordSetIn(BaseModel):
+    user_id: str
+    password: str
+
+
 class ScansIn(BaseModel):
     user_id: str
     scans: int = 0
@@ -91,6 +102,21 @@ def sign_out_user(body: UserIn, user: dict = Depends(require_admin)):
 @router.post("/users/delete")
 def delete_user(body: UserIn, user: dict = Depends(require_admin)):
     return _run(service.admin_delete_user, user["email"], body.user_id)
+
+
+@router.post("/users/create")
+def create_account(body: CreateAccountIn, user: dict = Depends(require_admin)):
+    return _run(service.admin_create_account, user["email"], body.email, body.password, body.guest_minutes)
+
+
+@router.post("/users/password")
+def set_password(body: PasswordSetIn, user: dict = Depends(require_admin)):
+    return _run(service.admin_set_password, user["email"], body.user_id, body.password)
+
+
+@router.post("/users/password/clear")
+def clear_password(body: UserIn, user: dict = Depends(require_admin)):
+    return _run(service.admin_clear_password, user["email"], body.user_id)
 
 
 @router.post("/monitors/enabled")

@@ -33,6 +33,8 @@ OAUTH_STATE_MINUTES = 10
 SESSION_DAYS = 30
 GUEST_EMAIL_DOMAIN = "guest.cybersoftshield.com"
 MAGIC_MINUTES = 15
+PASSWORD_MIN_LENGTH = 8
+PASSWORD_ITERATIONS = 200_000
 DEVICE_CODE_MINUTES = 10
 DEVICE_POLL_SECONDS = 3
 TELEGRAM_LINK_MINUTES = 10
@@ -257,6 +259,7 @@ def _migrate_columns(con):
         "stripe_customer_id": "TEXT",
         "stripe_subscription_id": "TEXT",
         "guest_expires_at": "REAL",
+        "password_hash": "TEXT",
     })
 
 
@@ -473,6 +476,57 @@ def _create_session(user_id: str, ttl_seconds: int | None = None) -> tuple[dict,
     if not user:
         raise ValueError("User not found.")
     return _public_user(user), session_token
+
+
+def _hash_password(password: str) -> str:
+    salt = secrets.token_hex(16)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), bytes.fromhex(salt), PASSWORD_ITERATIONS)
+    return f"pbkdf2_sha256${PASSWORD_ITERATIONS}${salt}${digest.hex()}"
+
+
+def _check_password(password: str, stored: str) -> bool:
+    try:
+        algorithm, iterations, salt, expected = (stored or "").split("$", 3)
+        if algorithm != "pbkdf2_sha256":
+            return False
+        digest = hashlib.pbkdf2_hmac(
+            "sha256", password.encode("utf-8"), bytes.fromhex(salt), int(iterations)
+        )
+    except (ValueError, TypeError):
+        return False
+    return hmac.compare_digest(digest.hex(), expected)
+
+
+# A well-formed hash with an impossible value: checked for unknown emails so the
+# response time does not reveal whether an account exists.
+_DUMMY_PASSWORD_HASH = "pbkdf2_sha256$%d$%s$%s" % (PASSWORD_ITERATIONS, "00" * 16, "00" * 32)
+
+
+def _check_password_strength(password: str):
+    password = password or ""
+    if len(password) < PASSWORD_MIN_LENGTH:
+        raise ValueError("Use a password of at least %d characters." % PASSWORD_MIN_LENGTH)
+    if len(password) > 200:
+        raise ValueError("Use a password of at most 200 characters.")
+
+
+def password_login(email: str, password: str) -> tuple[dict, str]:
+    """Sign in with an email and the password an admin set for that account."""
+    init_db()
+    email = (email or "").strip().lower()
+    if not _valid_email(email):
+        raise ValueError("Enter a valid email address.")
+    if _rate_limited("password:" + email):
+        raise ValueError("Too many login attempts. Wait a few minutes and try again.")
+    with _connect() as con:
+        row = con.execute("SELECT * FROM user_monitoring_users WHERE email=?", (email,)).fetchone()
+    stored = row["password_hash"] if row and row["password_hash"] else _DUMMY_PASSWORD_HASH
+    correct = _check_password(password or "", stored)
+    if not row or not row["password_hash"] or not correct:
+        raise ValueError("Email or password is not correct.")
+    if row["guest_expires_at"] and row["guest_expires_at"] <= time.time():
+        raise ValueError("This guest account has expired.")
+    return _create_session(row["id"])
 
 
 def google_configured() -> bool:
@@ -1719,6 +1773,60 @@ def admin_delete_user(admin_email: str, user_id: str) -> dict:
     return {"deleted": True, "email": email}
 
 
+def admin_create_account(admin_email: str, email: str, password: str = "", guest_minutes: int = 0) -> dict:
+    """Create an account by hand, optionally with a password and a guest expiry."""
+    init_db()
+    email = (email or "").strip().lower()
+    if not _valid_email(email):
+        raise ValueError("Enter a valid email address.")
+    password = password or ""
+    if password:
+        _check_password_strength(password)
+    guest_minutes = max(0, min(int(guest_minutes or 0), 60 * 24 * 30))
+    user_id = uuid.uuid4().hex
+    with _connect() as con:
+        if con.execute("SELECT id FROM user_monitoring_users WHERE email=?", (email,)).fetchone():
+            raise ValueError("An account with this email already exists.")
+        con.execute(
+            """INSERT INTO user_monitoring_users
+               (id,email,created_at,notification_channel,password_hash,guest_expires_at)
+               VALUES(?,?,?,?,?,?)""",
+            (user_id, email, _now_iso(), "email", _hash_password(password) if password else None,
+             time.time() + guest_minutes * 60 if guest_minutes else None),
+        )
+    detail = ", ".join(filter(None, [
+        "password set" if password else "",
+        "guest for %d minutes" % guest_minutes if guest_minutes else "",
+    ]))
+    _audit_admin(admin_email, "create_account", email, detail)
+    return {"id": user_id, "email": email, "is_guest": bool(guest_minutes), "has_password": bool(password)}
+
+
+def admin_set_password(admin_email: str, user_id: str, password: str) -> dict:
+    row = _admin_user(user_id)
+    _check_password_strength(password)
+    with _connect() as con:
+        con.execute(
+            "UPDATE user_monitoring_users SET password_hash=? WHERE id=?",
+            (_hash_password(password), user_id),
+        )
+        revoked = 0
+        if row["email"].strip().lower() != (admin_email or "").strip().lower():
+            revoked = con.execute(
+                "DELETE FROM user_monitoring_sessions WHERE user_id=?", (user_id,)
+            ).rowcount
+    _audit_admin(admin_email, "set_password", row["email"], "sessions revoked: %d" % revoked)
+    return {"email": row["email"], "revoked": revoked}
+
+
+def admin_clear_password(admin_email: str, user_id: str) -> dict:
+    row = _admin_user(user_id)
+    with _connect() as con:
+        con.execute("UPDATE user_monitoring_users SET password_hash=NULL WHERE id=?", (user_id,))
+    _audit_admin(admin_email, "clear_password", row["email"])
+    return {"email": row["email"]}
+
+
 def admin_set_monitor_enabled(admin_email: str, monitor_id: str, enabled: bool) -> dict:
     with _connect() as con:
         row = con.execute(
@@ -1837,6 +1945,7 @@ def admin_snapshot(limit: int = 100) -> dict:
         user_rows = con.execute(
             """SELECT u.id, u.email, u.created_at, u.verified_at, u.notification_channel, u.plan, u.plan_status,
                       u.plan_period_end, u.guest_expires_at, u.telegram_chat_id, u.telegram_verified_at,
+                      (u.password_hash IS NOT NULL) AS has_password,
                       (SELECT COUNT(*) FROM user_monitoring_monitors m WHERE m.user_id=u.id) AS monitors,
                       (SELECT COUNT(*) FROM user_monitoring_incidents i WHERE i.user_id=u.id AND i.resolved_at IS NULL) AS open_incidents,
                       (SELECT COUNT(*) FROM user_monitoring_sessions s WHERE s.user_id=u.id AND s.expires_at>?) AS active_sessions,
@@ -1911,6 +2020,7 @@ def admin_snapshot(limit: int = 100) -> dict:
                 "notification_channel": row["notification_channel"],
                 "telegram_connected": bool(row["telegram_chat_id"]),
                 "telegram_verified_at": row["telegram_verified_at"],
+                "has_password": bool(row["has_password"]),
                 "monitors": row["monitors"],
                 "open_incidents": row["open_incidents"],
                 "active_sessions": row["active_sessions"],

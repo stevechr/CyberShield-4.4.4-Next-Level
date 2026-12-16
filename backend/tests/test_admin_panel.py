@@ -130,6 +130,7 @@ def test_admin_actions_require_admin(tmp_path, monkeypatch):
     assert client.post("/api/admin/users/delete", json={"user_id": "x"}).status_code == 403
     assert client.post("/api/admin/maintenance/guests").status_code == 403
     assert client.post("/api/admin/users/scans", json={"user_id": "x"}).status_code == 403
+    assert client.post("/api/admin/users/create", json={"email": "x@example.com"}).status_code == 403
     assert client.get("/api/admin/desktop").status_code == 403
 
 
@@ -236,3 +237,80 @@ def test_admin_desktop_overview_lists_computer_names(tmp_path, monkeypatch):
     assert body["activations"] == 1
     assert body["devices"][0]["device_name"] == "STEVE-PC (Windows)"
     assert body["devices"][0]["platform"] == "Windows-11"
+
+
+def test_admin_creates_account_with_password(tmp_path, monkeypatch):
+    setup_db(tmp_path, monkeypatch)
+    _, admin_token = make_session(ADMIN)
+    client = client_for(admin_token)
+
+    response = client.post(
+        "/api/admin/users/create",
+        json={"email": "guest@example.com", "password": "strongpass1", "guest_minutes": 60},
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["has_password"] is True and body["is_guest"] is True
+
+    assert client.post("/api/admin/users/create", json={"email": "guest@example.com"}).status_code == 400
+    assert client.post(
+        "/api/admin/users/create", json={"email": "other@example.com", "password": "short"}
+    ).status_code == 400
+    assert client.post("/api/admin/users/create", json={"email": "not-an-email"}).status_code == 400
+
+
+def test_password_sign_in(tmp_path, monkeypatch):
+    setup_db(tmp_path, monkeypatch)
+    _, admin_token = make_session(ADMIN)
+    client_for(admin_token).post(
+        "/api/admin/users/create", json={"email": "guest@example.com", "password": "strongpass1"}
+    )
+    from app.main import app
+    from fastapi.testclient import TestClient
+
+    anon = TestClient(app)
+    wrong = anon.post(
+        "/api/user-monitoring/auth/password",
+        json={"email": "guest@example.com", "password": "wrong-pass"},
+    )
+    assert wrong.status_code == 400
+    ok = anon.post(
+        "/api/user-monitoring/auth/password",
+        json={"email": "guest@example.com", "password": "strongpass1"},
+    )
+    assert ok.status_code == 200
+    assert ok.json()["user"]["email"] == "guest@example.com"
+
+    service.request_magic_link("nopass@example.com")
+    no_password = TestClient(app).post(
+        "/api/user-monitoring/auth/password",
+        json={"email": "nopass@example.com", "password": "whatever1"},
+    )
+    assert no_password.status_code == 400
+
+
+def test_set_and_clear_password_revokes_other_sessions(tmp_path, monkeypatch):
+    setup_db(tmp_path, monkeypatch)
+    _, admin_token = make_session(ADMIN)
+    _, other_token = make_session("customer@example.com")
+    client = client_for(admin_token)
+    snapshot = client.get("/api/admin/snapshot").json()
+    user_row = next(r for r in snapshot["users"] if r["email"] == "customer@example.com")
+    admin_row = next(r for r in snapshot["users"] if r["email"] == ADMIN)
+
+    response = client.post(
+        "/api/admin/users/password", json={"user_id": user_row["id"], "password": "strongpass1"}
+    )
+    assert response.status_code == 200 and response.json()["revoked"] >= 1
+    assert service.user_from_session(other_token) is None
+
+    response = client.post(
+        "/api/admin/users/password", json={"user_id": admin_row["id"], "password": "adminpass1"}
+    )
+    assert response.status_code == 200 and response.json()["revoked"] == 0
+    assert service.user_from_session(admin_token) is not None
+
+    assert client.post("/api/admin/users/password/clear", json={"user_id": user_row["id"]}).status_code == 200
+    snapshot = client.get("/api/admin/snapshot").json()
+    assert next(r for r in snapshot["users"] if r["email"] == "customer@example.com")["has_password"] is False
+    assert "pbkdf2" not in json.dumps(snapshot)

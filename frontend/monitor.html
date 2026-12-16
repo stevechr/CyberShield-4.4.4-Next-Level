@@ -46,6 +46,13 @@
       <input id="email" type="email" required maxlength="320" autocomplete="email" placeholder="you@your-business.com">
       <button class="monitor-btn" type="submit">Email me a login link</button>
     </form>
+    <form class="monitor-form" id="passwordForm" style="margin-top:16px">
+      <label for="pwEmail">Email address</label>
+      <input id="pwEmail" type="email" required maxlength="320" autocomplete="username" placeholder="you@your-business.com">
+      <label for="pwPassword">Password</label>
+      <input id="pwPassword" type="password" required maxlength="200" autocomplete="current-password" placeholder="Your password">
+      <button class="monitor-btn" type="submit">Sign in with password</button>
+    </form>
     <div class="notice" id="loginNotice" role="status"></div>
   </section>
 
@@ -164,6 +171,7 @@ async function refresh(){
 }
 
 $('loginForm').onsubmit=async e=>{e.preventDefault();try{const d=await api('/auth/request-link',{method:'POST',body:JSON.stringify({email:$('email').value})});let message=d.email_sent?'Login link sent. Check your email. It expires in 15 minutes.':'Login link created, but email could not be sent. Check server email settings.';if(d.development_link)message+=' Development link: '+d.development_link;note(message,!d.email_sent,'loginNotice')}catch(err){note(err.message,true,'loginNotice')}};
+$('passwordForm').onsubmit=async e=>{e.preventDefault();try{const d=await api('/auth/password',{method:'POST',body:JSON.stringify({email:$('pwEmail').value,password:$('pwPassword').value})});showDashboard(d.user);history.replaceState({},'',location.pathname+location.hash);await refresh()}catch(err){note(err.message,true,'loginNotice')}};
 $('logout').onclick=async()=>{try{await api('/auth/logout',{method:'POST'})}catch{}currentUser=null;$('dashboard').hidden=true;$('loginPanel').hidden=false};
 $('notificationChannel').onchange=async e=>{try{const d=await api('/preferences',{method:'PUT',body:JSON.stringify({notification_channel:e.target.value})});currentUser=d.user;note('Notification preference saved.')}catch(err){note(err.message,true)}};
 $('upgrade').onclick=async()=>{try{const d=await api('/billing/checkout',{method:'POST'});if(d.url)location.href=d.url}catch(err){note(err.message,true)}};
