@@ -60,6 +60,9 @@
     <label style="display:flex;align-items:center;gap:8px;margin:14px 0;font-size:13px;color:var(--muted)">
       <input type="checkbox" id="rtConsent" style="width:16px;height:16px"> I confirm I am authorised to assess this target.
     </label>
+    <label style="display:flex;align-items:flex-start;gap:8px;margin:0 0 14px;font-size:13px;color:var(--muted)">
+      <input type="checkbox" id="rtAdvanced" checked style="width:16px;height:16px;margin-top:2px"> <span><b>Advanced scanning</b>: run every deep check (TLS audit, port inventory, active web tests, attack surface and email posture) and keep the evidence. Turn it off for a faster, lighter run.</span>
+    </label>
     <button class="btn primary" id="rtBtn" style="width:100%;padding:14px;font-size:15px">Run Red Team Playbook</button>
     <div id="rtMsg" style="margin-top:12px"></div>
   </div>
@@ -151,7 +154,7 @@ document.getElementById("rtBtn").onclick=async()=>{
   btn.disabled=true; btn.textContent="Running playbook…";
   msg.innerHTML='<div class="notice">Running the playbook. Deeper playbooks send more read-only requests and can take a moment.</div>';
   try{
-    const r=await fetch(API+"/redteam/run",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({hostname:host,playbook:selected,confirmed_authorised:true})});
+    const r=await fetch(API+"/redteam/run",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({hostname:host,playbook:selected,confirmed_authorised:true,advanced:document.getElementById("rtAdvanced").checked})});
     const body=await r.json().catch(()=>({}));
     if(!r.ok){
       if(r.status===401) throw new Error((body.detail||"Sign in to run a playbook.")+" Sign in on the Free Scan page first.");
@@ -356,6 +359,10 @@ document.getElementById("rtHistoryList").addEventListener("click",async ev=>{
 });
 
 loadHistory();
+
+const rtAdvanced=document.getElementById("rtAdvanced");
+try{rtAdvanced.checked=localStorage.getItem("rt_advanced")!=="0";}catch(_){}
+rtAdvanced.addEventListener("change",()=>{try{localStorage.setItem("rt_advanced",rtAdvanced.checked?"1":"0");}catch(_){}});
 
 loadPlaybooks();
 </script>

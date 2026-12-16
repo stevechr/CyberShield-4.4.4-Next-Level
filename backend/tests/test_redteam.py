@@ -99,6 +99,20 @@ def test_playbook_depth_selects_the_deep_tier(monkeypatch):
     assert seen == ["advanced-scan", "standard-scan"]
 
 
+def test_advanced_flag_upgrades_a_standard_playbook(monkeypatch):
+    import app.redteam_agent as rta
+    seen = []
+    monkeypatch.setattr(rta, "run_safe_assessment", lambda host: _scan())
+    monkeypatch.setattr(rta, "run_deep_va", lambda host, tier, result: (seen.append(tier), result)[1])
+    result = run_playbook("example.com", "pentest_ai", force_advanced=True)
+    assert seen == ["advanced-scan"]
+    assert result["playbook"]["tier"] == "advanced-scan"
+    assert result["coverage"]["tier"] == "advanced-scan"
+    assert not any("advanced tier" in item for item in result["coverage"]["not_tested"])
+    deep_phase = next(row for row in result["phases"] if row["id"] == "deep")
+    assert "advanced-scan" in deep_phase["detail"]
+
+
 def test_mitre_mapper_ignores_clean_text():
     assert map_mitre([{"title": "Site reachable", "description": "HTTP 200",
                        "evidence": "", "recommendation": "", "severity": "info", "id": "x"}])["technique_count"] == 0

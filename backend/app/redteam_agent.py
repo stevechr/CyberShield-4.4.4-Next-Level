@@ -328,7 +328,7 @@ _NOT_TESTED_BASE = (
 )
 
 
-def _coverage(scan_result: dict, playbook: Playbook) -> dict:
+def _coverage(scan_result: dict, tier: str) -> dict:
     """State what actually ran, what failed, and what was not tested."""
     checks = [c for c in (scan_result.get("checks") or []) if isinstance(c, dict)]
     by_type: dict[str, int] = {}
@@ -341,13 +341,14 @@ def _coverage(scan_result: dict, playbook: Playbook) -> dict:
             reason = evidence.get("reason") if isinstance(evidence, dict) else ""
             failed.append({"type": ctype, "reason": _clean(reason, 80)})
     not_tested = list(_NOT_TESTED_BASE)
-    if playbook.depth == "standard":
-        not_tested.insert(0, "TLS protocol/cipher audit and TCP port inventory: advanced tier only (use Red Team Agent or Strix).")
+    if tier != "advanced-scan":
+        not_tested.insert(0, "TLS protocol/cipher audit and TCP port inventory: advanced tier only (use Red Team Agent, Strix, or enable Advanced scanning).")
     return {
         "checks_run": len(checks),
         "check_types": by_type,
         "failed_checks": failed[:20],
         "not_tested": not_tested,
+        "tier": tier,
         "note": "Coverage is reported, not assumed: a check that did not run is unknown, never clean.",
     }
 
@@ -388,17 +389,23 @@ def playbook_catalog() -> list[dict]:
 
 
 def run_playbook(hostname: str, playbook_id: str = "red_team_agent",
-                 scan_result: dict | None = None) -> dict:
-    """Run one playbook. Pass ``scan_result`` to analyse an existing scan."""
+                 scan_result: dict | None = None, force_advanced: bool = False) -> dict:
+    """Run one playbook. Pass ``scan_result`` to analyse an existing scan.
+
+    ``force_advanced`` upgrades a standard-depth playbook to the advanced tier,
+    so every deep check (TLS audit, port inventory, active engine, surface and
+    email posture) runs and its evidence is kept in the report.
+    """
     playbook = PLAYBOOKS.get((playbook_id or "").strip().lower())
     if playbook is None:
         raise RedTeamError("Unknown playbook. Choose one from /api/redteam/playbooks.")
+    tier = "advanced-scan" if (playbook.depth == "advanced" or force_advanced) else "standard-scan"
     started = time.monotonic()
 
     performed_scan = scan_result is None
     if performed_scan:
         scan_result = run_safe_assessment(hostname)
-        scan_result = run_deep_va(hostname, playbook.tier, scan_result)
+        scan_result = run_deep_va(hostname, tier, scan_result)
 
     findings, correlation_stats = _normalise(scan_result)
     risk = _risk(findings)
@@ -418,14 +425,14 @@ def run_playbook(hostname: str, playbook_id: str = "red_team_agent",
 
     remediation = _remediation(findings) if "remediation" in playbook.stages else None
     ai_review = _ai_review(hostname, playbook.depth, scan_result) if "ai" in playbook.stages else None
-    coverage = _coverage(scan_result, playbook)
+    coverage = _coverage(scan_result, tier)
 
     phases = [
         {"id": "scope", "name": _PHASE_TEXT["scope"][0], "status": "passed", "detail": _PHASE_TEXT["scope"][1]},
         {"id": "recon", "name": _PHASE_TEXT["recon"][0], "status": "completed" if performed_scan else "not_run",
          "detail": _PHASE_TEXT["recon"][1] if performed_scan else "Existing scan evidence was supplied; no new scan was started."},
         {"id": "deep", "name": _PHASE_TEXT["deep"][0], "status": "completed" if performed_scan else "not_run",
-         "detail": (f"{_PHASE_TEXT['deep'][1]} Tier: {playbook.tier}." if performed_scan
+         "detail": (f"{_PHASE_TEXT['deep'][1]} Tier: {tier}." if performed_scan
                     else "Existing scan evidence was supplied; no deep scan was started.")},
     ]
     if mitre is not None:
@@ -454,7 +461,7 @@ def run_playbook(hostname: str, playbook_id: str = "red_team_agent",
         "run_id": uuid.uuid4().hex,
         "playbook": {"id": playbook.id, "name": playbook.name, "tagline": playbook.tagline,
                      "inspiration": playbook.inspiration, "depth": playbook.depth,
-                     "focus": playbook.focus, "tier": playbook.tier},
+                     "focus": playbook.focus, "tier": tier},
         "mode": "safe_validation_only",
         "target": {
             "hostname": _clean(scan_result.get("hostname") or hostname, 253),

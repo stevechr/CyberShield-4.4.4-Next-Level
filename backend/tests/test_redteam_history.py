@@ -229,3 +229,35 @@ def test_history_api_hides_another_users_run(tmp_path, monkeypatch):
         assert client.post(f"/api/redteam/history/{result['run_id']}/retest",
                            json={"confirmed_authorised": True}).status_code == 404
         assert client.delete(f"/api/redteam/history/{result['run_id']}").status_code == 404
+
+
+def test_advanced_flag_is_used_and_kept_on_retest(tmp_path, monkeypatch):
+    setup_db(tmp_path, monkeypatch)
+    tiers = []
+    import app.redteam_agent as rta
+    import app.redteam_api as rta_api
+    monkeypatch.setattr(rta, "run_safe_assessment", lambda host: _scan(FINDINGS))
+    monkeypatch.setattr(rta, "run_deep_va", lambda host, tier, result: (tiers.append(tier), result)[1])
+    monkeypatch.setattr(rta_api, "enforce_rate_limit", lambda ip: None)
+    monkeypatch.setattr(rta_api, "enforce", lambda *args, **kwargs: None)
+    monkeypatch.setattr(rta_api, "acquire_scan_slot", lambda: True)
+    monkeypatch.setattr(rta_api, "release_scan_slot", lambda: None)
+
+    user_id = make_user()
+    _, token = service._create_session(user_id)
+    from app.main import app
+    from fastapi.testclient import TestClient
+
+    with TestClient(app, base_url="http://localhost") as client:
+        client.cookies.set(service.SESSION_COOKIE, token)
+        body = client.post("/api/redteam/run", json={
+            "hostname": "example.com", "playbook": "pentest_ai",
+            "confirmed_authorised": True, "advanced": True}).json()
+        assert body["advanced"] is True
+        assert body["result"]["playbook"]["tier"] == "advanced-scan"
+        assert body["result"]["coverage"]["tier"] == "advanced-scan"
+        retest = client.post(f"/api/redteam/history/{body['run_id']}/retest",
+                             json={"confirmed_authorised": True})
+        assert retest.status_code == 200, retest.text
+        assert retest.json()["result"]["playbook"]["tier"] == "advanced-scan"
+    assert tiers == ["advanced-scan", "advanced-scan"]

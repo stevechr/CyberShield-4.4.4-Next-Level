@@ -27,6 +27,15 @@ run exploit code.
 7. Optional compliance context, remediation ordering and bounded AI review.
 8. Structured JSON report.
 
+## Advanced scanning
+
+The Red Team page has an **Advanced scanning** toggle (on by default). It
+upgrades any playbook to the advanced tier, so every deep check runs: TLS
+protocol/cipher audit, TCP and UDP port inventory, vulnerability intelligence,
+the bounded active web engine, attack-surface discovery and email posture. The
+coverage ledger, the phases and the report record the tier that actually ran, and
+a retest keeps the depth of the run it compares against.
+
 ## MITRE ATT&CK mapping
 
 Each rule links evidence text to a technique. A mapping means an attacker could
