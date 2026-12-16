@@ -482,3 +482,74 @@ def run_playbook(hostname: str, playbook_id: str = "red_team_agent",
         "data_retention": "Returned to the caller; this module persists nothing.",
         "duration_ms": round((time.monotonic() - started) * 1000, 2),
     }
+
+
+PATH_RETEST_STATUSES = ("still_supported", "no_longer_supported", "cannot_confirm")
+
+
+def _retest_findings(rows: list[dict]) -> list[dict]:
+    """Normalise findings so the shared retest matcher can compare them."""
+    return [{"fingerprint": row.get("id"), "check_id": row.get("check_id"),
+             "title": row.get("title"), "severity": row.get("severity"),
+             "confidence": row.get("confidence"), "evidence": row.get("evidence")}
+            for row in rows or [] if isinstance(row, dict)]
+
+
+def compare_playbook_runs(previous: dict, current: dict | None) -> dict:
+    """Compare an earlier red-team result with a fresh retest of the same target.
+
+    Each attack-path hypothesis is marked ``still_supported`` when evidence for
+    it appears again, ``no_longer_supported`` when it does not, and
+    ``cannot_confirm`` when no retest ran. Findings are matched with the shared
+    retest loop, which keeps the original evidence. A human still validates.
+    """
+    from app.retest import build_retest
+
+    previous = previous or {}
+    prev_paths = previous.get("attack_paths") or []
+    current_paths = (current or {}).get("attack_paths") or []
+    current_by_id = {str(path.get("id")): path for path in current_paths}
+
+    rows = []
+    for path in prev_paths:
+        now = current_by_id.get(str(path.get("id")))
+        if current is None:
+            status, reason = "cannot_confirm", "No retest was run."
+        elif now is None:
+            status, reason = ("no_longer_supported",
+                              "The retest evidence no longer supports this path.")
+        else:
+            status, reason = ("still_supported",
+                              "The retest evidence still supports this path.")
+        rows.append({
+            "id": path.get("id"), "name": path.get("name"),
+            "previous_severity": path.get("severity"),
+            "current_severity": (now or {}).get("severity"),
+            "previous_supporting": path.get("supporting_count"),
+            "current_supporting": (now or {}).get("supporting_count", 0),
+            "techniques": [t.get("id") for t in path.get("techniques") or []],
+            "current_techniques": [t.get("id") for t in (now or {}).get("techniques") or []],
+            "status": status, "reason": reason, "validated": False,
+        })
+
+    previous_ids = {str(path.get("id")) for path in prev_paths}
+    new_paths = [{"id": path.get("id"), "name": path.get("name"), "severity": path.get("severity")}
+                 for path in current_paths if str(path.get("id")) not in previous_ids]
+
+    findings = build_retest(
+        {"findings": _retest_findings(previous.get("findings"))},
+        {"findings": _retest_findings((current or {}).get("findings"))} if current else None,
+    )
+    path_summary = {status: sum(1 for row in rows if row["status"] == status)
+                    for status in PATH_RETEST_STATUSES}
+    path_summary.update({"previous_total": len(prev_paths), "new_total": len(new_paths)})
+    return {
+        "previous_run_id": previous.get("run_id"),
+        "current_run_id": (current or {}).get("run_id"),
+        "paths": rows,
+        "path_summary": path_summary,
+        "new_paths": new_paths,
+        "findings": findings,
+        "note": ("A retest re-runs the same playbook and compares the evidence. "
+                 "No path is automatically marked validated or fixed; a human confirms it."),
+    }

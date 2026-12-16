@@ -69,6 +69,12 @@
     <p class="muted small" style="margin:10px 0 0">These are CyberShield-native playbooks inspired by the named open-source projects, not bundled copies of their code. Nothing here executes exploit code, brute-forces credentials, persists, evades detection or exfiltrates data. Attack paths are hypotheses derived from scanner evidence: each one is marked <b>not validated</b> and lists a safe next step. Use it only on systems you own or are authorised to test.</p>
   </div>
 
+  <div class="scan-card" id="rtHistoryCard" style="display:none">
+    <span class="eyebrow">SAVED RUNS · PRIVATE TO YOUR ACCOUNT</span>
+    <p class="muted small" style="margin:8px 0 12px">Each signed-in run is kept with its evidence. Open one, export it as HTML or PDF, or retest it to see what changed.</p>
+    <div id="rtHistoryList"></div>
+  </div>
+
   <div class="results-card" id="rtResults">
     <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:18px">
       <div>
@@ -76,7 +82,11 @@
         <h2 id="rtResHost" style="margin:8px 0 4px"></h2>
         <div class="muted small" id="rtResMeta"></div>
       </div>
-      <button class="btn secondary" id="rtDownloadJson" type="button">Download Report JSON</button>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn secondary" id="rtExportHtml" type="button">Export HTML</button>
+        <button class="btn secondary" id="rtExportPdf" type="button">Export PDF</button>
+        <button class="btn secondary" id="rtDownloadJson" type="button">Download Report JSON</button>
+      </div>
     </div>
     <div class="checks-grid" id="rtRiskGrid"></div>
     <h3 style="margin:18px 0 10px">Coverage</h3>
@@ -90,13 +100,15 @@
     <div id="rtRemediationSection"><h3 style="margin:18px 0 10px">Remediation priorities</h3><div id="rtRemediation"></div></div>
     <h3 style="margin:18px 0 12px">Findings</h3>
     <div id="rtFindings"></div>
+    <div id="rtRetestSection" style="display:none"><h3 style="margin:18px 0 10px">Retest comparison</h3><div id="rtRetest"></div></div>
   </div>
 </div>
 
 <script>
 const API="/api";
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-let playbooks=[], selected="red_team_agent", lastResult=null;
+let playbooks=[], selected="red_team_agent", lastResult=null, lastSavedRunId=null;
+function reportUrl(id,ext){return API+"/redteam/history/"+encodeURIComponent(id)+"/report."+ext;}
 
 function downloadReport(filename,content,mime){const url=URL.createObjectURL(new Blob([content],{type:mime}));const a=document.createElement("a");a.href=url;a.download=filename;a.style.display="none";document.body.appendChild(a);a.click();a.remove();window.setTimeout(()=>URL.revokeObjectURL(url),60000);}
 
@@ -145,9 +157,10 @@ document.getElementById("rtBtn").onclick=async()=>{
       if(r.status===401) throw new Error((body.detail||"Sign in to run a playbook.")+" Sign in on the Free Scan page first.");
       throw new Error(body.detail||("Run failed (HTTP "+r.status+")."));
     }
-    lastResult={...body.result,hostname:body.hostname,playbook_id:body.playbook,scans_remaining:body.scans_remaining};
+    lastResult={...body.result,hostname:body.hostname,playbook_id:body.playbook,scans_remaining:body.scans_remaining,saved:!!body.saved};
     renderResult(lastResult);
     msg.innerHTML='<div class="notice">Playbook complete.</div>';
+    loadHistory();
   }catch(e){
     msg.innerHTML='<div class="err">'+esc(e.message)+'</div>';
   }finally{
@@ -241,8 +254,108 @@ function renderResult(data){
     </div>`).join(""):'<div class="notice">No findings were returned. That is not proof that the target is secure.</div>';
 
   document.getElementById("rtDownloadJson").onclick=()=>downloadReport(("redteam-"+String(data.hostname||"target")).replace(/[^a-z0-9.-]+/gi,"-")+".json",JSON.stringify(data,null,2),"application/json;charset=utf-8");
+  lastSavedRunId = data.saved && data.run_id ? data.run_id : null;
+  document.getElementById("rtExportHtml").disabled=!lastSavedRunId;
+  document.getElementById("rtExportPdf").disabled=!lastSavedRunId;
+  renderRetest(data.retest||null);
   card.scrollIntoView({behavior:"smooth",block:"start"});
 }
+
+function renderRetest(rt){
+  const sec=document.getElementById("rtRetestSection");
+  if(!rt){sec.style.display="none";return;}
+  sec.style.display="block";
+  const ps=rt.path_summary||{}, fs=(rt.findings||{}).summary||{};
+  document.getElementById("rtRetest").innerHTML=
+    `<div class="checks-grid">
+       <div class="check-cell"><div><b>Paths still supported</b><div class="muted small">${esc(ps.still_supported||0)}</div></div></div>
+       <div class="check-cell"><div><b>No longer supported</b><div class="muted small">${esc(ps.no_longer_supported||0)}</div></div></div>
+       <div class="check-cell"><div><b>Cannot confirm</b><div class="muted small">${esc(ps.cannot_confirm||0)}</div></div></div>
+       <div class="check-cell"><div><b>New paths</b><div class="muted small">${esc(ps.new_total||0)}</div></div></div>
+     </div>
+     <div class="notice">Findings: ${esc(fs.still_reproducible||0)} still reproducible, ${esc(fs.fixed||0)} fixed, ${esc(fs.cannot_confirm||0)} cannot confirm, ${esc(fs.new_total||0)} new.</div>
+     ${(rt.paths||[]).map(p=>`<div class="finding-row ${sevClass(p.current_severity||p.previous_severity)}">
+        <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><b>${esc(p.name)}</b><span class="pill">${esc(String(p.status||"").replaceAll("_"," "))}</span></div>
+        <div class="muted small">${esc(p.reason)}</div>
+        <div class="muted small">Supporting findings: ${esc(p.previous_supporting||0)} → ${esc(p.current_supporting||0)} · Severity: ${esc(p.previous_severity||"n/a")} → ${esc(p.current_severity||"n/a")}</div>
+      </div>`).join("")}
+     <p class="muted small">${esc(rt.note||"")}</p>`;
+}
+
+document.getElementById("rtExportHtml").onclick=()=>{
+  if(!lastSavedRunId){alert("Sign in to save a run and export it as HTML.");return;}
+  window.open(reportUrl(lastSavedRunId,"html"),"_blank","noopener");
+};
+document.getElementById("rtExportPdf").onclick=()=>{
+  if(!lastSavedRunId){alert("Sign in to save a run and export it as PDF.");return;}
+  window.open(reportUrl(lastSavedRunId,"pdf"),"_blank","noopener");
+};
+
+async function loadHistory(){
+  const card=document.getElementById("rtHistoryCard"), list=document.getElementById("rtHistoryList");
+  try{
+    const r=await fetch(API+"/redteam/history",{cache:"no-store"});
+    if(r.status===401){card.style.display="none";return;}
+    const d=await r.json().catch(()=>({}));
+    if(!r.ok) throw new Error(d.detail||("HTTP "+r.status));
+    card.style.display="block";
+    const runs=d.runs||[];
+    list.innerHTML = runs.length ? runs.map(run=>`<div class="finding-row ${sevClass(run.risk_rating)}">
+        <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><b>${esc(run.hostname)}</b><span class="pill">${esc(run.playbook_name||run.playbook)}</span></div>
+        <div class="muted small">${esc(new Date(run.created_at).toLocaleString())} · risk: ${esc(String(run.risk_rating||"unknown").replaceAll("_"," "))} · ${esc(run.findings_count)} finding(s) · ${esc(run.paths_count)} path(s)${run.has_retest?" · retested":""}${run.parent_run_id?" · retest run":""}</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+          <button class="btn secondary" data-act="view" data-id="${esc(run.id)}" type="button">Open</button>
+          <button class="btn secondary" data-act="html" data-id="${esc(run.id)}" type="button">HTML</button>
+          <button class="btn secondary" data-act="pdf" data-id="${esc(run.id)}" type="button">PDF</button>
+          ${run.parent_run_id?"":`<button class="btn secondary" data-act="retest" data-id="${esc(run.id)}" type="button">Retest</button>`}
+          <button class="btn secondary" data-act="delete" data-id="${esc(run.id)}" type="button">Delete</button>
+        </div>
+      </div>`).join("")
+      : '<div class="notice">No saved runs yet. A run you make while signed in appears here.</div>';
+  }catch(e){
+    card.style.display="block";
+    list.innerHTML='<div class="notice">Could not load saved runs: '+esc(e.message)+'</div>';
+  }
+}
+
+document.getElementById("rtHistoryList").addEventListener("click",async ev=>{
+  const btn=ev.target.closest("button[data-act]"); if(!btn) return;
+  const id=btn.dataset.id, act=btn.dataset.act;
+  if(act==="html"||act==="pdf"){window.open(reportUrl(id,act),"_blank","noopener");return;}
+  if(act==="view"){
+    try{
+      const r=await fetch(API+"/redteam/history/"+encodeURIComponent(id),{cache:"no-store"});
+      const d=await r.json().catch(()=>({}));
+      if(!r.ok) throw new Error(d.detail||("HTTP "+r.status));
+      lastResult={...d.result,hostname:d.hostname,playbook_id:d.playbook,saved:true,retest:d.retest||null};
+      renderResult(lastResult);
+    }catch(e){alert("Could not open the run: "+e.message);}
+    return;
+  }
+  if(act==="retest"){
+    if(!confirm("Retest this target now? It runs the same playbook again. Confirm you are still authorised to test it.")) return;
+    btn.disabled=true; btn.textContent="Retesting…";
+    try{
+      const r=await fetch(API+"/redteam/history/"+encodeURIComponent(id)+"/retest",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({confirmed_authorised:true})});
+      const d=await r.json().catch(()=>({}));
+      if(!r.ok) throw new Error(d.detail||("HTTP "+r.status));
+      lastResult={...d.result,hostname:d.hostname,playbook_id:d.playbook,saved:true,retest:d.retest};
+      renderResult(lastResult);
+      loadHistory();
+    }catch(e){alert("Retest failed: "+e.message);btn.disabled=false;btn.textContent="Retest";}
+    return;
+  }
+  if(act==="delete"){
+    if(!confirm("Delete this saved run? Its report and evidence will be removed.")) return;
+    try{
+      const r=await fetch(API+"/redteam/history/"+encodeURIComponent(id),{method:"DELETE"});
+      if(!r.ok){const d=await r.json().catch(()=>({}));throw new Error(d.detail||("HTTP "+r.status));}
+      loadHistory();
+    }catch(e){alert("Delete failed: "+e.message);}
+  }
+});
+
+loadHistory();
 
 loadPlaybooks();
 </script>

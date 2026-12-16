@@ -65,6 +65,36 @@ weak session controls to session theft. Every path is returned with:
 
 They are hypotheses for an authorized tester, not proof of an exploit chain.
 
+## Saved history
+
+A signed-in run is saved to the account's history (the newest 50 per user) with
+its full result. History is private to its owner: every read, export, retest and
+delete is scoped to the signed-in user. Unauthenticated runs are not saved. With
+ephemeral deployment storage the history resets with the instance.
+
+## Report export
+
+A saved run can be downloaded as a standalone HTML report (inline CSS, no
+scripts, printable) or as a real PDF (standard Helvetica fonts, paginated,
+written without a third-party package). Both keep the evidence, the coverage
+ledger and any retest comparison.
+
+## Retest
+
+`POST /api/redteam/history/{run_id}/retest` re-runs the same playbook against
+the same target and compares the new evidence with the saved run:
+
+- each attack-path hypothesis becomes `still_supported`, `no_longer_supported`
+  or `cannot_confirm` (no retest ran), with the supporting-finding count and
+  severity before and after;
+- findings are matched by fingerprint with the shared retest loop, which keeps
+  the original evidence: `still_reproducible`, `fixed` or `cannot_confirm`;
+- new paths and new findings are listed separately.
+
+A retest never marks a path validated or fixed automatically; a human still
+confirms it. It does not spend the free scan allowance, but the per-hour limit
+and the scan slot still apply.
+
 ## Safety
 
 - No exploit code, credential attacks, brute force, persistence, evasion or
@@ -79,3 +109,9 @@ They are hypotheses for an authorized tester, not proof of an exploit chain.
 
 - `GET /api/redteam/playbooks`: public playbook catalogue.
 - `POST /api/redteam/run` with `{"hostname": "...", "playbook": "strix", "confirmed_authorised": true}`.
+- `GET /api/redteam/history`: the signed-in user's saved runs (summaries).
+- `GET /api/redteam/history/{run_id}`: one saved run with its full result.
+- `DELETE /api/redteam/history/{run_id}`: delete one saved run.
+- `GET /api/redteam/history/{run_id}/report.html`: standalone HTML report.
+- `GET /api/redteam/history/{run_id}/report.pdf`: PDF report.
+- `POST /api/redteam/history/{run_id}/retest` with `{"confirmed_authorised": true}`.
