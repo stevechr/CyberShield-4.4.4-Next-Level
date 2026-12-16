@@ -67,18 +67,23 @@ def test_surface_merges_passive_hosts_with_their_sources(monkeypatch):
     monkeypatch.setattr(surface_mod, "enumerate_dns",
                         lambda domain, resolver=None, timeout=3: {"A": ["1.2.3.4"], "AAAA": []})
     monkeypatch.setattr(surface_mod, "lookup_asn", lambda *args, **kwargs: None)
-    monkeypatch.setattr(surface_mod, "discover_subdomains", lambda *args, **kwargs: [])
+    monkeypatch.setattr(surface_mod, "discover_subdomains", lambda *args, **kwargs: [
+        {"host": "known.example.com", "addresses": ["1.2.3.4"], "public": True}])
     monkeypatch.setattr(surface_mod, "enumerate_passive", lambda *args, **kwargs: {
-        "hosts": [{"host": "passive.example.com", "sources": ["crt.sh", "urlscan"]}],
-        "total": 1, "truncated": False, "source_status": {"crt.sh": {"status": "ok", "found": 1}},
+        "hosts": [{"host": "passive.example.com", "sources": ["crt.sh", "urlscan"]},
+                  {"host": "known.example.com", "sources": ["urlscan"]}],
+        "total": 2, "truncated": False, "source_status": {"crt.sh": {"status": "ok", "found": 1}},
         "sources": ["crt.sh", "urlscan"], "note": ""})
 
     result = surface_mod.discover_surface(
         "example.com", include_passive=True, http_get=lambda url: "",
         resolve=lambda host: ["1.2.3.4"] if host == "passive.example.com" else [])
     assert result["passive_checked"] is True
-    assert result["subdomains"] == [{"host": "passive.example.com", "addresses": ["1.2.3.4"],
-                                     "public": True, "sources": ["crt.sh", "urlscan"]}]
+    rows = {row["host"]: row for row in result["subdomains"]}
+    assert rows["passive.example.com"] == {"host": "passive.example.com", "addresses": ["1.2.3.4"],
+                                           "public": True, "sources": ["crt.sh", "urlscan"]}
+    # A host found by both the wordlist and a passive source keeps every source.
+    assert rows["known.example.com"]["sources"] == ["urlscan", "wordlist"]
     assert result["passive_source_status"]["source_status"]["crt.sh"]["found"] == 1
 
 

@@ -202,6 +202,11 @@ def discover_surface(domain: str, resolver=None, resolve=resolve_host,
         for row in passive["hosts"]:
             named.setdefault(row["host"], set()).update(row["sources"])
 
+    for host, host_sources in named.items():
+        existing = next((row for row in subdomains if row["host"] == host), None)
+        if existing is not None:
+            existing["sources"] = sorted(set(existing.get("sources") or []) | host_sources)
+
     remaining = max(max_subdomains - len(subdomains), 0)
     candidates = [host for host in named if host not in known][:remaining]
     if candidates:
