@@ -561,8 +561,7 @@ def scan_dom_xss(responses: list[dict], max_findings: int = 10) -> list[dict]:
     This reads the JavaScript that was already fetched. Nothing is executed and
     no payload is sent, so a hit is a candidate for manual confirmation.
     """
-    findings: list[dict] = []
-    seen: set[tuple[str, str, str]] = set()
+    groups: dict[tuple[str, str, str, str], dict] = {}
     for response in responses or []:
         body = str(response.get("body") or "")
         if not body or ("<script" not in body.lower() and "on" not in body.lower()):
@@ -604,30 +603,39 @@ def scan_dom_xss(responses: list[dict], max_findings: int = 10) -> list[dict]:
                                 break
                     if source is None:
                         continue
-                    key = (path, sink, source)
-                    if key in seen:
-                        continue
-                    seen.add(key)
-                    findings.append({
-                        "fingerprint": f"dom-xss:{path}:{sink}:{source}",
-                        "check_id": "WEB-DOM-XSS",
-                        "category": "Web Application",
-                        "severity": "medium",
-                        "confidence": "medium" if via == "direct" else "low",
-                        "title": "DOM XSS: untrusted input reaches a dangerous sink",
-                        "description": (
-                            f"Inline JavaScript ({kind}) reads a browser-controlled value "
-                            f"({source}) and passes it to {sink}. This is static analysis: "
-                            "nothing was executed. Confirm it in a browser with a harmless payload."),
-                        "evidence": {"path": path, "sink": sink, "source": source,
-                                     "via": via, "snippet": statement[:180],
-                                     "status": response.get("status")},
-                        "recommendation": (
-                            "Render untrusted values with textContent, sanitize HTML with "
-                            "DOMPurify, avoid eval/document.write, and add a strict CSP."),
-                    })
-                    if len(findings) >= max_findings:
-                        return findings
+                    key = (sink, source, via, statement)
+                    row = groups.get(key)
+                    if row is None:
+                        if len(groups) >= max_findings:
+                            continue
+                        row = {"kind": kind, "sink": sink, "source": source, "via": via,
+                               "statement": statement, "status": response.get("status"),
+                               "paths": []}
+                        groups[key] = row
+                    if path not in row["paths"]:
+                        row["paths"].append(path)
+    findings: list[dict] = []
+    for row in groups.values():
+        digest = hashlib.sha256(row["statement"].encode()).hexdigest()[:8]
+        findings.append({
+            "fingerprint": f"dom-xss:{row['sink']}:{row['source']}:{digest}",
+            "check_id": "WEB-DOM-XSS",
+            "category": "Web Application",
+            "severity": "medium",
+            "confidence": "medium" if row["via"] == "direct" else "low",
+            "title": "DOM XSS: untrusted input reaches a dangerous sink",
+            "description": (
+                f"Inline JavaScript ({row['kind']}) reads a browser-controlled value "
+                f"({row['source']}) and passes it to {row['sink']}. This is static analysis: "
+                "nothing was executed. Confirm it in a browser with a harmless payload."),
+            "evidence": {"path": row["paths"][0], "paths": row["paths"][:10],
+                         "path_count": len(row["paths"]), "sink": row["sink"],
+                         "source": row["source"], "via": row["via"],
+                         "snippet": row["statement"][:180], "status": row["status"]},
+            "recommendation": (
+                "Render untrusted values with textContent, sanitize HTML with "
+                "DOMPurify, avoid eval/document.write, and add a strict CSP."),
+        })
     return findings
 
 

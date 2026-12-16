@@ -60,10 +60,29 @@ def test_duplicate_sink_source_pairs_are_deduplicated():
 
 
 def test_findings_are_capped():
-    responses = [_response(f"<script>el{i}.innerHTML = location.hash;</script>",
-                           url=f"https://example.test/page{i}") for i in range(20)]
-    findings = scan_dom_xss(responses, max_findings=3)
-    assert len(findings) == 3
+    responses = [
+        _response("<script>el.innerHTML = location.hash;</script>",
+                  url="https://example.test/a"),
+        _response("<script>el.innerHTML = location.search;</script>",
+                  url="https://example.test/b"),
+        _response("<script>el.innerHTML = document.referrer;</script>",
+                  url="https://example.test/c"),
+    ]
+    findings = scan_dom_xss(responses, max_findings=2)
+    assert len(findings) == 2
+
+
+def test_same_code_on_several_paths_is_one_finding():
+    findings = scan_dom_xss([
+        _response("<script>el.innerHTML = location.hash;</script>",
+                  url="https://example.test/a"),
+        _response("<script>el.innerHTML = location.hash;</script>",
+                  url="https://example.test/b"),
+    ])
+    assert len(findings) == 1
+    assert findings[0]["evidence"]["paths"] == ["/a", "/b"]
+    assert findings[0]["evidence"]["path_count"] == 2
+    assert findings[0]["evidence"]["path"] == "/a"
 
 
 def test_script_without_a_source_is_ignored():
