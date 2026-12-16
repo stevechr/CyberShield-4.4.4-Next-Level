@@ -94,8 +94,8 @@ def job_run_detail(job_id: str, run_id: int):
     if not service.get_job(job_id):
         raise HTTPException(404, "Monitoring job not found.")
     from app.config import settings
-    import sqlite3
-    with sqlite3.connect(settings.automation_db, timeout=10) as con:
+    from app import db
+    with db.connect(settings.automation_db) as con:
         row = con.execute("SELECT result_json FROM runs WHERE id=? AND job_id=?", (run_id, job_id)).fetchone()
     if not row:
         raise HTTPException(404, "Scan run not found.")

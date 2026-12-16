@@ -22,6 +22,7 @@ from urllib.parse import urlparse, urlencode
 
 import httpx
 
+from app import db
 from app.config import settings
 from app.scanner import UnsafeTarget, normalize_hostname, resolve_public, run_safe_assessment, _probe, _probe_get, detect_cms
 from app.asset_snapshot import SNAPSHOT_PORTS, build_snapshot, diff_snapshots
@@ -65,13 +66,7 @@ def _sha(value: str) -> str:
 
 
 def _connect():
-    path = Path(_DB)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    con = sqlite3.connect(str(path), timeout=15)
-    con.row_factory = sqlite3.Row
-    con.execute("PRAGMA journal_mode=WAL")
-    con.execute("PRAGMA busy_timeout=15000")
-    return con
+    return db.connect(_DB)
 
 
 def init_db():

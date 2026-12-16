@@ -14,6 +14,7 @@ import time
 import uuid
 from pathlib import Path
 
+from app import db
 from app.config import settings
 
 KEY_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
@@ -26,13 +27,7 @@ _DB = settings.automation_db
 
 
 def _connect():
-    path = Path(_DB)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    con = sqlite3.connect(str(path), timeout=15)
-    con.row_factory = sqlite3.Row
-    con.execute("PRAGMA journal_mode=WAL")
-    con.execute("PRAGMA busy_timeout=15000")
-    return con
+    return db.connect(_DB)
 
 
 def init_db():

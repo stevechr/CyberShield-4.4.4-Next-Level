@@ -27,7 +27,7 @@ if os.environ.get("VERCEL"):
         os.environ.setdefault("FRONTEND_ORIGIN", f"https://{prod}")
     # Vercel's function filesystem is read-only except for /tmp. Without this the
     # SQLite database cannot be opened and every sign-in fails with a 500.
-    # /tmp is per-instance, so move to durable storage before relying on sessions.
+    # /tmp is per-instance, so set SUPABASE_DATABASE_URL for durable storage.
     os.environ.setdefault("CYBERSHIELD_AUTOMATION_DB", "/tmp/cybershield-automation.sqlite3")
 
 from app.main import app  # noqa: E402,F401

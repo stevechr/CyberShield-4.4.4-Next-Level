@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from email.message import EmailMessage
 from pathlib import Path
 from typing import Any
+from app import db
 from app.scanner import run_safe_assessment
 from app.config import settings
 from app.ai_orchestrator import run_agentic_analysis
@@ -30,13 +31,7 @@ def allowed_target(host: str) -> bool:
 
 
 def _connect():
-    path = Path(_DB)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    con = sqlite3.connect(str(path), timeout=15)
-    con.row_factory = sqlite3.Row
-    con.execute("PRAGMA journal_mode=WAL")
-    con.execute("PRAGMA busy_timeout=15000")
-    return con
+    return db.connect(_DB)
 
 
 def init_db():
