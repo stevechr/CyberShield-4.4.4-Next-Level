@@ -38,6 +38,7 @@ class RedTeamIn(BaseModel):
     playbook: str = Field(default="red_team_agent", min_length=2, max_length=40)
     confirmed_authorised: bool = False
     advanced: bool = False
+    thorough: bool = False
 
 
 class RetestIn(BaseModel):
@@ -70,7 +71,8 @@ def _scans_remaining(user: dict | None) -> int | None:
 
 
 def _run_with_gates(host: str, playbook_id: str, user: dict | None, request: Request,
-                    consume_allowance: bool = True, advanced: bool = False) -> dict:
+                    consume_allowance: bool = True, advanced: bool = False,
+                    thorough: bool = False) -> dict:
     ip = client_ip(request)
     enforce_rate_limit(ip)
     enforce(f"heavy:{ip}", settings.heavy_scan_per_hour, 3600,
@@ -86,7 +88,7 @@ def _run_with_gates(host: str, playbook_id: str, user: dict | None, request: Req
             if not accounts.reserve_scan(user["id"], allowance):
                 raise HTTPException(429, "Your free scan is used. The desktop app is free and unlimited.")
             reserved = True
-        result = run_playbook(host, playbook_id, force_advanced=advanced)
+        result = run_playbook(host, playbook_id, force_advanced=advanced, thorough=thorough)
         completed = True
     except UnsafeTarget as exc:
         raise HTTPException(422, str(exc))
@@ -148,12 +150,14 @@ def run_redteam(payload: RedTeamIn, request: Request):
     except UnsafeTarget as exc:
         raise HTTPException(422, str(exc))
 
-    result = _run_with_gates(host, payload.playbook, user, request, advanced=payload.advanced)
+    result = _run_with_gates(host, payload.playbook, user, request,
+                             advanced=payload.advanced, thorough=payload.thorough)
     saved = _save(user, host, result)
     return {
         "hostname": host,
         "playbook": payload.playbook,
         "advanced": bool(payload.advanced),
+        "thorough": bool(payload.thorough),
         "run_id": result.get("run_id"),
         "saved": saved is not None,
         "scans_remaining": _scans_remaining(user),
@@ -224,8 +228,10 @@ def retest_history_run(run_id: str, payload: RetestIn, request: Request):
     # free scan allowance; the per-hour cap and the scan slot still apply. It
     # keeps the depth of the original run so the comparison is like for like.
     was_advanced = ((original.get("result") or {}).get("playbook") or {}).get("tier") == "advanced-scan"
+    was_thorough = bool(((original.get("result") or {}).get("playbook") or {}).get("thorough"))
     result = _run_with_gates(host, original["playbook"], user, request,
-                             consume_allowance=False, advanced=was_advanced)
+                             consume_allowance=False, advanced=was_advanced,
+                             thorough=was_thorough)
     comparison = compare_playbook_runs(original["result"], result)
     saved = _save(user, host, result, parent_run_id=run_id, retest=comparison)
     if saved is None:

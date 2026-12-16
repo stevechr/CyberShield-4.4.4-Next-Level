@@ -93,7 +93,7 @@ def test_playbook_depth_selects_the_deep_tier(monkeypatch):
     import app.redteam_agent as rta
     seen = []
     monkeypatch.setattr(rta, "run_safe_assessment", lambda host: _scan())
-    monkeypatch.setattr(rta, "run_deep_va", lambda host, tier, result: (seen.append(tier), result)[1])
+    monkeypatch.setattr(rta, "run_deep_va", lambda host, tier, result, **kwargs: (seen.append(tier), result)[1])
     run_playbook("example.com", "strix")
     run_playbook("example.com", "pentest_ai")
     assert seen == ["advanced-scan", "standard-scan"]
@@ -103,7 +103,7 @@ def test_advanced_flag_upgrades_a_standard_playbook(monkeypatch):
     import app.redteam_agent as rta
     seen = []
     monkeypatch.setattr(rta, "run_safe_assessment", lambda host: _scan())
-    monkeypatch.setattr(rta, "run_deep_va", lambda host, tier, result: (seen.append(tier), result)[1])
+    monkeypatch.setattr(rta, "run_deep_va", lambda host, tier, result, **kwargs: (seen.append(tier), result)[1])
     result = run_playbook("example.com", "pentest_ai", force_advanced=True)
     assert seen == ["advanced-scan"]
     assert result["playbook"]["tier"] == "advanced-scan"
@@ -111,6 +111,22 @@ def test_advanced_flag_upgrades_a_standard_playbook(monkeypatch):
     assert not any("advanced tier" in item for item in result["coverage"]["not_tested"])
     deep_phase = next(row for row in result["phases"] if row["id"] == "deep")
     assert "advanced-scan" in deep_phase["detail"]
+
+
+def test_thorough_flag_upgrades_and_is_recorded(monkeypatch):
+    import app.redteam_agent as rta
+    seen = []
+    monkeypatch.setattr(rta, "run_safe_assessment", lambda host: _scan())
+    monkeypatch.setattr(
+        rta, "run_deep_va",
+        lambda host, tier, result, thorough=False: (seen.append((tier, thorough)), result)[1])
+    result = run_playbook("example.com", "pentest_ai", thorough=True)
+    assert seen == [("advanced-scan", True)]
+    assert result["playbook"]["thorough"] is True
+    assert result["playbook"]["tier"] == "advanced-scan"
+    assert result["coverage"]["thorough"] is True
+    deep_phase = next(row for row in result["phases"] if row["id"] == "deep")
+    assert "Thorough mode" in deep_phase["detail"]
 
 
 def test_evidence_quality_separates_verified_from_inferred():
@@ -186,7 +202,7 @@ def test_redteam_api_endpoints(monkeypatch):
     from app.main import app as fastapi_app
 
     monkeypatch.setattr(rta, "run_safe_assessment", lambda host: _scan(FINDINGS))
-    monkeypatch.setattr(rta, "run_deep_va", lambda host, tier, result: result)
+    monkeypatch.setattr(rta, "run_deep_va", lambda host, tier, result, **kwargs: result)
     monkeypatch.setattr(rta_api, "enforce_rate_limit", lambda ip: None)
     monkeypatch.setattr(rta_api, "enforce", lambda *args, **kwargs: None)
     monkeypatch.setattr(rta_api, "acquire_scan_slot", lambda: True)

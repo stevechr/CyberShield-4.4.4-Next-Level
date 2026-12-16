@@ -1,3 +1,12 @@
+## Thorough scan mode (2026-12-16)
+
+- New `Thorough mode` on the Red Team page: implies the advanced tier and widens every safe, read-only limit so a run can take its time.
+- TCP inventory grows from 18 to the top 100 ports, scanned in parallel; the active web engine gets up to 600 requests on desktop (180 on the hosted web deployment), 20 pages, 8 parameters, 24 template probes and 200 discovery paths.
+- Subdomain discovery rises to 300 candidates and 600 passive-source names with certificate transparency on; CVE lookups go from 1 product at CVSS 7.0 to 8 at 4.0 (3 at 6.0 on the web); AXFR asks every resolved nameserver and takeover checks rise to 50.
+- Extra content-verified sensitive paths in thorough mode (git reflog, SVN, AWS credentials, package manifests, Dockerfile, compose file, Go debug vars, Apache server-info).
+- The hosted web profile keeps a lower ceiling than the desktop app because the serverless function has a wall-clock limit. No intrusive behaviour is added.
+- Coverage records the depth actually used, and a retest keeps it. Six new tests; full suite: 368 passed, 1 skipped.
+
 ## Red-team evidence completeness (2026-12-16)
 
 - Every finding now lands somewhere in the report: ATT&CK-mapped or listed under `unmapped_findings` with its check id, evidence and fix.

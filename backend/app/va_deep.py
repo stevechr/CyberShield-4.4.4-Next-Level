@@ -11,9 +11,11 @@ import socket
 import ssl
 import urllib.request
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlsplit
 import dns.resolver
 from app.config import settings
+from app import scan_depth
 from app.active_engine import run_active_assessment
 from app.surface import discover_surface
 from app.vulnintel import assess_components, assess_products, extract_products
@@ -329,7 +331,8 @@ def _audit_dns_security(host: str, findings: list) -> dict:
     return records
 
 
-def _audit_sensitive_paths(host: str, ip: str, port: int, findings: list) -> list[dict]:
+def _audit_sensitive_paths(host: str, ip: str, port: int, findings: list,
+                           extra: bool = False) -> list[dict]:
     """Check common sensitive/config paths passively with content verification."""
     def looks_like_env(body: str) -> bool:
         if "<html" in body[:500].lower() or "<!doctype" in body[:500].lower():
@@ -361,6 +364,29 @@ def _audit_sensitive_paths(host: str, ip: str, port: int, findings: list) -> lis
         ("/.well-known/security.txt", "info", None, lambda s: True),
         ("/robots.txt", "info", None, lambda s: True),
     ]
+    if extra:
+        # Thorough mode widens the same passive, content-verified check to more
+        # well-known leak locations. A path only counts when its content matches.
+        targets.extend([
+            ("/.git/logs/HEAD", "high", "Git reflog (/.git/logs/HEAD) exposed",
+             lambda s: "ref:" in s.lower() or bool(re.match(r"^[0-9a-f]{40} ", s))),
+            ("/.svn/entries", "high", "Subversion metadata (/.svn/entries) exposed",
+             lambda s: s.strip().isdigit() or "dir" in s.lower()),
+            ("/.aws/credentials", "critical", "AWS credentials file (/.aws/credentials) exposed",
+             lambda s: "aws_access_key_id" in s.lower()),
+            ("/package.json", "low", "Node package manifest (/package.json) exposed",
+             lambda s: '"name"' in s and '"version"' in s),
+            ("/composer.json", "low", "PHP composer manifest (/composer.json) exposed",
+             lambda s: '"require"' in s or '"name"' in s),
+            ("/Dockerfile", "medium", "Dockerfile exposed",
+             lambda s: bool(re.search(r"(?m)^FROM\s+\S+", s))),
+            ("/docker-compose.yml", "high", "Docker Compose file exposed",
+             lambda s: "services:" in s and "image:" in s),
+            ("/debug/vars", "medium", "Go debug variables (/debug/vars) exposed",
+             lambda s: '"cmdline"' in s or '"memstats"' in s),
+            ("/server-info", "low", "Apache server-info page exposed",
+             lambda s: "server settings" in s.lower() or "module name" in s.lower()),
+        ])
     checked = []
     for path, sev, finding_title, validator in targets:
         try:
@@ -457,8 +483,26 @@ def _probe_tls_protocol(host: str, ip: str, version: ssl.TLSVersion) -> bool:
             pass
 
 
-def _audit_tls_and_ports(host: str, ip: str, findings: list) -> dict:
-    """Probe exact TLS versions and inventory a bounded set of common TCP ports."""
+def _scan_tcp_port(ip: str, port: int, service: str, timeout: float) -> dict | None:
+    """Connect once to one TCP port. Returns the open service row, else None."""
+    try:
+        with socket.create_connection((ip, port), timeout=timeout) as sock:
+            banner = ""
+            if port in (21, 22, 25, 110, 143):
+                try:
+                    sock.settimeout(timeout)
+                    banner = sock.recv(128).decode("utf-8", "replace").strip()
+                except (OSError, TimeoutError):
+                    pass
+            return {"port": port, "service": service, "state": "open", "banner": banner}
+    except (OSError, TimeoutError):
+        return None
+
+
+def _audit_tls_and_ports(host: str, ip: str, findings: list, ports=None,
+                         timeout: float = 0.7, workers: int = 1,
+                         udp_timeout: float = 0.4) -> dict:
+    """Probe exact TLS versions and inventory a bounded set of TCP ports."""
     tls_info = {"negotiated": None, "supported_protocols": [], "tested_protocols": []}
     protocol_versions = [
         ("TLSv1", ssl.TLSVersion.TLSv1),
@@ -502,39 +546,32 @@ def _audit_tls_and_ports(host: str, ip: str, findings: list) -> dict:
     except Exception as exc:
         tls_info["negotiated_error"] = type(exc).__name__
 
-    ports = [
-        (21, "FTP"), (22, "SSH"), (23, "Telnet"), (25, "SMTP"), (53, "DNS"),
-        (80, "HTTP"), (110, "POP3"), (143, "IMAP"), (443, "HTTPS"), (445, "SMB"),
-        (1433, "MSSQL"), (3306, "MySQL"), (3389, "RDP"), (5432, "PostgreSQL"),
-        (6379, "Redis"), (8080, "HTTP-Alt"), (8443, "HTTPS-Alt"), (27017, "MongoDB"),
-    ]
+    ports = ports or scan_depth.STANDARD["tcp_ports"]
+    if workers > 1 and len(ports) > 1:
+        with ThreadPoolExecutor(max_workers=min(workers, len(ports))) as pool:
+            scanned = list(pool.map(
+                lambda row: _scan_tcp_port(ip, row[0], row[1], timeout), ports))
+    else:
+        scanned = [_scan_tcp_port(ip, port, service, timeout)
+                   for port, service in ports]
     open_ports = []
-    risky_ports = {21, 23, 445, 1433, 3306, 3389, 5432, 6379, 27017}
-    for port, service in ports:
-        try:
-            with socket.create_connection((ip, port), timeout=0.7) as sock:
-                banner = ""
-                if port in (21, 22, 25, 110, 143):
-                    try:
-                        sock.settimeout(0.7)
-                        banner = sock.recv(128).decode("utf-8", "replace").strip()
-                    except (OSError, TimeoutError):
-                        pass
-                open_ports.append({"port": port, "service": service, "state": "open", "banner": banner})
-                if port in risky_ports:
-                    findings.append(_make_finding(
-                        host,
-                        f"Sensitive service port {port} ({service}) exposed on public IP",
-                        "high",
-                        f"TCP port {port} ({service}) accepted a connection from the internet.",
-                        {"ip": ip, "port": port, "service": service, "banner": banner},
-                        f"Restrict {service} (port {port}) via firewall/VPC rules to trusted IPs only.",
-                    ))
-        except (OSError, TimeoutError):
+    for row in scanned:
+        if not row:
             continue
+        open_ports.append(row)
+        if row["port"] in scan_depth.RISKY_PORTS:
+            findings.append(_make_finding(
+                host,
+                f"Sensitive service port {row['port']} ({row['service']}) exposed on public IP",
+                "high",
+                f"TCP port {row['port']} ({row['service']}) accepted a connection from the internet.",
+                {"ip": ip, "port": row["port"], "service": row["service"],
+                 "banner": row["banner"]},
+                f"Restrict {row['service']} (port {row['port']}) via firewall/VPC rules to trusted IPs only.",
+            ))
 
     # UDP is stateless: a reply proves the service, silence does not.
-    udp = discover_udp_services(ip, timeout=0.4)
+    udp = discover_udp_services(ip, timeout=udp_timeout)
     for row in udp["open"]:
         if row["port"] in (161, 1900, 5353):
             findings.append(_make_finding(
@@ -584,12 +621,13 @@ def _try_axfr(nameserver: str, zone: str) -> dict | None:
     return {"record_count": len(names), "rrset_types": len(rtypes)}
 
 
-def _audit_zone_transfer(host: str, findings: list, nameservers=None, transfer=None) -> dict:
-    """Ask up to two authoritative servers for a full AXFR; success is a high finding."""
+def _audit_zone_transfer(host: str, findings: list, nameservers=None, transfer=None,
+                         max_nameservers: int = 2) -> dict:
+    """Ask the authoritative servers (up to ``max_nameservers``) for a full AXFR."""
     info = {"nameservers": [], "attempts": [], "transferred": False}
     if nameservers is None:
         try:
-            nameservers = [r.to_text().rstrip(".") for r in dns.resolver.resolve(host, "NS", lifetime=3)][:2]
+            nameservers = [r.to_text().rstrip(".") for r in dns.resolver.resolve(host, "NS", lifetime=3)][:max(1, max_nameservers)]
         except Exception:
             nameservers = []
     transfer = transfer or _try_axfr
@@ -647,12 +685,13 @@ def _cname_target(host: str) -> str:
 
 
 def _audit_subdomain_takeover(domain: str, subdomains: list, findings: list,
-                              probe=None, cname_lookup=None) -> list[dict]:
+                              probe=None, cname_lookup=None,
+                              max_checks: int = 8) -> list[dict]:
     """Flag a subdomain whose CNAME points at a third-party service that no longer serves it."""
     probe = probe or _http_probe_path
     cname_lookup = cname_lookup or _cname_target
     rows = []
-    for row in (subdomains or [])[:8]:
+    for row in (subdomains or [])[:max(1, int(max_checks))]:
         sub = str((row or {}).get("host") or "")
         if not sub:
             continue
@@ -718,11 +757,30 @@ def _audit_host_header(host: str, ip: str, port: int, findings: list, probe=None
     return info
 
 
-def run_deep_va(host: str, tier: str, base_result: dict) -> dict:
-    """Enrich base_result with deeper automated VA checks & evidence according to tier."""
+def run_deep_va(host: str, tier: str, base_result: dict, thorough: bool = False,
+                serverless: bool | None = None) -> dict:
+    """Enrich base_result with deeper automated VA checks & evidence according to tier.
+
+    ``thorough`` widens every safe read-only limit (ports, pages, passive
+    sources, intelligence lookups) so the scan can take its time. It never adds
+    intrusive behaviour. ``serverless`` selects the hosted ceiling; by default
+    it is detected from the environment.
+    """
+    limits = scan_depth.profile(thorough, serverless)
     ip = base_result.get("primary_ip")
     findings = list(base_result.get("findings") or [])
     checks = list(base_result.get("checks") or [])
+    base_result["depth"] = {
+        "mode": limits["mode"],
+        "tcp_ports": len(limits["tcp_ports"]),
+        "port_workers": limits["port_workers"],
+        "active_requests": limits["active_requests"],
+        "active_pages": limits["active_pages"],
+        "subdomain_candidates": limits["subdomains"],
+        "passive_limit": limits["passive_limit"],
+        "certificate_transparency": limits["include_ct"],
+        "vuln_products": limits["vuln_products"],
+    }
 
     https_check = next((c for c in checks if c.get("type") == "https_head" and c.get("status") == "passed"), None)
     http_check = next((c for c in checks if c.get("type") == "http_head" and c.get("status") == "passed"), None)
@@ -741,13 +799,17 @@ def run_deep_va(host: str, tier: str, base_result: dict) -> dict:
         checks.append({"type": "dns_security_audit", "status": "passed", "evidence": {"caa": len(base_result["dns_records"].get("CAA", [])), "dmarc": len(base_result["dns_records"].get("DMARC", []))}})
         if ip and probe_port:
             base_result["http_methods"] = _audit_http_methods(host, ip, probe_port, findings)
-            base_result["paths_checked"] = _audit_sensitive_paths(host, ip, probe_port, findings)
+            base_result["paths_checked"] = _audit_sensitive_paths(
+                host, ip, probe_port, findings, extra=limits["extra_sensitive_paths"])
             base_result["html_audit"] = _audit_html_security(host, ip, probe_port, findings)
             checks.append({"type": "sensitive_paths_audit", "status": "passed", "evidence": {"paths_tested": len(base_result["paths_checked"])}})
 
     # Advanced: TLS protocol/cipher audit + 18-port TCP & banner inventory
     if tier == "advanced-scan" and ip:
-        infra = _audit_tls_and_ports(host, ip, findings)
+        infra = _audit_tls_and_ports(
+            host, ip, findings, ports=limits["tcp_ports"],
+            timeout=limits["port_timeout"], workers=limits["port_workers"],
+            udp_timeout=limits["udp_timeout"])
         base_result["tls_cipher"] = infra["tls_cipher"]
         base_result["open_ports"] = infra["open_ports"]
         base_result["udp_services"] = infra["udp_services"]
@@ -766,7 +828,7 @@ def run_deep_va(host: str, tier: str, base_result: dict) -> dict:
             checks.append({"type": "dnssec_posture", "status": "passed",
                            "evidence": {"enabled": dnssec["enabled"], "ds": len(dnssec["ds"]),
                                         "dnskey": len(dnssec["dnskey"])}})
-            zone = _audit_zone_transfer(host, findings)
+            zone = _audit_zone_transfer(host, findings, max_nameservers=limits["axfr_nameservers"])
             base_result["zone_transfer"] = zone
             checks.append({"type": "zone_transfer", "status": "passed",
                            "evidence": {"nameservers": len(zone["nameservers"]),
@@ -788,7 +850,8 @@ def run_deep_va(host: str, tier: str, base_result: dict) -> dict:
             products = extract_products(headers)
             if products:
                 intel = assess_products(products, http_get=_intel_http_get,
-                                        max_products=1, min_cvss=7.0)
+                                        max_products=limits["vuln_products"],
+                                        min_cvss=limits["vuln_min_cvss"])
                 base_result["vuln_intel"] = {"products": intel["products"], "cves": intel["cves"],
                                              "kev_checked": intel["kev_checked"],
                                              "epss_checked": intel["epss_checked"]}
@@ -817,9 +880,12 @@ def run_deep_va(host: str, tier: str, base_result: dict) -> dict:
                 return {"status": res.get("status_code"), "headers": res.get("headers", {}),
                         "body": res.get("body_snippet", ""), "error": None}
 
-            active = run_active_assessment(_active_fetch, active_base, max_pages=4, max_params=2,
-                                           max_requests=60, max_template_probes=6,
-                                           max_discovery_paths=20)
+            active = run_active_assessment(_active_fetch, active_base,
+                                           max_pages=limits["active_pages"],
+                                           max_params=limits["active_params"],
+                                           max_requests=limits["active_requests"],
+                                           max_template_probes=limits["active_templates"],
+                                           max_discovery_paths=limits["active_discovery_paths"])
             findings.extend(active["findings"])
             base_result["active_scan"] = active["summary"]
             checks.append({"type": "active_web_assessment", "status": "passed",
@@ -838,12 +904,17 @@ def run_deep_va(host: str, tier: str, base_result: dict) -> dict:
                 ipaddress.ip_address(host)
                 surface = None
             except ValueError:
-                surface = discover_surface(host, max_subdomains=30, workers=8, timeout=1.5,
+                surface = discover_surface(host, max_subdomains=limits["subdomains"],
+                                           workers=limits["surface_workers"],
+                                           timeout=limits["surface_timeout"],
                                            include_passive=True, http_get=_intel_http_get,
-                                           passive_limit=120)
+                                           passive_limit=limits["passive_limit"],
+                                           include_ct=limits["include_ct"])
             if surface is not None:
                 base_result["surface"] = surface
-                base_result["subdomain_takeover"] = _audit_subdomain_takeover(host, surface["subdomains"], findings)
+                base_result["subdomain_takeover"] = _audit_subdomain_takeover(
+                    host, surface["subdomains"], findings,
+                    max_checks=limits["takeover_checks"])
                 checks.append({"type": "subdomain_takeover", "status": "passed",
                                "evidence": {"checked": len(base_result["subdomain_takeover"]),
                                             "signals": sum(1 for row in base_result["subdomain_takeover"] if row["takeover_signal"])}})
@@ -939,7 +1010,7 @@ def run_deep_va(host: str, tier: str, base_result: dict) -> dict:
                                             "version_disclosed": bool(exchange["version"])}})
                 cms = audit_cms(_exchange_fetch, exchange_base,
                                 root_body=_exchange_fetch(exchange_base + "/").get("body", ""),
-                                root_headers=headers, max_requests=5)
+                                root_headers=headers, max_requests=limits["cms_requests"])
                 base_result["cms"] = {key: value for key, value in cms.items() if key != "findings"}
                 findings.extend(cms["findings"])
                 checks.append({"type": "cms_inventory", "status": "passed",

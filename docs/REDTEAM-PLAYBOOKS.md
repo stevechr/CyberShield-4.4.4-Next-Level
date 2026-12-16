@@ -46,6 +46,30 @@ domain, and a host is listed only after it resolves. The same enumerator is
 available on its own through `POST /api/tools/subdomains` and the "Find
 Subdomains" button on the Free Tools page.
 
+## Thorough mode
+
+The Red Team page also has a **Thorough mode** toggle. It implies the advanced
+tier and widens every safe, read-only limit so a run can take its time:
+
+| Limit | Standard | Thorough (desktop) | Thorough (hosted web) |
+|---|---|---|---|
+| TCP ports inventoried | 18 | top 100 | top 100 |
+| Port connect timeout | 0.7 s | 0.5 s, 32 parallel | 0.5 s, 32 parallel |
+| Active web requests | 60 | 600 | 180 |
+| Crawled pages / parameters | 4 / 2 | 20 / 8 | 8 / 4 |
+| Template probes / discovery paths | 6 / 20 | 24 / 200 | 12 / 60 |
+| Subdomain candidates | 30 | 300 | 100 |
+| Passive-source names | 120 | 600 | 300 |
+| Certificate transparency | off | on | on |
+| CVE product lookups (min CVSS) | 1 (7.0) | 8 (4.0) | 3 (6.0) |
+| AXFR nameservers | 2 | all resolved | up to 4 |
+| Takeover checks | 8 | 50 | 30 |
+
+The hosted web deployment keeps a lower ceiling because the serverless function
+has its own wall-clock limit; the desktop app has none. The profile never adds
+intrusive behaviour, it only widens the existing passive and read-only checks.
+The coverage ledger records the depth that actually ran, and a retest keeps it.
+
 ## MITRE ATT&CK mapping
 
 Each rule links evidence text to a technique. A mapping means an attacker could

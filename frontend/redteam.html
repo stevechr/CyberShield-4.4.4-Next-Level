@@ -63,6 +63,9 @@
     <label style="display:flex;align-items:flex-start;gap:8px;margin:0 0 14px;font-size:13px;color:var(--muted)">
       <input type="checkbox" id="rtAdvanced" checked style="width:16px;height:16px;margin-top:2px"> <span><b>Advanced scanning</b>: run every deep check (TLS audit, port inventory, active web tests, attack surface and email posture) and keep the evidence. Turn it off for a faster, lighter run.</span>
     </label>
+    <label style="display:flex;align-items:flex-start;gap:8px;margin:0 0 14px;font-size:13px;color:var(--muted)">
+      <input type="checkbox" id="rtThorough" style="width:16px;height:16px;margin-top:2px"> <span><b>Thorough mode</b>: let the scan take its time and check as much as it safely can. It widens every read-only limit (top 100 ports instead of 18, more pages and parameters, more passive subdomain sources, more CVE lookups, every nameserver for a zone transfer) and prints the limits it used in the report. It also turns on everything Advanced scanning does.</span>
+    </label>
     <button class="btn primary" id="rtBtn" style="width:100%;padding:14px;font-size:15px">Run Red Team Playbook</button>
     <div id="rtMsg" style="margin-top:12px"></div>
   </div>
@@ -155,7 +158,7 @@ document.getElementById("rtBtn").onclick=async()=>{
   btn.disabled=true; btn.textContent="Running playbook…";
   msg.innerHTML='<div class="notice">Running the playbook. Deeper playbooks send more read-only requests and can take a moment.</div>';
   try{
-    const r=await fetch(API+"/redteam/run",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({hostname:host,playbook:selected,confirmed_authorised:true,advanced:document.getElementById("rtAdvanced").checked})});
+    const r=await fetch(API+"/redteam/run",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({hostname:host,playbook:selected,confirmed_authorised:true,advanced:document.getElementById("rtAdvanced").checked,thorough:document.getElementById("rtThorough").checked})});
     const body=await r.json().catch(()=>({}));
     if(!r.ok){
       if(r.status===401) throw new Error((body.detail||"Sign in to run a playbook.")+" Sign in on the Free Scan page first.");
@@ -203,6 +206,7 @@ function renderResult(data){
       <div class="check-cell"><div><b>Checks run</b><div class="muted small">${esc(cov.checks_run||0)}</div></div></div>
       ${Object.entries(cov.check_types||{}).map(([k,v])=>`<div class="check-cell"><div><b>${esc(k.replaceAll("_"," "))}</b><div class="muted small">${esc(v)} check(s)</div></div></div>`).join("")}
     </div>
+    ${cov.depth?`<div class="notice" style="margin-bottom:8px"><b>Depth: ${esc(cov.depth.mode)}</b> · ${esc(cov.depth.tcp_ports)} TCP ports · ${esc(cov.depth.active_requests)} active requests · ${esc(cov.depth.subdomain_candidates)} subdomain candidates · ${esc(cov.depth.passive_limit)} passive-source names · ${esc(cov.depth.vuln_products)} CVE lookups · certificate transparency ${cov.depth.certificate_transparency?"on":"off"}</div>`:""}
     ${(cov.failed_checks||[]).length?`<div class="notice" style="margin-bottom:8px"><b>Checks that failed:</b> ${cov.failed_checks.map(f=>esc(f.type+(f.reason?(" ("+f.reason+")"):""))).join(", ")}</div>`:""}
     <div class="notice"><b>Not tested:</b><ul style="margin:6px 0 0 18px">${(cov.not_tested||[]).map(x=>`<li>${esc(x)}</li>`).join("")}</ul></div>
     <p class="muted small">${esc(cov.note||"")}</p>`
@@ -373,6 +377,9 @@ loadHistory();
 const rtAdvanced=document.getElementById("rtAdvanced");
 try{rtAdvanced.checked=localStorage.getItem("rt_advanced")!=="0";}catch(_){}
 rtAdvanced.addEventListener("change",()=>{try{localStorage.setItem("rt_advanced",rtAdvanced.checked?"1":"0");}catch(_){}});
+const rtThorough=document.getElementById("rtThorough");
+try{rtThorough.checked=localStorage.getItem("rt_thorough")==="1";}catch(_){}
+rtThorough.addEventListener("change",()=>{try{localStorage.setItem("rt_thorough",rtThorough.checked?"1":"0");}catch(_){}});
 
 loadPlaybooks();
 </script>
