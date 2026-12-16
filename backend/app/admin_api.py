@@ -35,6 +35,16 @@ class UserIn(BaseModel):
     user_id: str
 
 
+class DisableIn(BaseModel):
+    user_id: str
+    disabled: bool = True
+
+
+class RoleIn(BaseModel):
+    user_id: str
+    role: str = "user"
+
+
 class CreateAccountIn(BaseModel):
     email: str
     password: str = ""
@@ -102,6 +112,16 @@ def sign_out_user(body: UserIn, user: dict = Depends(require_admin)):
 @router.post("/users/delete")
 def delete_user(body: UserIn, user: dict = Depends(require_admin)):
     return _run(service.admin_delete_user, user["email"], body.user_id)
+
+
+@router.post("/users/disabled")
+def set_user_disabled(body: DisableIn, user: dict = Depends(require_admin)):
+    return _run(service.admin_set_user_disabled, user["email"], body.user_id, body.disabled)
+
+
+@router.post("/users/role")
+def set_user_role(body: RoleIn, user: dict = Depends(require_admin)):
+    return _run(service.admin_set_user_role, user["email"], body.user_id, body.role)
 
 
 @router.post("/users/create")

@@ -131,6 +131,7 @@ const stats=[
  ['Accounts',d=>d.totals.accounts],['Guests',d=>d.totals.guests],['Active sessions',d=>d.totals.active_sessions],
  ['Monitored sites',d=>d.totals.monitors],['Open incidents',d=>d.totals.incidents_open],['Access requests',d=>d.totals.access_requests],
  ['Scans used',d=>d.totals.scans_used],['Pending login links',d=>d.totals.pending_login_links],['Admin actions',d=>d.totals.admin_actions??0],
+ ['Disabled accounts',d=>d.totals.disabled_accounts??0],['Red-team runs',d=>d.totals.redteam_runs??0],
  ['Desktop downloads',d=>d.totals.downloads??0],['Unique downloaders',d=>d.totals.downloads_unique??0]
 ];
 const action=(label,act,id,extra='')=>'<button class="monitor-btn secondary" style="padding:5px 8px;font-size:12px;margin:2px 4px 2px 0" data-act="'+esc(act)+'" data-id="'+esc(id)+'" '+extra+'>'+esc(label)+'</button>';
@@ -154,10 +155,12 @@ function render(d){
   table($('usersTable'),[
     ['Email',r=>esc(r.email)],['Created',r=>esc(fmt(r.created_at))],['Plan',r=>esc(r.plan+(r.plan_status?' / '+r.plan_status:''))],
     ['Type',r=>r.is_guest?'Guest (ends '+esc(fmt(r.guest_expires_at))+')':'Account'],
+    ['Role',r=>r.role==='admin'?'Admin':'User'],
+    ['Status',r=>r.disabled?'<span class="pill bad">Disabled</span>':'Active'],
     ['Password',r=>r.has_password?'Set':'None'],
-    ['Sites',r=>esc(r.monitors)],['Open incidents',r=>esc(r.open_incidents)],['Scans',r=>esc(r.scans)],
+    ['Sites',r=>esc(r.monitors)],['Open incidents',r=>esc(r.open_incidents)],['Scans',r=>esc(r.scans)],['Red-team runs',r=>esc(r.redteam_runs??0)],
     ['Sessions',r=>esc(r.active_sessions)],['Last seen',r=>esc(fmt(r.last_seen))],
-    ['Manage',r=>action('Scans → 0','user-scans',r.id,'data-email="'+esc(r.email)+'"')+action('Sign out','user-signout',r.id,'data-email="'+esc(r.email)+'"')+action('Password','user-password',r.id,'data-email="'+esc(r.email)+'"')+(r.has_password?action('Remove password','user-password-clear',r.id,'data-email="'+esc(r.email)+'"'):'')+action('Delete','user-delete',r.id,'data-email="'+esc(r.email)+'"')]
+    ['Manage',r=>action('Scans → 0','user-scans',r.id,'data-email="'+esc(r.email)+'"')+action('Sign out','user-signout',r.id,'data-email="'+esc(r.email)+'"')+action(r.disabled?'Enable':'Disable',r.disabled?'user-enable':'user-disable',r.id,'data-email="'+esc(r.email)+'"')+action(r.role==='admin'?'Make user':'Make admin','user-role',r.id,'data-email="'+esc(r.email)+'" data-role="'+(r.role==='admin'?'user':'admin')+'"')+action('Password','user-password',r.id,'data-email="'+esc(r.email)+'"')+(r.has_password?action('Remove password','user-password-clear',r.id,'data-email="'+esc(r.email)+'"'):'')+action('Delete','user-delete',r.id,'data-email="'+esc(r.email)+'"')]
   ],d.users,'No accounts yet.');
   table($('monitorsTable'),[
     ['Site',r=>esc(r.hostname)],['Name',r=>esc(r.name)],['Owner',r=>esc(r.owner)],['Status',r=>esc(r.status)],
@@ -228,6 +231,15 @@ async function runAction(btn){
       if(typed===null)return;
       if(typed.trim().toLowerCase()!==email.toLowerCase()){note('Email did not match. Nothing was deleted.',true);return;}
       const d=await post('/users/delete',{user_id:id});note('Deleted '+d.email+'.');
+    }else if(act==='user-disable'||act==='user-enable'){
+      const disable=act==='user-disable';
+      if(disable && !confirm('Disable '+email+'? Every session is revoked and sign-in is blocked until you enable it.'))return;
+      const d=await post('/users/disabled',{user_id:id,disabled:disable});
+      note((disable?'Disabled ':'Enabled ')+d.email+(disable?' and revoked '+d.revoked+' session(s).':'.'));
+    }else if(act==='user-role'){
+      const role=btn.dataset.role;
+      if(!confirm('Set the role of '+email+' to '+role+'?'))return;
+      const d=await post('/users/role',{user_id:id,role});note(d.email+' is now '+d.role+'.');
     }else if(act==='user-password'){
       openPassword(id,email);return;
     }else if(act==='user-password-clear'){

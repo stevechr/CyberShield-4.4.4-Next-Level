@@ -1,3 +1,12 @@
+## User administration: suspend, roles and cross-surface counts (2026-12-16)
+
+- The admin panel can now **disable or enable** an account. Disabling revokes every session immediately and blocks password, login-link and Google sign-in; enabling restores access.
+- Stored **roles** let an admin promote or demote another account from the panel. `ADMIN_EMAILS` still works as the bootstrap allowlist, and the last admin cannot be demoted or disabled.
+- Admin accounts can no longer be deleted while they hold the admin role; demote first. Self-disable and self-demotion are refused.
+- The snapshot now shows each account's role, disabled state and saved red-team run count (a count only, never the private run content), plus totals for disabled accounts and red-team runs.
+- Deleting an account also deletes its saved red-team runs.
+- Four new tests; full suite: 385 passed, 1 skipped.
+
 ## DOM XSS analysis, run trends and scheduled red-team runs (2026-12-16)
 
 - The active web engine now statically traces inline JavaScript and event handlers from browser-controlled sources into DOM/code sinks (`innerHTML`, `eval`, `document.write`, jQuery HTML writes). Nothing is executed; sanitized flows are skipped and `postMessage` data is recognised as a source.

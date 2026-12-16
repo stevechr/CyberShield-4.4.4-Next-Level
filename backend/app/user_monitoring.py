@@ -260,19 +260,24 @@ def _migrate_columns(con):
         "stripe_subscription_id": "TEXT",
         "guest_expires_at": "REAL",
         "password_hash": "TEXT",
+        "role": "TEXT NOT NULL DEFAULT 'user'",
+        "disabled_at": "TEXT",
     })
 
 
 def _public_user(row: sqlite3.Row | dict) -> dict:
+    data = dict(row)
     return {
-        "id": row["id"],
-        "email": row["email"],
-        "created_at": row["created_at"],
-        "notification_channel": row["notification_channel"],
-        "telegram_connected": bool(row["telegram_chat_id"]),
-        "telegram_verified_at": row["telegram_verified_at"],
-        "is_guest": bool(row["guest_expires_at"]),
-        "guest_expires_at": row["guest_expires_at"],
+        "id": data["id"],
+        "email": data["email"],
+        "created_at": data["created_at"],
+        "notification_channel": data["notification_channel"],
+        "telegram_connected": bool(data.get("telegram_chat_id")),
+        "telegram_verified_at": data.get("telegram_verified_at"),
+        "is_guest": bool(data.get("guest_expires_at")),
+        "guest_expires_at": data.get("guest_expires_at"),
+        "role": data.get("role") or "user",
+        "disabled": bool(data.get("disabled_at")),
     }
 
 
@@ -459,6 +464,8 @@ def verify_magic_link(token: str) -> tuple[dict, str]:
         user = con.execute("SELECT * FROM user_monitoring_users WHERE id=?", (link["user_id"],)).fetchone()
         if not user:
             raise ValueError("User not found.")
+        if user["disabled_at"]:
+            raise ValueError("This account is disabled. Contact the administrator.")
         con.execute("UPDATE user_monitoring_magic_links SET used_at=? WHERE id=?", (_now_iso(), link["id"]))
     return _create_session(link["user_id"])
 
@@ -466,6 +473,11 @@ def verify_magic_link(token: str) -> tuple[dict, str]:
 def _create_session(user_id: str, ttl_seconds: int | None = None) -> tuple[dict, str]:
     session_token = secrets.token_urlsafe(32)
     with _connect() as con:
+        existing = con.execute(
+            "SELECT disabled_at FROM user_monitoring_users WHERE id=?", (user_id,)
+        ).fetchone()
+        if existing and existing["disabled_at"]:
+            raise ValueError("This account is disabled. Contact the administrator.")
         con.execute(
             """INSERT INTO user_monitoring_sessions
                (id,user_id,token_hash,created_at,expires_at) VALUES(?,?,?,?,?)""",
@@ -526,6 +538,8 @@ def password_login(email: str, password: str) -> tuple[dict, str]:
         raise ValueError("Email or password is not correct.")
     if row["guest_expires_at"] and row["guest_expires_at"] <= time.time():
         raise ValueError("This guest account has expired.")
+    if row["disabled_at"]:
+        raise ValueError("This account is disabled. Contact the administrator.")
     return _create_session(row["id"])
 
 
@@ -585,8 +599,10 @@ def sign_in_with_google(code: str, state: str, expected_state: str) -> tuple[dic
     if profile.get("email_verified") is not True or not _valid_email(email):
         raise ValueError("This Google account has no verified email address.")
     with _connect() as con:
-        row = con.execute("SELECT id FROM user_monitoring_users WHERE email=?", (email,)).fetchone()
+        row = con.execute("SELECT id, disabled_at FROM user_monitoring_users WHERE email=?", (email,)).fetchone()
         if row:
+            if row["disabled_at"]:
+                raise ValueError("This account is disabled. Contact the administrator.")
             user_id = row["id"]
         else:
             user_id = uuid.uuid4().hex
@@ -615,10 +631,12 @@ def admin_allowed_emails() -> set[str]:
 
 
 def is_admin(user: dict | None) -> bool:
-    """Only a signed-in, non-guest account on the ADMIN_EMAILS list may see the panel."""
-    if not user or user.get("is_guest"):
+    """A signed-in, non-guest, non-disabled account is an admin by env list or stored role."""
+    if not user or user.get("is_guest") or user.get("disabled"):
         return False
-    return (user.get("email") or "").strip().lower() in admin_allowed_emails()
+    if (user.get("email") or "").strip().lower() in admin_allowed_emails():
+        return True
+    return (user.get("role") or "user").strip().lower() == "admin"
 
 
 def cleanup_expired_guests() -> int:
@@ -777,6 +795,7 @@ def user_from_session(session_token: str) -> dict | None:
             """SELECT u.* FROM user_monitoring_sessions s
                JOIN user_monitoring_users u ON u.id=s.user_id
                WHERE s.token_hash=? AND s.expires_at>?
+                 AND u.disabled_at IS NULL
                  AND (u.guest_expires_at IS NULL OR u.guest_expires_at>?)""",
             (_sha(session_token), time.time(), time.time()),
         ).fetchone()
@@ -843,6 +862,10 @@ def delete_account(user_id: str):
         con.execute("DELETE FROM user_monitoring_magic_links WHERE user_id=?", (user_id,))
         con.execute("DELETE FROM user_monitoring_sessions WHERE user_id=?", (user_id,))
         con.execute("DELETE FROM user_monitoring_scan_usage WHERE user_id=?", (user_id,))
+        if con.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='redteam_runs'"
+        ).fetchone():
+            con.execute("DELETE FROM redteam_runs WHERE user_id=?", (user_id,))
         con.execute("DELETE FROM user_monitoring_users WHERE id=?", (user_id,))
 
 
@@ -1737,6 +1760,63 @@ def _admin_user(user_id: str) -> dict:
     return dict(row)
 
 
+def _admins_remaining(con, exclude_user_id: str) -> int:
+    """Count accounts that could still open the panel if one account changed."""
+    rows = con.execute(
+        """SELECT email FROM user_monitoring_users
+           WHERE role='admin' AND disabled_at IS NULL AND guest_expires_at IS NULL""",
+    ).fetchall()
+    emails = {row["email"].strip().lower() for row in rows} | admin_allowed_emails()
+    excluded = con.execute(
+        "SELECT email FROM user_monitoring_users WHERE id=?", (exclude_user_id,)
+    ).fetchone()
+    if excluded:
+        emails.discard(excluded["email"].strip().lower())
+    return len(emails)
+
+
+def admin_set_user_disabled(admin_email: str, user_id: str, disabled: bool = True) -> dict:
+    """Suspend or restore an account. Suspending revokes every session at once."""
+    row = _admin_user(user_id)
+    email = row["email"]
+    if email.strip().lower() == (admin_email or "").strip().lower():
+        raise ValueError("You cannot disable your own account.")
+    if email.strip().lower() in admin_allowed_emails():
+        raise ValueError("An admin listed in ADMIN_EMAILS cannot be disabled from the panel.")
+    with _connect() as con:
+        if disabled and (row.get("role") or "user") == "admin" and _admins_remaining(con, user_id) < 1:
+            raise ValueError("The last admin account cannot be disabled.")
+        con.execute(
+            "UPDATE user_monitoring_users SET disabled_at=? WHERE id=?",
+            (_now_iso() if disabled else None, user_id),
+        )
+        revoked = con.execute(
+            "DELETE FROM user_monitoring_sessions WHERE user_id=?", (user_id,)
+        ).rowcount if disabled else 0
+    _audit_admin(admin_email, "disable_account" if disabled else "enable_account", email,
+                 "sessions revoked: %d" % revoked if disabled else "")
+    return {"email": email, "disabled": bool(disabled), "revoked": revoked}
+
+
+def admin_set_user_role(admin_email: str, user_id: str, role: str = "user") -> dict:
+    """Promote or demote an account. The stored role only adds to ADMIN_EMAILS."""
+    role = (role or "").strip().lower()
+    if role not in ("user", "admin"):
+        raise ValueError("Role must be 'user' or 'admin'.")
+    row = _admin_user(user_id)
+    email = row["email"]
+    if email.strip().lower() == (admin_email or "").strip().lower():
+        raise ValueError("You cannot change your own admin role.")
+    if email.strip().lower() in admin_allowed_emails() and role != "admin":
+        raise ValueError("This account is an admin through ADMIN_EMAILS; change it there.")
+    with _connect() as con:
+        if role == "user" and (row.get("role") or "user") == "admin" and _admins_remaining(con, user_id) < 1:
+            raise ValueError("The last admin account cannot be demoted.")
+        con.execute("UPDATE user_monitoring_users SET role=? WHERE id=?", (role, user_id))
+    _audit_admin(admin_email, "set_role", email, role)
+    return {"email": email, "role": role}
+
+
 def admin_set_scans(admin_email: str, user_id: str, scans: int = 0) -> dict:
     """Set an account's used-scan counter (0 resets it, a higher number grants scans)."""
     row = _admin_user(user_id)
@@ -1766,8 +1846,8 @@ def admin_delete_user(admin_email: str, user_id: str) -> dict:
     """Delete an account with all its data. Admin accounts are protected."""
     row = _admin_user(user_id)
     email = row["email"]
-    if email.strip().lower() in admin_allowed_emails():
-        raise ValueError("An admin account cannot be deleted from the panel.")
+    if email.strip().lower() in admin_allowed_emails() or (row.get("role") or "user") == "admin":
+        raise ValueError("An admin account cannot be deleted from the panel. Demote it first.")
     delete_account(user_id)
     _audit_admin(admin_email, "delete_account", email)
     return {"deleted": True, "email": email}
@@ -1925,6 +2005,10 @@ def admin_snapshot(limit: int = 100) -> dict:
             row = con.execute(sql, params).fetchone()
             return int(row[0] or 0) if row else 0
 
+        redteam_table = con.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='redteam_runs'"
+        ).fetchone() is not None
+
         totals = {
             "accounts": count("SELECT COUNT(*) FROM user_monitoring_users WHERE guest_expires_at IS NULL"),
             "guests": count("SELECT COUNT(*) FROM user_monitoring_users WHERE guest_expires_at IS NOT NULL"),
@@ -1939,12 +2023,15 @@ def admin_snapshot(limit: int = 100) -> dict:
             "access_requests": count("SELECT COUNT(*) FROM user_monitoring_access_requests"),
             "scans_used": count("SELECT COALESCE(SUM(scans),0) FROM user_monitoring_scan_usage"),
             "admin_actions": count("SELECT COUNT(*) FROM user_monitoring_admin_audit"),
+            "disabled_accounts": count("SELECT COUNT(*) FROM user_monitoring_users WHERE disabled_at IS NOT NULL"),
+            "redteam_runs": count("SELECT COUNT(*) FROM redteam_runs") if redteam_table else 0,
             "downloads": count("SELECT COUNT(*) FROM user_monitoring_downloads"),
             "downloads_unique": count("SELECT COUNT(DISTINCT email) FROM user_monitoring_downloads"),
         }
         user_rows = con.execute(
             """SELECT u.id, u.email, u.created_at, u.verified_at, u.notification_channel, u.plan, u.plan_status,
                       u.plan_period_end, u.guest_expires_at, u.telegram_chat_id, u.telegram_verified_at,
+                      u.role, u.disabled_at,
                       (u.password_hash IS NOT NULL) AS has_password,
                       (SELECT COUNT(*) FROM user_monitoring_monitors m WHERE m.user_id=u.id) AS monitors,
                       (SELECT COUNT(*) FROM user_monitoring_incidents i WHERE i.user_id=u.id AND i.resolved_at IS NULL) AS open_incidents,
@@ -1954,6 +2041,13 @@ def admin_snapshot(limit: int = 100) -> dict:
                FROM user_monitoring_users u ORDER BY u.created_at DESC LIMIT ?""",
             (now, limit),
         ).fetchall()
+        redteam_counts = {}
+        if redteam_table:
+            redteam_counts = {
+                row["user_id"]: row["n"]
+                for row in con.execute(
+                    "SELECT user_id, COUNT(*) AS n FROM redteam_runs GROUP BY user_id")
+            }
         monitor_rows = con.execute(
             """SELECT m.id, m.name, m.hostname, m.status, m.enabled, m.interval_minutes, m.scan_interval_hours,
                       m.last_checked_at, m.next_check_at, m.ssl_days_left, m.last_error, m.last_latency_ms, u.email
@@ -2025,6 +2119,10 @@ def admin_snapshot(limit: int = 100) -> dict:
                 "open_incidents": row["open_incidents"],
                 "active_sessions": row["active_sessions"],
                 "scans": row["scans"],
+                "role": row["role"] or "user",
+                "disabled": bool(row["disabled_at"]),
+                "disabled_at": row["disabled_at"],
+                "redteam_runs": redteam_counts.get(row["id"], 0),
                 "last_seen": row["last_seen"],
             }
             for row in user_rows

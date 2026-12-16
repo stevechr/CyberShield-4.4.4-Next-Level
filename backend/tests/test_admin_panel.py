@@ -314,3 +314,66 @@ def test_set_and_clear_password_revokes_other_sessions(tmp_path, monkeypatch):
     snapshot = client.get("/api/admin/snapshot").json()
     assert next(r for r in snapshot["users"] if r["email"] == "customer@example.com")["has_password"] is False
     assert "pbkdf2" not in json.dumps(snapshot)
+
+def test_admin_can_disable_and_enable_an_account(tmp_path, monkeypatch):
+    import pytest
+    setup_db(tmp_path, monkeypatch)
+    member, token = make_session("member@example.com")
+    result = service.admin_set_user_disabled(ADMIN, member["id"], True)
+    assert result["disabled"] is True
+    assert result["revoked"] >= 1
+    assert service.user_from_session(token) is None
+    with pytest.raises(ValueError, match="disabled"):
+        service._create_session(member["id"])
+    restored = service.admin_set_user_disabled(ADMIN, member["id"], False)
+    assert restored["disabled"] is False
+    assert service._create_session(member["id"])[1]
+
+
+def test_admin_cannot_disable_self_or_an_env_admin(tmp_path, monkeypatch):
+    import pytest
+    setup_db(tmp_path, monkeypatch, admins=ADMIN + ",second@example.com")
+    admin_user, _ = make_session(ADMIN)
+    with pytest.raises(ValueError, match="your own"):
+        service.admin_set_user_disabled(ADMIN, admin_user["id"], True)
+    second, _ = make_session("second@example.com")
+    with pytest.raises(ValueError, match="ADMIN_EMAILS"):
+        service.admin_set_user_disabled(ADMIN, second["id"], True)
+
+
+def test_role_management_promotes_and_demotes(tmp_path, monkeypatch):
+    import pytest
+    setup_db(tmp_path, monkeypatch)
+    admin_user, _ = make_session(ADMIN)
+    member, token = make_session("member@example.com")
+    assert service.is_admin(service.user_from_session(token)) is False
+    promoted = service.admin_set_user_role(ADMIN, member["id"], "admin")
+    assert promoted["role"] == "admin"
+    assert service.is_admin(service.user_from_session(token)) is True
+    demoted = service.admin_set_user_role(ADMIN, member["id"], "user")
+    assert demoted["role"] == "user"
+    assert service.is_admin(service.user_from_session(token)) is False
+    with pytest.raises(ValueError, match="your own"):
+        service.admin_set_user_role(ADMIN, admin_user["id"], "user")
+
+
+def test_admin_api_disables_and_promotes(tmp_path, monkeypatch):
+    setup_db(tmp_path, monkeypatch)
+    _, admin_token = make_session(ADMIN)
+    member, _ = make_session("member@example.com")
+    from app.main import app
+    from fastapi.testclient import TestClient
+
+    client = TestClient(app)
+    client.cookies.set(service.SESSION_COOKIE, admin_token)
+    disabled = client.post("/api/admin/users/disabled", json={"user_id": member["id"], "disabled": True})
+    assert disabled.status_code == 200, disabled.text
+    assert disabled.json()["disabled"] is True
+    client.post("/api/admin/users/disabled", json={"user_id": member["id"], "disabled": False})
+    promoted = client.post("/api/admin/users/role", json={"user_id": member["id"], "role": "admin"})
+    assert promoted.status_code == 200, promoted.text
+    assert promoted.json()["role"] == "admin"
+    snapshot = client.get("/api/admin/snapshot").json()
+    row = next(u for u in snapshot["users"] if u["id"] == member["id"])
+    assert row["role"] == "admin" and row["disabled"] is False
+    assert "redteam_runs" in row and "disabled_accounts" in snapshot["totals"]
