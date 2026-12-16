@@ -10,6 +10,7 @@ import re
 import socket
 import ssl
 import urllib.request
+import uuid
 from urllib.parse import urlsplit
 import dns.resolver
 from app.config import settings
@@ -23,13 +24,14 @@ from app.email_surface import audit_email_infrastructure, exchange_findings, pro
 from app.cms_audit import audit_cms
 
 
-def _make_finding(host: str, title: str, severity: str, description: str, evidence: dict, recommendation: str) -> dict:
+def _make_finding(host: str, title: str, severity: str, description: str, evidence: dict, recommendation: str,
+                  confidence: str = "high") -> dict:
     fp = hashlib.sha256(f"{host}|{title}".encode()).hexdigest()
     return {
         "fingerprint": fp,
         "title": title,
         "severity": severity,
-        "confidence": "high",
+        "confidence": confidence,
         "description": description,
         "evidence": evidence,
         "recommendation": recommendation,
@@ -45,11 +47,13 @@ def _intel_http_get(url: str, headers: dict | None = None) -> str:
 
 
 def _http_probe_path(host: str, ip: str, port: int, method: str, path: str,
-                     body: bytes | None = None, extra_headers: dict | None = None) -> dict:
+                     body: bytes | None = None, extra_headers: dict | None = None,
+                     host_header: str | None = None) -> dict:
     """Send a bounded HTTP/HTTPS request for a single path and return status, headers, and snippet."""
     safe_path = (path or "/").replace("\r", "").replace("\n", "")
+    default_host = host if port in (80, 443) else f"{host}:{port}"
     request_headers = {
-        "Host": host if port in (80, 443) else f"{host}:{port}",
+        "Host": host_header or default_host,
         "User-Agent": "CybersoftShield-VA/3.0",
         "Accept-Encoding": "identity",
         "Connection": "close",
@@ -546,6 +550,174 @@ def _audit_tls_and_ports(host: str, ip: str, findings: list) -> dict:
     return {"tls_cipher": tls_info, "open_ports": open_ports, "udp_services": udp}
 
 
+def _audit_dnssec(host: str, findings: list, resolve=None) -> dict:
+    """Check whether the zone publishes signed DNS records (DS / DNSKEY)."""
+    def default_resolve(name, rtype):
+        return [r.to_text() for r in dns.resolver.resolve(name, rtype, lifetime=3)]
+
+    resolve = resolve or default_resolve
+    info = {"ds": [], "dnskey": [], "enabled": False}
+    for rtype in ("DS", "DNSKEY"):
+        try:
+            info[rtype.lower()] = [str(r)[:140] for r in resolve(host, rtype)][:4]
+        except Exception:
+            info[rtype.lower()] = []
+    info["enabled"] = bool(info["ds"] or info["dnskey"])
+    if not info["enabled"]:
+        findings.append(_make_finding(
+            host, "DNSSEC is not enabled", "low",
+            "No DS or DNSKEY records were found, so DNS answers for this domain are not cryptographically signed.",
+            {"ds_records": 0, "dnskey_records": 0},
+            "Enable DNSSEC at the registrar and DNS provider, then publish the DS record.",
+        ))
+    return info
+
+
+def _try_axfr(nameserver: str, zone: str) -> dict | None:
+    """Attempt one zone transfer and return only a summary, never the zone data."""
+    import dns.query
+    import dns.zone
+    transferred = dns.zone.from_xfr(dns.query.xfr(nameserver, zone, timeout=2, lifetime=4))
+    names = list(transferred.nodes.keys())
+    rtypes = sorted({rd.rdtype for node in transferred.nodes.values()
+                     for rdataset in node.rdatasets for rd in rdataset})
+    return {"record_count": len(names), "rrset_types": len(rtypes)}
+
+
+def _audit_zone_transfer(host: str, findings: list, nameservers=None, transfer=None) -> dict:
+    """Ask up to two authoritative servers for a full AXFR; success is a high finding."""
+    info = {"nameservers": [], "attempts": [], "transferred": False}
+    if nameservers is None:
+        try:
+            nameservers = [r.to_text().rstrip(".") for r in dns.resolver.resolve(host, "NS", lifetime=3)][:2]
+        except Exception:
+            nameservers = []
+    transfer = transfer or _try_axfr
+    info["nameservers"] = nameservers
+    for server in nameservers:
+        try:
+            summary = transfer(server, host)
+        except Exception as exc:
+            info["attempts"].append({"nameserver": server, "refused": type(exc).__name__})
+            continue
+        if summary:
+            info["transferred"] = True
+            info["attempts"].append({"nameserver": server, "accepted": True})
+            findings.append(_make_finding(
+                host, f"DNS zone transfer (AXFR) allowed by {server}", "high",
+                "A public nameserver returned the full zone, which reveals every record to an attacker.",
+                {"nameserver": server, "record_count": summary.get("record_count"),
+                 "rrset_types": summary.get("rrset_types")},
+                "Restrict AXFR to trusted secondary nameservers (ACL) or disable it.",
+            ))
+            break
+        info["attempts"].append({"nameserver": server, "accepted": False})
+    return info
+
+
+_TAKEOVER_SERVICES = (
+    {"provider": "GitHub Pages", "suffixes": (".github.io",),
+     "signature": re.compile(r"there isn't a github pages site here", re.I)},
+    {"provider": "Heroku", "suffixes": (".herokuapp.com",),
+     "signature": re.compile(r"no such app|there's nothing here", re.I)},
+    {"provider": "AWS S3", "suffixes": (".s3.amazonaws.com", ".s3-website"),
+     "signature": re.compile(r"nosuchbucket|the specified bucket does not exist", re.I)},
+    {"provider": "Azure", "suffixes": (".azurewebsites.net", ".cloudapp.net", ".azureedge.net"),
+     "signature": re.compile(r"404 web site not found|this site is not configured", re.I)},
+    {"provider": "CloudFront", "suffixes": (".cloudfront.net",),
+     "signature": re.compile(r"the request could not be satisfied", re.I)},
+    {"provider": "Fastly", "suffixes": (".fastly.net",),
+     "signature": re.compile(r"fastly error: unknown domain", re.I)},
+    {"provider": "Shopify", "suffixes": (".myshopify.com",),
+     "signature": re.compile(r"only one step left|this shop is unavailable", re.I)},
+    {"provider": "Bitbucket", "suffixes": (".bitbucket.io",),
+     "signature": re.compile(r"repository not found", re.I)},
+    {"provider": "Netlify", "suffixes": (".netlify.app",),
+     "signature": re.compile(r"not found - request id", re.I)},
+    {"provider": "Vercel", "suffixes": (".vercel.app",),
+     "signature": re.compile(r"deployment not found", re.I)},
+)
+
+
+def _cname_target(host: str) -> str:
+    try:
+        return str(dns.resolver.resolve(host, "CNAME", lifetime=2)[0].target).rstrip(".")
+    except Exception:
+        return ""
+
+
+def _audit_subdomain_takeover(domain: str, subdomains: list, findings: list,
+                              probe=None, cname_lookup=None) -> list[dict]:
+    """Flag a subdomain whose CNAME points at a third-party service that no longer serves it."""
+    probe = probe or _http_probe_path
+    cname_lookup = cname_lookup or _cname_target
+    rows = []
+    for row in (subdomains or [])[:8]:
+        sub = str((row or {}).get("host") or "")
+        if not sub:
+            continue
+        cname = cname_lookup(sub)
+        service = next((s for s in _TAKEOVER_SERVICES
+                        if any(cname.endswith(suffix) for suffix in s["suffixes"])), None)
+        if not service:
+            continue
+        addresses = (row or {}).get("addresses") or []
+        address = addresses[0] if addresses else ""
+        if not address:
+            continue
+        matched = None
+        for port in (443, 80):
+            try:
+                res = probe(sub, address, port, "GET", "/")
+            except Exception:
+                continue
+            body = str(res.get("body_snippet") or "")[:20000]
+            if service["signature"].search(body):
+                matched = {"status_code": res.get("status_code"), "signature": body[:160]}
+                break
+        rows.append({"host": sub, "cname": cname[:120], "provider": service["provider"],
+                     "takeover_signal": bool(matched)})
+        if matched:
+            findings.append(_make_finding(
+                domain, f"Possible subdomain takeover: {sub} points at unclaimed {service['provider']}", "high",
+                "A subdomain has a CNAME to a third-party service that no longer serves it, so anyone who claims that name could host content under your domain.",
+                {"subdomain": sub, "cname": cname[:120], "provider": service["provider"],
+                 "http_status": matched["status_code"], "signature": matched["signature"]},
+                "Remove the dangling CNAME or claim the name at the provider. Do not repurpose it.",
+                confidence="medium",
+            ))
+    return rows
+
+
+def _audit_host_header(host: str, ip: str, port: int, findings: list, probe=None) -> dict:
+    """Send one request with a canary Host header and check whether it is reflected."""
+    probe = probe or _http_probe_path
+    canary = f"canary-{uuid.uuid4().hex[:10]}.example"
+    info = {"canary": canary, "reflected_in": []}
+    try:
+        res = probe(host, ip, port, "GET", "/", host_header=canary)
+    except Exception as exc:
+        info["error"] = type(exc).__name__
+        return info
+    body = str(res.get("body_snippet") or "")
+    location = str((res.get("headers") or {}).get("location") or "")
+    if canary in location:
+        info["reflected_in"].append("location")
+    if canary in body:
+        info["reflected_in"].append("body")
+    info["status_code"] = res.get("status_code")
+    if info["reflected_in"]:
+        findings.append(_make_finding(
+            host, "Host header is reflected in the response", "medium",
+            "The application echoes the client-supplied Host header. That can enable password-reset poisoning, cache poisoning or open redirects when the value is trusted.",
+            {"canary": canary, "reflected_in": info["reflected_in"], "status_code": info["status_code"],
+             "location_sample": location[:160]},
+            "Build absolute URLs from a configured canonical host, validate the Host header against an allowlist, and never email links built from it.",
+            confidence="medium",
+        ))
+    return info
+
+
 def run_deep_va(host: str, tier: str, base_result: dict) -> dict:
     """Enrich base_result with deeper automated VA checks & evidence according to tier."""
     ip = base_result.get("primary_ip")
@@ -580,6 +752,34 @@ def run_deep_va(host: str, tier: str, base_result: dict) -> dict:
         base_result["open_ports"] = infra["open_ports"]
         base_result["udp_services"] = infra["udp_services"]
         checks.append({"type": "tls_cipher_and_ports", "status": "passed", "evidence": {"open_ports": len(infra["open_ports"]), "tls": infra["tls_cipher"].get("protocol")}})
+
+    # Advanced: DNS integrity (DNSSEC), zone-transfer exposure and Host header handling.
+    if tier == "advanced-scan":
+        try:
+            ipaddress.ip_address(host)
+            is_hostname = False
+        except ValueError:
+            is_hostname = True
+        if is_hostname:
+            dnssec = _audit_dnssec(host, findings)
+            base_result["dnssec"] = dnssec
+            checks.append({"type": "dnssec_posture", "status": "passed",
+                           "evidence": {"enabled": dnssec["enabled"], "ds": len(dnssec["ds"]),
+                                        "dnskey": len(dnssec["dnskey"])}})
+            zone = _audit_zone_transfer(host, findings)
+            base_result["zone_transfer"] = zone
+            checks.append({"type": "zone_transfer", "status": "passed",
+                           "evidence": {"nameservers": len(zone["nameservers"]),
+                                        "transferred": zone["transferred"]}})
+        if ip and probe_port:
+            try:
+                host_header = _audit_host_header(host, ip, probe_port, findings)
+                base_result["host_header"] = host_header
+                checks.append({"type": "host_header_handling", "status": "passed",
+                               "evidence": {"reflected": bool(host_header.get("reflected_in"))}})
+            except Exception as exc:
+                checks.append({"type": "host_header_handling", "status": "failed",
+                               "evidence": {"reason": type(exc).__name__}})
 
     # Advanced: vulnerability intelligence from banner versions (NVD + EPSS + KEV).
     # One product and short timeouts keep the serverless scan bounded.
@@ -641,6 +841,10 @@ def run_deep_va(host: str, tier: str, base_result: dict) -> dict:
                 surface = discover_surface(host, max_subdomains=20, workers=6, timeout=1.5)
             if surface is not None:
                 base_result["surface"] = surface
+                base_result["subdomain_takeover"] = _audit_subdomain_takeover(host, surface["subdomains"], findings)
+                checks.append({"type": "subdomain_takeover", "status": "passed",
+                               "evidence": {"checked": len(base_result["subdomain_takeover"]),
+                                            "signals": sum(1 for row in base_result["subdomain_takeover"] if row["takeover_signal"])}})
                 if surface["subdomains"]:
                     findings.append(_make_finding(
                         host,

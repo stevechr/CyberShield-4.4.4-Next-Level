@@ -32,7 +32,9 @@ run exploit code.
 The Red Team page has an **Advanced scanning** toggle (on by default). It
 upgrades any playbook to the advanced tier, so every deep check runs: TLS
 protocol/cipher audit, TCP and UDP port inventory, vulnerability intelligence,
-the bounded active web engine, attack-surface discovery and email posture. The
+the bounded active web engine, attack-surface discovery, email posture, DNSSEC
+posture, a DNS zone-transfer (AXFR) attempt, possible subdomain takeover, and
+Host-header reflection. Each finding keeps its structured evidence. The
 coverage ledger, the phases and the report record the tier that actually ran, and
 a retest keeps the depth of the run it compares against.
 
