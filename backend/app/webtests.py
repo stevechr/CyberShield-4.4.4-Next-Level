@@ -3,6 +3,12 @@
 These complement the active engine and never read other users' data:
 
 * open redirect: a marker URL that never resolves, and redirects are not followed;
+* SQL injection: a single quote next to a control value, judged only by new database
+  error signatures; no data is extracted and no destructive statement is sent;
+* reflected XSS: a marker with inert HTML tags, reported only when it comes back
+  unencoded, so nothing is ever executed;
+* JWT flaws: tokens already in responses are decoded and checked for alg:none,
+  a missing exp claim or an expired exp, without guessing secrets;
 * path traversal: a non-existent marker file, judged only by error signatures;
 * SSRF surface: a ``.invalid`` host, judged only by server-side fetch errors;
 * XXE: an entity pointing at a non-existent local file, judged only by expansion
@@ -19,7 +25,11 @@ These complement the active engine and never read other users' data:
 
 from __future__ import annotations
 
+import base64
+import hashlib
+import json
 import re
+import time
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 REDIRECT_PARAM_RE = re.compile(
@@ -38,6 +48,19 @@ SSRF_MARKER_HOST = "cybershield-ssrf.invalid"
 CONTROL_MARKER = "cybershield-control-7f3a"
 XXE_MARKER = "cybershield-xxe-9c41"
 XXE_TARGET = f"/{XXE_MARKER}-missing.txt"
+XSS_MARKER = "csxq7f3a"
+
+SQL_ERROR_SIGNATURES = (
+    re.compile(r"SQL syntax|You have an error in your SQL|Warning.{0,20}mysql_|valid MySQL result", re.I),
+    re.compile(r"PostgreSQL.{0,20}ERROR|pg_query\(\)|pg_exec\(\)|syntax error at or near", re.I),
+    re.compile(r"Microsoft OLE DB Provider for SQL Server|ODBC SQL Server Driver|SQLServer JDBC Driver", re.I),
+    re.compile(r"Unclosed quotation mark after the character string", re.I),
+    re.compile(r"\bORA-\d{4,5}\b", re.I),
+    re.compile(r"SQLite\.Exception|sqlite3\.OperationalError|unrecognized token:", re.I),
+    re.compile(r"quoted string not properly terminated", re.I),
+)
+
+_JWT_RE = re.compile(r"eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{0,}")
 
 CSRF_TOKEN_FIELD_RE = re.compile(
     r"csrf|xsrf|token|authenticity|nonce|__requestverificationtoken", re.I)
@@ -360,6 +383,114 @@ def check_ssrf_surface(fetch, url: str, parameter: str, budget) -> dict | None:
     }
 
 
+def check_sql_injection(fetch, url: str, parameter: str, budget) -> dict | None:
+    """Send one quote next to a control value; judge only by new database errors."""
+    budget.take()
+    control = fetch(set_query_param(url, parameter, CONTROL_MARKER), method="GET") or {}
+    budget.take()
+    payload = fetch(set_query_param(url, parameter, CONTROL_MARKER + "'"), method="GET") or {}
+    control_body = str(control.get("body") or "")
+    payload_body = str(payload.get("body") or "")
+    new_errors = [regex.pattern for regex in SQL_ERROR_SIGNATURES
+                  if regex.search(payload_body) and not regex.search(control_body)]
+    if not new_errors:
+        return None
+    return {
+        "fingerprint": f"sqli:{urlsplit(url).path}:{parameter}",
+        "check_id": "WEB-SQLI",
+        "category": "Web Application",
+        "severity": "high",
+        "confidence": "medium",
+        "title": "SQL injection error in parameter",
+        "description": "A single quote in the parameter produced a database error that the control value did not. No data was extracted and no destructive statement was sent.",
+        "evidence": {"path": urlsplit(url).path, "parameter": parameter,
+                     "control_status": control.get("status"), "payload_status": payload.get("status"),
+                     "error_signatures": new_errors[:3]},
+        "recommendation": "Use parameterized queries or prepared statements, and never build SQL from request input.",
+    }
+
+
+def check_reflected_xss(fetch, url: str, parameter: str, budget) -> dict | None:
+    """Reflect an inert tag payload; report only when it returns unencoded."""
+    budget.take()
+    payload_value = f'{XSS_MARKER}"><svg/onload=alert(1)>'
+    response = fetch(set_query_param(url, parameter, payload_value), method="GET") or {}
+    body = str(response.get("body") or "")
+    if XSS_MARKER not in body:
+        return None
+    if f'{XSS_MARKER}"><svg' in body:
+        context, confidence = "html", "medium"
+    elif f'{XSS_MARKER}"' in body and "&quot;" not in body:
+        context, confidence = "attribute", "low"
+    else:
+        return None
+    return {
+        "fingerprint": f"xss-reflected:{urlsplit(url).path}:{parameter}",
+        "check_id": "WEB-XSS",
+        "category": "Web Application",
+        "severity": "medium",
+        "confidence": confidence,
+        "title": "Reflected XSS candidate in parameter",
+        "description": "The parameter value came back in the page with HTML metacharacters unencoded. The payload is inert here, but a browser would render it.",
+        "evidence": {"path": urlsplit(url).path, "parameter": parameter, "context": context,
+                     "status": response.get("status")},
+        "recommendation": "Encode output for its context (HTML, attribute, JavaScript), validate input, and add a Content-Security-Policy.",
+    }
+
+
+def _b64url_decode(value: str) -> bytes:
+    return base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
+
+
+def inspect_jwt_tokens(responses: list[dict], limit: int = 5) -> list[dict]:
+    """Decode tokens already present in responses; never guess a signing secret."""
+    findings: list[dict] = []
+    seen: set[str] = set()
+    for response in responses or []:
+        for match in _JWT_RE.finditer(str(response.get("body") or "")):
+            token = match.group(0)
+            if token in seen:
+                continue
+            seen.add(token)
+            if len(seen) > limit:
+                return findings
+            parts = token.split(".")
+            try:
+                header = json.loads(_b64url_decode(parts[0]))
+                payload = json.loads(_b64url_decode(parts[1]))
+            except (ValueError, json.JSONDecodeError):
+                continue
+            if not isinstance(header, dict) or not isinstance(payload, dict):
+                continue
+            algorithm = str(header.get("alg") or "")
+            issues = []
+            if algorithm.lower() == "none":
+                issues.append("alg none")
+            if "exp" not in payload:
+                issues.append("no exp claim")
+            else:
+                try:
+                    if float(payload["exp"]) < time.time():
+                        issues.append("already expired")
+                except (TypeError, ValueError):
+                    issues.append("invalid exp")
+            if not issues:
+                continue
+            findings.append({
+                "fingerprint": f"jwt:{hashlib.sha256(token.encode()).hexdigest()[:12]}",
+                "check_id": "WEB-JWT",
+                "category": "Web Application",
+                "severity": "high" if "alg none" in issues else "low",
+                "confidence": "high" if "alg none" in issues else "medium",
+                "title": "Weak JWT configuration",
+                "description": "A JSON Web Token found in a response has a weak configuration. No secret was guessed and no token was replayed.",
+                "evidence": {"issues": issues, "alg": algorithm, "token": mask_secret(token),
+                             "url": response.get("url")},
+                "recommendation": "Reject alg none, pin an explicit algorithm, set a short exp, and rotate signing keys.",
+            })
+    return findings
+
+
 def _query_value(url: str, name: str) -> str:
     for key, value in parse_qsl(urlsplit(url).query, keep_blank_values=True):
         if key == name:
@@ -410,14 +541,16 @@ def run_supplemental_web_tests(fetch, parameters: list[dict], forms: list[dict],
                                discovered_urls: list[str] | None = None,
                                max_redirect_params: int = 3, max_traversal_params: int = 2,
                                max_ssrf_params: int = 2, max_xxe_params: int = 2,
+                               max_sqli_params: int = 3, max_xss_params: int = 3,
                                max_smuggling_probes: int = 1) -> dict:
     """Run every supplemental check within the shared request budget."""
     findings = (scan_sensitive_data(responses) + audit_forms(forms)
-                + scan_mixed_content(responses) + audit_file_uploads(forms))
+                + scan_mixed_content(responses) + audit_file_uploads(forms)
+                + inspect_jwt_tokens(responses))
     counters = {"redirect_tested": 0, "traversal_tested": 0, "ssrf_tested": 0,
-                "xxe_tested": 0, "smuggling_tested": 0}
+                "xxe_tested": 0, "sqli_tested": 0, "xss_tested": 0, "smuggling_tested": 0}
     exhausted = False
-    redirects = traversals = ssrf = xxe = 0
+    redirects = traversals = ssrf = xxe = sqli = xss = 0
     smuggling = None
     if parameters and max_smuggling_probes > 0 and budget.used < budget.limit:
         smuggling = check_smuggling_surface(fetch, str(parameters[0].get("url") or ""), budget)
@@ -460,6 +593,18 @@ def run_supplemental_web_tests(fetch, parameters: list[dict], forms: list[dict],
                 xxe += 1
                 counters["xxe_tested"] += 1
                 finding = check_xxe(fetch, url, name, budget)
+                if finding:
+                    findings.append(finding)
+            if sqli < max_sqli_params:
+                sqli += 1
+                counters["sqli_tested"] += 1
+                finding = check_sql_injection(fetch, url, name, budget)
+                if finding:
+                    findings.append(finding)
+            if xss < max_xss_params:
+                xss += 1
+                counters["xss_tested"] += 1
+                finding = check_reflected_xss(fetch, url, name, budget)
                 if finding:
                     findings.append(finding)
         except Exception:

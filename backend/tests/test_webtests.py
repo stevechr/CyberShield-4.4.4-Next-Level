@@ -8,8 +8,11 @@ from app.webtests import (
     check_open_redirect,
     check_smuggling_surface,
     check_path_traversal,
+    check_reflected_xss,
+    check_sql_injection,
     check_ssrf_surface,
     check_xxe,
+    inspect_jwt_tokens,
     inventory_idor_surface,
     mask_secret,
     rate_limit_headers,
@@ -249,3 +252,66 @@ def test_run_supplemental_respects_the_budget():
     result = run_supplemental_web_tests(fetch, parameters, [], [], budget)
     assert result["exhausted"] is True
     assert budget.used <= 1
+
+
+def test_check_sql_injection_detects_new_error_signature():
+    def fetch(url, method="GET", headers=None, body=None):
+        if "%27" in url or "'" in url:
+            return {"status": 500, "headers": {},
+                    "body": "You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version"}
+        return {"status": 200, "headers": {}, "body": "ok"}
+
+    finding = check_sql_injection(fetch, "https://target.test/item?id=1", "id", RequestBudget(5))
+    assert finding["check_id"] == "WEB-SQLI"
+    assert finding["severity"] == "high"
+    assert finding["evidence"]["error_signatures"]
+
+
+def test_check_sql_injection_ignores_baseline_errors():
+    def fetch(url, method="GET", headers=None, body=None):
+        return {"status": 500, "headers": {}, "body": "SQL syntax error MySQL"}
+
+    assert check_sql_injection(fetch, "https://target.test/item?id=1", "id", RequestBudget(5)) is None
+
+
+def test_check_reflected_xss_requires_unencoded_reflection():
+    from html import escape
+    from urllib.parse import parse_qs, urlsplit
+
+    def page(encode):
+        def fetch(url, method="GET", headers=None, body=None):
+            value = parse_qs(urlsplit(url).query).get("q", [""])[0]
+            shown = escape(value) if encode else value
+            return {"status": 200, "headers": {}, "body": f"<div>{shown}</div>"}
+        return fetch
+
+    finding = check_reflected_xss(page(False), "https://target.test/search?q=hello", "q", RequestBudget(5))
+    assert finding["check_id"] == "WEB-XSS"
+    assert finding["evidence"]["context"] == "html"
+    assert check_reflected_xss(page(True), "https://target.test/search?q=hello", "q", RequestBudget(5)) is None
+
+
+def test_inspect_jwt_tokens_flags_alg_none_and_missing_expiry():
+    import base64
+    import json
+
+    def enc(obj):
+        return base64.urlsafe_b64encode(json.dumps(obj).encode()).rstrip(b"=").decode()
+
+    token = f"{enc({'alg': 'none', 'typ': 'JWT'})}.{enc({'sub': '42'})}."
+    findings = inspect_jwt_tokens([{"url": "https://target.test/app.js", "status": 200,
+                                    "body": f"const t='{token}'"}])
+    assert findings and findings[0]["check_id"] == "WEB-JWT"
+    assert "alg none" in findings[0]["evidence"]["issues"]
+    assert token not in str(findings[0])
+
+
+def test_run_supplemental_counts_sqli_and_xss():
+    def fetch(url, method="GET", headers=None, body=None):
+        return {"status": 200, "headers": {}, "body": "ok"}
+
+    result = run_supplemental_web_tests(
+        fetch, [{"url": "https://target.test/?q=1", "parameter": "q"}],
+        [], [], RequestBudget(20))
+    assert result["sqli_tested"] == 1
+    assert result["xss_tested"] == 1
