@@ -111,3 +111,91 @@ def test_admin_list_accepts_several_emails(tmp_path, monkeypatch):
     setup_db(tmp_path, monkeypatch, admins=f"{ADMIN}, second@example.com")
     assert service.is_admin({"email": "second@example.com", "is_guest": False}) is True
     assert service.is_admin({"email": "third@example.com", "is_guest": False}) is False
+
+
+def client_for(token):
+    from app.main import app
+    from fastapi.testclient import TestClient
+
+    client = TestClient(app)
+    client.cookies.set(service.SESSION_COOKIE, token)
+    return client
+
+
+def test_admin_actions_require_admin(tmp_path, monkeypatch):
+    setup_db(tmp_path, monkeypatch)
+    _, token = make_session("visitor@example.com")
+    client = client_for(token)
+    assert client.post("/api/admin/users/delete", json={"user_id": "x"}).status_code == 403
+    assert client.post("/api/admin/maintenance/guests").status_code == 403
+    assert client.post("/api/admin/users/scans", json={"user_id": "x"}).status_code == 403
+
+
+def test_admin_can_manage_records(tmp_path, monkeypatch):
+    setup_db(tmp_path, monkeypatch)
+    _, admin_token = make_session(ADMIN)
+    other, _ = make_session("customer@example.com")
+    monitor = service.create_monitor(
+        user_id=other["id"], name="Shop", target="https://shop.example.com",
+        checks=["up_down"], confirmed_authorised=True,
+    )
+    with service._connect() as con:
+        con.execute(
+            """INSERT INTO user_monitoring_incidents
+               (id,monitor_id,user_id,kind,severity,summary,opened_at)
+               VALUES(?,?,?,?,?,?,?)""",
+            ("inc-1", monitor["id"], other["id"], "up_down", "high", "Site is down", service._now_iso()),
+        )
+    assert service.reserve_scan(other["id"], 5) is True
+    service.create_access_request("requester@example.com", "standard-scan", "Need a deeper scan")
+
+    client = client_for(admin_token)
+    snapshot = client.get("/api/admin/snapshot").json()
+    user_row = next(r for r in snapshot["users"] if r["email"] == "customer@example.com")
+    monitor_row = snapshot["monitors"][0]
+    incident_row = snapshot["incidents"][0]
+    request_row = snapshot["access_requests"][0]
+    session_row = next(s for s in snapshot["sessions"] if s["email"] == "customer@example.com")
+
+    r = client.post("/api/admin/users/scans", json={"user_id": user_row["id"], "scans": 0})
+    assert r.status_code == 200 and r.json()["scans"] == 0
+    r = client.post("/api/admin/monitors/enabled", json={"monitor_id": monitor_row["id"], "enabled": False})
+    assert r.status_code == 200 and r.json()["enabled"] is False
+    r = client.post("/api/admin/incidents/resolve", json={"incident_id": incident_row["id"]})
+    assert r.status_code == 200 and r.json()["resolved"] is True
+    assert client.post("/api/admin/requests/delete", json={"request_id": request_row["id"]}).status_code == 200
+    assert client.post("/api/admin/sessions/revoke", json={"session_id": session_row["id"]}).status_code == 200
+    assert client.post("/api/admin/monitors/delete", json={"monitor_id": monitor_row["id"]}).status_code == 200
+    assert client.post("/api/admin/users/sign-out", json={"user_id": user_row["id"]}).status_code == 200
+
+    snapshot = client.get("/api/admin/snapshot").json()
+    actions = {row["action"] for row in snapshot["audit"]}
+    assert {"set_scans", "monitor_pause", "resolve_incident", "delete_access_request",
+            "revoke_session", "delete_monitor", "sign_out_user"} <= actions
+
+    assert client.post("/api/admin/users/delete", json={"user_id": user_row["id"]}).status_code == 200
+    assert client.post("/api/admin/users/delete", json={"user_id": user_row["id"]}).status_code == 400
+
+
+def test_admin_account_cannot_be_deleted(tmp_path, monkeypatch):
+    setup_db(tmp_path, monkeypatch)
+    admin_user, admin_token = make_session(ADMIN)
+    client = client_for(admin_token)
+    response = client.post("/api/admin/users/delete", json={"user_id": admin_user["id"]})
+    assert response.status_code == 400
+    assert "admin account" in response.json()["detail"].lower()
+
+
+def test_admin_cleanup_guests_and_login_links(tmp_path, monkeypatch):
+    setup_db(tmp_path, monkeypatch)
+    _, admin_token = make_session(ADMIN)
+    guest, _ = service.create_guest_account(ttl_minutes=1)
+    with service._connect() as con:
+        con.execute("UPDATE user_monitoring_users SET guest_expires_at=? WHERE id=?", (0, guest["id"]))
+    service.request_magic_link("pending@example.com")
+
+    client = client_for(admin_token)
+    removed = client.post("/api/admin/maintenance/guests")
+    assert removed.status_code == 200 and removed.json()["removed"] >= 1
+    cleared = client.post("/api/admin/maintenance/login-links")
+    assert cleared.status_code == 200 and cleared.json()["cleared"] >= 1

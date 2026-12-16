@@ -199,6 +199,16 @@ def init_db():
         );
         CREATE INDEX IF NOT EXISTS idx_user_monitoring_access_created
           ON user_monitoring_access_requests(created_at);
+        CREATE TABLE IF NOT EXISTS user_monitoring_admin_audit (
+          id TEXT PRIMARY KEY,
+          admin_email TEXT NOT NULL,
+          action TEXT NOT NULL,
+          target TEXT NOT NULL DEFAULT '',
+          detail TEXT NOT NULL DEFAULT '',
+          created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_user_monitoring_admin_audit_created
+          ON user_monitoring_admin_audit(created_at);
         """)
         _migrate_columns(con)
 
@@ -1632,6 +1642,142 @@ def _worker():
         _STOP.wait(15)
 
 
+def _audit_admin(admin_email: str, action: str, target: str = "", detail: str = ""):
+    with _connect() as con:
+        con.execute(
+            "INSERT INTO user_monitoring_admin_audit (id,admin_email,action,target,detail,created_at) VALUES(?,?,?,?,?,?)",
+            (uuid.uuid4().hex, (admin_email or "").strip().lower(), action, target, detail, _now_iso()),
+        )
+
+
+def _admin_user(user_id: str) -> dict:
+    with _connect() as con:
+        row = con.execute("SELECT * FROM user_monitoring_users WHERE id=?", (user_id,)).fetchone()
+    if not row:
+        raise ValueError("Account not found.")
+    return dict(row)
+
+
+def admin_set_scans(admin_email: str, user_id: str, scans: int = 0) -> dict:
+    """Set an account's used-scan counter (0 resets it, a higher number grants scans)."""
+    row = _admin_user(user_id)
+    scans = max(0, int(scans))
+    now = _now_iso()
+    with _connect() as con:
+        cur = con.execute("UPDATE user_monitoring_scan_usage SET scans=? WHERE user_id=?", (scans, user_id))
+        if cur.rowcount == 0:
+            con.execute(
+                "INSERT INTO user_monitoring_scan_usage (user_id,scans,first_scan_at,last_scan_at) VALUES(?,?,?,?)",
+                (user_id, scans, now, now),
+            )
+    _audit_admin(admin_email, "set_scans", row["email"], str(scans))
+    return {"email": row["email"], "scans": scans}
+
+
+def admin_sign_out_user(admin_email: str, user_id: str) -> dict:
+    """Revoke every session of one account, so all its devices must sign in again."""
+    row = _admin_user(user_id)
+    with _connect() as con:
+        cur = con.execute("DELETE FROM user_monitoring_sessions WHERE user_id=?", (user_id,))
+    _audit_admin(admin_email, "sign_out_user", row["email"], str(cur.rowcount))
+    return {"email": row["email"], "revoked": cur.rowcount}
+
+
+def admin_delete_user(admin_email: str, user_id: str) -> dict:
+    """Delete an account with all its data. Admin accounts are protected."""
+    row = _admin_user(user_id)
+    email = row["email"]
+    if email.strip().lower() in admin_allowed_emails():
+        raise ValueError("An admin account cannot be deleted from the panel.")
+    delete_account(user_id)
+    _audit_admin(admin_email, "delete_account", email)
+    return {"deleted": True, "email": email}
+
+
+def admin_set_monitor_enabled(admin_email: str, monitor_id: str, enabled: bool) -> dict:
+    with _connect() as con:
+        row = con.execute(
+            "SELECT hostname FROM user_monitoring_monitors WHERE id=?", (monitor_id,)
+        ).fetchone()
+        if not row:
+            raise ValueError("Monitored site not found.")
+        con.execute(
+            "UPDATE user_monitoring_monitors SET enabled=? WHERE id=?",
+            (1 if enabled else 0, monitor_id),
+        )
+    _audit_admin(admin_email, "monitor_resume" if enabled else "monitor_pause", row["hostname"])
+    return {"hostname": row["hostname"], "enabled": bool(enabled)}
+
+
+def admin_delete_monitor(admin_email: str, monitor_id: str) -> dict:
+    with _connect() as con:
+        row = con.execute(
+            "SELECT hostname FROM user_monitoring_monitors WHERE id=?", (monitor_id,)
+        ).fetchone()
+        if not row:
+            raise ValueError("Monitored site not found.")
+        con.execute("DELETE FROM user_monitoring_incidents WHERE monitor_id=?", (monitor_id,))
+        con.execute("DELETE FROM user_monitoring_domain_codes WHERE monitor_id=?", (monitor_id,))
+        con.execute("DELETE FROM user_monitoring_asset_snapshots WHERE monitor_id=?", (monitor_id,))
+        con.execute("DELETE FROM user_monitoring_monitors WHERE id=?", (monitor_id,))
+    _audit_admin(admin_email, "delete_monitor", row["hostname"])
+    return {"deleted": True, "hostname": row["hostname"]}
+
+
+def admin_resolve_incident(admin_email: str, incident_id: str) -> dict:
+    with _connect() as con:
+        row = con.execute(
+            "SELECT summary FROM user_monitoring_incidents WHERE id=?", (str(incident_id),)
+        ).fetchone()
+        if not row:
+            raise ValueError("Incident not found.")
+        cur = con.execute(
+            "UPDATE user_monitoring_incidents SET resolved_at=? WHERE id=? AND resolved_at IS NULL",
+            (_now_iso(), str(incident_id)),
+        )
+    _audit_admin(admin_email, "resolve_incident", row["summary"])
+    return {"resolved": cur.rowcount > 0, "summary": row["summary"]}
+
+
+def admin_delete_access_request(admin_email: str, request_id: str) -> dict:
+    with _connect() as con:
+        row = con.execute(
+            "SELECT email,feature FROM user_monitoring_access_requests WHERE id=?", (request_id,)
+        ).fetchone()
+        if not row:
+            raise ValueError("Access request not found.")
+        con.execute("DELETE FROM user_monitoring_access_requests WHERE id=?", (request_id,))
+    _audit_admin(admin_email, "delete_access_request", f"{row['email']} ({row['feature']})")
+    return {"deleted": True}
+
+
+def admin_revoke_session(admin_email: str, session_id: str) -> dict:
+    with _connect() as con:
+        row = con.execute(
+            """SELECT u.email FROM user_monitoring_sessions s
+               LEFT JOIN user_monitoring_users u ON u.id=s.user_id WHERE s.id=?""",
+            (session_id,),
+        ).fetchone()
+        if not row:
+            raise ValueError("Session not found.")
+        con.execute("DELETE FROM user_monitoring_sessions WHERE id=?", (session_id,))
+    _audit_admin(admin_email, "revoke_session", row["email"] or "")
+    return {"revoked": True}
+
+
+def admin_cleanup_guests(admin_email: str) -> dict:
+    removed = cleanup_expired_guests()
+    _audit_admin(admin_email, "cleanup_guests", "", str(removed))
+    return {"removed": removed}
+
+
+def admin_clear_login_links(admin_email: str) -> dict:
+    with _connect() as con:
+        cur = con.execute("DELETE FROM user_monitoring_magic_links WHERE used_at IS NULL")
+    _audit_admin(admin_email, "clear_login_links", "", str(cur.rowcount))
+    return {"cleared": cur.rowcount}
+
+
 def admin_snapshot(limit: int = 100) -> dict:
     """Read-only overview of every stored record for the admin panel.
 
@@ -1659,10 +1805,11 @@ def admin_snapshot(limit: int = 100) -> dict:
             "incidents_total": count("SELECT COUNT(*) FROM user_monitoring_incidents"),
             "access_requests": count("SELECT COUNT(*) FROM user_monitoring_access_requests"),
             "scans_used": count("SELECT COALESCE(SUM(scans),0) FROM user_monitoring_scan_usage"),
+            "admin_actions": count("SELECT COUNT(*) FROM user_monitoring_admin_audit"),
         }
         user_rows = con.execute(
-            """SELECT u.email, u.created_at, u.notification_channel, u.plan, u.plan_status,
-                      u.guest_expires_at, u.telegram_chat_id,
+            """SELECT u.id, u.email, u.created_at, u.verified_at, u.notification_channel, u.plan, u.plan_status,
+                      u.plan_period_end, u.guest_expires_at, u.telegram_chat_id, u.telegram_verified_at,
                       (SELECT COUNT(*) FROM user_monitoring_monitors m WHERE m.user_id=u.id) AS monitors,
                       (SELECT COUNT(*) FROM user_monitoring_incidents i WHERE i.user_id=u.id AND i.resolved_at IS NULL) AS open_incidents,
                       (SELECT COUNT(*) FROM user_monitoring_sessions s WHERE s.user_id=u.id AND s.expires_at>?) AS active_sessions,
@@ -1672,15 +1819,15 @@ def admin_snapshot(limit: int = 100) -> dict:
             (now, limit),
         ).fetchall()
         monitor_rows = con.execute(
-            """SELECT m.name, m.hostname, m.status, m.enabled, m.last_checked_at, m.ssl_days_left,
-                      m.last_error, m.last_latency_ms, u.email
+            """SELECT m.id, m.name, m.hostname, m.status, m.enabled, m.interval_minutes, m.scan_interval_hours,
+                      m.last_checked_at, m.next_check_at, m.ssl_days_left, m.last_error, m.last_latency_ms, u.email
                FROM user_monitoring_monitors m LEFT JOIN user_monitoring_users u ON u.id=m.user_id
                ORDER BY m.created_at DESC LIMIT ?""",
             (limit,),
         ).fetchall()
         incident_rows = con.execute(
-            """SELECT i.kind, i.severity, i.summary, i.opened_at, i.resolved_at, i.notification_status,
-                      m.hostname, u.email
+            """SELECT i.id, i.kind, i.severity, i.summary, i.opened_at, i.resolved_at, i.notification_status,
+                      i.notification_detail, m.hostname, u.email
                FROM user_monitoring_incidents i
                LEFT JOIN user_monitoring_monitors m ON m.id=i.monitor_id
                LEFT JOIN user_monitoring_users u ON u.id=i.user_id
@@ -1688,13 +1835,18 @@ def admin_snapshot(limit: int = 100) -> dict:
             (limit,),
         ).fetchall()
         request_rows = con.execute(
-            "SELECT email, feature, note, created_at FROM user_monitoring_access_requests ORDER BY created_at DESC LIMIT ?",
+            "SELECT id, email, feature, note, created_at FROM user_monitoring_access_requests ORDER BY created_at DESC LIMIT ?",
             (limit,),
         ).fetchall()
         session_rows = con.execute(
-            """SELECT s.created_at, s.expires_at, u.email
+            """SELECT s.id, s.created_at, s.expires_at, u.email
                FROM user_monitoring_sessions s LEFT JOIN user_monitoring_users u ON u.id=s.user_id
                ORDER BY s.created_at DESC LIMIT ?""",
+            (limit,),
+        ).fetchall()
+        audit_rows = con.execute(
+            """SELECT admin_email, action, target, detail, created_at
+               FROM user_monitoring_admin_audit ORDER BY created_at DESC LIMIT ?""",
             (limit,),
         ).fetchall()
 
@@ -1715,14 +1867,18 @@ def admin_snapshot(limit: int = 100) -> dict:
         },
         "users": [
             {
+                "id": row["id"],
                 "email": row["email"],
                 "created_at": row["created_at"],
+                "verified": bool(row["verified_at"]),
                 "plan": row["plan"] or "free",
                 "plan_status": row["plan_status"] or "inactive",
+                "plan_period_end": row["plan_period_end"],
                 "is_guest": bool(row["guest_expires_at"]),
                 "guest_expires_at": row["guest_expires_at"],
                 "notification_channel": row["notification_channel"],
                 "telegram_connected": bool(row["telegram_chat_id"]),
+                "telegram_verified_at": row["telegram_verified_at"],
                 "monitors": row["monitors"],
                 "open_incidents": row["open_incidents"],
                 "active_sessions": row["active_sessions"],
@@ -1733,12 +1889,16 @@ def admin_snapshot(limit: int = 100) -> dict:
         ],
         "monitors": [
             {
+                "id": row["id"],
                 "name": row["name"],
                 "hostname": row["hostname"],
                 "owner": row["email"],
                 "status": row["status"],
                 "enabled": bool(row["enabled"]),
+                "interval_minutes": row["interval_minutes"],
+                "scan_interval_hours": row["scan_interval_hours"],
                 "last_checked_at": row["last_checked_at"],
+                "next_check_at": row["next_check_at"],
                 "ssl_days_left": row["ssl_days_left"],
                 "last_latency_ms": row["last_latency_ms"],
                 "last_error": row["last_error"],
@@ -1747,12 +1907,14 @@ def admin_snapshot(limit: int = 100) -> dict:
         ],
         "incidents": [
             {
+                "id": row["id"],
                 "kind": row["kind"],
                 "severity": row["severity"],
                 "summary": row["summary"],
                 "opened_at": row["opened_at"],
                 "resolved_at": row["resolved_at"],
                 "notification_status": row["notification_status"],
+                "notification_detail": row["notification_detail"],
                 "hostname": row["hostname"],
                 "owner": row["email"],
             }
@@ -1760,6 +1922,7 @@ def admin_snapshot(limit: int = 100) -> dict:
         ],
         "access_requests": [
             {
+                "id": row["id"],
                 "email": row["email"],
                 "feature": ACCESS_REQUEST_FEATURES.get(row["feature"], row["feature"]),
                 "note": row["note"],
@@ -1769,12 +1932,23 @@ def admin_snapshot(limit: int = 100) -> dict:
         ],
         "sessions": [
             {
+                "id": row["id"],
                 "email": row["email"],
                 "created_at": row["created_at"],
                 "expires_at": row["expires_at"],
                 "active": row["expires_at"] > now,
             }
             for row in session_rows
+        ],
+        "audit": [
+            {
+                "admin_email": row["admin_email"],
+                "action": row["action"],
+                "target": row["target"],
+                "detail": row["detail"],
+                "created_at": row["created_at"],
+            }
+            for row in audit_rows
         ],
     }
 

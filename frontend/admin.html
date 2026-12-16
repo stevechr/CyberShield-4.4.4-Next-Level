@@ -65,6 +65,10 @@
       <p class="muted small" id="updated"></p>
       <div class="monitor-grid" id="stats"></div>
       <div id="config" style="margin-top:6px"></div>
+      <div class="monitor-row" style="margin-top:12px">
+        <button class="monitor-btn secondary" id="cleanupGuests" type="button">Delete expired guests</button>
+        <button class="monitor-btn secondary" id="clearLinks" type="button">Clear pending login links</button>
+      </div>
       <div class="notice" id="notice" role="status"></div>
     </section>
 
@@ -73,6 +77,7 @@
     <section class="monitor-card"><h2>Incidents</h2><div class="table-scroll"><table class="monitor-table" id="incidentsTable"></table></div></section>
     <section class="monitor-card"><h2>Access requests</h2><div class="table-scroll"><table class="monitor-table" id="requestsTable"></table></div></section>
     <section class="monitor-card"><h2>Sessions and sign-ins</h2><div class="table-scroll"><table class="monitor-table" id="sessionsTable"></table></div></section>
+    <section class="monitor-card"><h2>Admin activity</h2><p class="muted small">Every management action taken from this panel, newest first.</p><div class="table-scroll"><table class="monitor-table" id="auditTable"></table></div></section>
   </div>
 </main>
 <script>
@@ -97,8 +102,9 @@ function table(el,columns,rows,empty){
 const stats=[
  ['Accounts',d=>d.totals.accounts],['Guests',d=>d.totals.guests],['Active sessions',d=>d.totals.active_sessions],
  ['Monitored sites',d=>d.totals.monitors],['Open incidents',d=>d.totals.incidents_open],['Access requests',d=>d.totals.access_requests],
- ['Scans used',d=>d.totals.scans_used],['Pending login links',d=>d.totals.pending_login_links]
+ ['Scans used',d=>d.totals.scans_used],['Pending login links',d=>d.totals.pending_login_links],['Admin actions',d=>d.totals.admin_actions??0]
 ];
+const action=(label,act,id,extra='')=>'<button class="monitor-btn secondary" style="padding:5px 8px;font-size:12px;margin:2px 4px 2px 0" data-act="'+esc(act)+'" data-id="'+esc(id)+'" '+extra+'>'+esc(label)+'</button>';
 function render(d){
   $('adminEmail').textContent='Signed in as '+d.admin.email;
   $('updated').textContent='Last updated: '+fmt(d.generated_at)+'. Refreshes every 30 seconds.';
@@ -120,24 +126,33 @@ function render(d){
     ['Email',r=>esc(r.email)],['Created',r=>esc(fmt(r.created_at))],['Plan',r=>esc(r.plan+(r.plan_status?' / '+r.plan_status:''))],
     ['Type',r=>r.is_guest?'Guest (ends '+esc(fmt(r.guest_expires_at))+')':'Account'],
     ['Sites',r=>esc(r.monitors)],['Open incidents',r=>esc(r.open_incidents)],['Scans',r=>esc(r.scans)],
-    ['Sessions',r=>esc(r.active_sessions)],['Last seen',r=>esc(fmt(r.last_seen))]
+    ['Sessions',r=>esc(r.active_sessions)],['Last seen',r=>esc(fmt(r.last_seen))],
+    ['Manage',r=>action('Scans → 0','user-scans',r.id,'data-email="'+esc(r.email)+'"')+action('Sign out','user-signout',r.id,'data-email="'+esc(r.email)+'"')+action('Delete','user-delete',r.id,'data-email="'+esc(r.email)+'"')]
   ],d.users,'No accounts yet.');
   table($('monitorsTable'),[
     ['Site',r=>esc(r.hostname)],['Name',r=>esc(r.name)],['Owner',r=>esc(r.owner)],['Status',r=>esc(r.status)],
     ['Enabled',r=>r.enabled?'Yes':'Paused'],['SSL days',r=>esc(r.ssl_days_left??'n/a')],['Latency',r=>esc(r.last_latency_ms==null?'n/a':r.last_latency_ms+' ms')],
-    ['Last checked',r=>esc(fmt(r.last_checked_at))],['Last error',r=>esc(r.last_error||'')]
+    ['Last checked',r=>esc(fmt(r.last_checked_at))],['Last error',r=>esc(r.last_error||'')],
+    ['Manage',r=>action(r.enabled?'Pause':'Resume','monitor-toggle',r.id,'data-enabled="'+(r.enabled?'1':'0')+'" data-label="'+esc(r.hostname)+'"')+action('Delete','monitor-delete',r.id,'data-label="'+esc(r.hostname)+'"')]
   ],d.monitors,'No monitored sites yet.');
   table($('incidentsTable'),[
     ['Opened',r=>esc(fmt(r.opened_at))],['Severity',r=>esc(r.severity)],['Type',r=>esc(String(r.kind||'').replaceAll('_',' '))],
     ['Site',r=>esc(r.hostname)],['Owner',r=>esc(r.owner)],['Summary',r=>esc(r.summary)],
-    ['Notified',r=>esc(r.notification_status)],['Resolved',r=>esc(r.resolved_at?fmt(r.resolved_at):'No')]
+    ['Notified',r=>esc(r.notification_status)],['Resolved',r=>esc(r.resolved_at?fmt(r.resolved_at):'No')],
+    ['Manage',r=>r.resolved_at?'<span class="muted small">done</span>':action('Resolve','incident-resolve',r.id,'data-label="'+esc(r.summary)+'"')]
   ],d.incidents,'No incidents recorded.');
   table($('requestsTable'),[
-    ['When',r=>esc(fmt(r.created_at))],['Requester',r=>esc(r.email)],['Feature',r=>esc(r.feature)],['Note',r=>esc(r.note||'')]
+    ['When',r=>esc(fmt(r.created_at))],['Requester',r=>esc(r.email)],['Feature',r=>esc(r.feature)],['Note',r=>esc(r.note||'')],
+    ['Manage',r=>action('Delete','request-delete',r.id,'data-label="'+esc(r.email)+'"')]
   ],d.access_requests,'No access requests yet.');
   table($('sessionsTable'),[
-    ['User',r=>esc(r.email)],['Signed in',r=>esc(fmt(r.created_at))],['Expires',r=>esc(fmt(r.expires_at))],['Status',r=>r.active?'Active':'Expired']
+    ['User',r=>esc(r.email)],['Signed in',r=>esc(fmt(r.created_at))],['Expires',r=>esc(fmt(r.expires_at))],['Status',r=>r.active?'Active':'Expired'],
+    ['Manage',r=>r.active?action('Revoke','session-revoke',r.id,'data-label="'+esc(r.email||'')+'"'):'<span class="muted small">expired</span>']
   ],d.sessions,'No sessions yet.');
+  table($('auditTable'),[
+    ['When',r=>esc(fmt(r.created_at))],['Admin',r=>esc(r.admin_email)],['Action',r=>esc(String(r.action||'').replaceAll('_',' '))],
+    ['Target',r=>esc(r.target||'')],['Detail',r=>esc(r.detail||'')]
+  ],d.audit||[],'No admin actions yet.');
 }
 async function load(){try{render(await api('/snapshot?limit=100'))}catch(err){if(err.status===401||err.status===403){await signOutView()}else note(err.message,true)}}
 function showPanel(email){
@@ -150,6 +165,44 @@ async function signOutView(){
 async function signOut(){try{await login('/auth/logout',{method:'POST'})}catch{}await signOutView()}
 $('logout').onclick=signOut;$('deniedLogout').onclick=signOut;
 $('refresh').onclick=()=>load();
+const post=(path,body)=>api(path,{method:'POST',body:JSON.stringify(body||{})});
+async function runAction(btn){
+  const act=btn.dataset.act,id=btn.dataset.id,label=btn.dataset.label||'',email=btn.dataset.email||'';
+  try{
+    if(act==='user-scans'){
+      if(!confirm('Reset the used-scan counter for '+email+'?'))return;
+      const d=await post('/users/scans',{user_id:id,scans:0});note('Scans reset for '+d.email+'.');
+    }else if(act==='user-signout'){
+      if(!confirm('Sign out every device of '+email+'?'))return;
+      const d=await post('/users/sign-out',{user_id:id});note('Revoked '+d.revoked+' session(s) for '+d.email+'.');
+    }else if(act==='user-delete'){
+      const typed=prompt('This permanently deletes '+email+' and all its data.\nType the email to confirm:');
+      if(typed===null)return;
+      if(typed.trim().toLowerCase()!==email.toLowerCase()){note('Email did not match. Nothing was deleted.',true);return;}
+      const d=await post('/users/delete',{user_id:id});note('Deleted '+d.email+'.');
+    }else if(act==='monitor-toggle'){
+      const on=btn.dataset.enabled!=='1';
+      if(!confirm((on?'Resume':'Pause')+' monitoring for '+label+'?'))return;
+      const d=await post('/monitors/enabled',{monitor_id:id,enabled:on});note((d.enabled?'Resumed ':'Paused ')+d.hostname+'.');
+    }else if(act==='monitor-delete'){
+      if(!confirm('Delete '+label+' and its incidents?'))return;
+      const d=await post('/monitors/delete',{monitor_id:id});note('Deleted '+d.hostname+'.');
+    }else if(act==='incident-resolve'){
+      if(!confirm('Mark this incident resolved?\n'+label))return;
+      const d=await post('/incidents/resolve',{incident_id:id});note(d.resolved?'Incident resolved.':'It was already resolved.');
+    }else if(act==='request-delete'){
+      if(!confirm('Delete the access request from '+label+'?'))return;
+      await post('/requests/delete',{request_id:id});note('Access request deleted.');
+    }else if(act==='session-revoke'){
+      if(!confirm('Revoke this session'+(label?' of '+label:'')+'?'))return;
+      await post('/sessions/revoke',{session_id:id});note('Session revoked.');
+    }
+    await load();
+  }catch(err){note(err.message,true)}
+}
+$('panel').addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(b)runAction(b)});
+$('cleanupGuests').onclick=async()=>{try{const d=await post('/maintenance/guests',{});note('Removed '+d.removed+' expired guest account(s).');await load()}catch(err){note(err.message,true)}};
+$('clearLinks').onclick=async()=>{if(!confirm('Delete every pending login link?'))return;try{const d=await post('/maintenance/login-links',{});note('Cleared '+d.cleared+' pending login link(s).');await load()}catch(err){note(err.message,true)}};
 $('loginForm').onsubmit=async e=>{
   e.preventDefault();
   try{
