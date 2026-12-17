@@ -70,6 +70,17 @@
     <div class="notice" id="resetNotice" role="status"></div>
   </section>
 
+  <section class="monitor-card" id="twoFactorPanel" hidden>
+    <h2>Two-factor code</h2>
+    <p class="muted small">Enter the 6-digit code from your authenticator app, or a recovery code.</p>
+    <form class="monitor-form" id="twoFactorForm">
+      <label for="twoFactorCode">Code</label>
+      <input id="twoFactorCode" required maxlength="32" inputmode="numeric" autocomplete="one-time-code" placeholder="123456">
+      <button class="monitor-btn" type="submit">Verify and sign in</button>
+    </form>
+    <div class="notice" id="twoFactorNotice" role="status"></div>
+  </section>
+
   <section class="monitor-card" id="devicePanel" hidden>
     <h2>Approve desktop sign-in</h2>
     <p class="muted small">A desktop app is asking to sign in with your account. Check that the code matches the one shown in the app, then approve it.</p>
@@ -157,6 +168,7 @@
 const $=id=>document.getElementById(id);
 let currentUser=null;
 let resetToken='';
+let twoFactorChallenge='';
 const api=async(path,opts={})=>{
   const r=await fetch('/api/user-monitoring'+path,{...opts,credentials:'same-origin',headers:{'Content-Type':'application/json',...(opts.headers||{})}});
   let d={};try{d=await r.json()}catch{}
@@ -187,10 +199,12 @@ async function refresh(){
 }
 
 $('loginForm').onsubmit=async e=>{e.preventDefault();try{const d=await api('/auth/request-link',{method:'POST',body:JSON.stringify({email:$('email').value})});let message=d.email_sent?'Login link sent. Check your email. It expires in 15 minutes.':'Login link created, but email could not be sent. Check server email settings.';if(d.development_link)message+=' Development link: '+d.development_link;note(message,!d.email_sent,'loginNotice')}catch(err){note(err.message,true,'loginNotice')}};
-$('passwordForm').onsubmit=async e=>{e.preventDefault();try{const d=await api('/auth/password',{method:'POST',body:JSON.stringify({email:$('pwEmail').value,password:$('pwPassword').value})});showDashboard(d.user);history.replaceState({},'',location.pathname+location.hash);await refresh()}catch(err){note(err.message,true,'loginNotice')}};
+function showChallenge(d){if(!d||!d.two_factor_required)return false;twoFactorChallenge=d.challenge;$('loginPanel').hidden=true;$('resetPanel').hidden=true;$('devicePanel').hidden=true;$('twoFactorPanel').hidden=false;$('twoFactorCode').value='';$('twoFactorNotice').classList.remove('show');setTimeout(()=>$('twoFactorCode').focus(),0);return true}
+$('twoFactorForm').onsubmit=async e=>{e.preventDefault();try{const d=await api('/auth/2fa',{method:'POST',body:JSON.stringify({challenge:twoFactorChallenge,code:$('twoFactorCode').value})});twoFactorChallenge='';$('twoFactorPanel').hidden=true;showDashboard(d.user);if(deviceCodeRequest)$('devicePanel').hidden=false;history.replaceState({},'',location.pathname+location.hash);await refresh()}catch(err){note(err.message,true,'twoFactorNotice')}};
+$('passwordForm').onsubmit=async e=>{e.preventDefault();try{const d=await api('/auth/password',{method:'POST',body:JSON.stringify({email:$('pwEmail').value,password:$('pwPassword').value})});if(showChallenge(d))return;showDashboard(d.user);history.replaceState({},'',location.pathname+location.hash);await refresh()}catch(err){note(err.message,true,'loginNotice')}};
 $('forgotPassword').onclick=async()=>{const email=($('pwEmail').value||$('email').value||'').trim();if(!email)return note('Enter your email address first.',true,'loginNotice');try{const d=await api('/auth/forgot-password',{method:'POST',body:JSON.stringify({email})});note(d.development_link?'Open the reset link: '+d.development_link:'If that email has an account, a reset link was sent. Check your email.',false,'loginNotice')}catch(err){note(err.message,true,'loginNotice')}};
-$('resetForm').onsubmit=async e=>{e.preventDefault();if($('resetPassword').value!==$('resetPassword2').value)return note('The two passwords do not match.',true,'resetNotice');try{const d=await api('/auth/reset-password',{method:'POST',body:JSON.stringify({token:resetToken,password:$('resetPassword').value})});note('Password saved. You are signed in.');showDashboard(d.user);resetToken='';history.replaceState({},'',location.pathname+location.hash);await refresh()}catch(err){note(err.message,true,'resetNotice')}};
-$('logout').onclick=async()=>{try{await api('/auth/logout',{method:'POST'})}catch{}currentUser=null;$('dashboard').hidden=true;$('loginPanel').hidden=false};
+$('resetForm').onsubmit=async e=>{e.preventDefault();if($('resetPassword').value!==$('resetPassword2').value)return note('The two passwords do not match.',true,'resetNotice');try{const d=await api('/auth/reset-password',{method:'POST',body:JSON.stringify({token:resetToken,password:$('resetPassword').value})});note('Password saved.');resetToken='';history.replaceState({},'',location.pathname+location.hash);if(showChallenge(d))return;showDashboard(d.user);await refresh()}catch(err){note(err.message,true,'resetNotice')}};
+$('logout').onclick=async()=>{try{await api('/auth/logout',{method:'POST'})}catch{}currentUser=null;$('dashboard').hidden=true;$('loginPanel').hidden=false;$('twoFactorPanel').hidden=true};
 $('notificationChannel').onchange=async e=>{try{const d=await api('/preferences',{method:'PUT',body:JSON.stringify({notification_channel:e.target.value})});currentUser=d.user;note('Notification preference saved.')}catch(err){note(err.message,true)}};
 $('upgrade').onclick=async()=>{try{const d=await api('/billing/checkout',{method:'POST'});if(d.url)location.href=d.url}catch(err){note(err.message,true)}};
 $('addForm').onsubmit=async e=>{e.preventDefault();const checks=[...document.querySelectorAll('input[name="checks"]:checked')].map(x=>x.value);checks.push('scheduled_scan','response_slow');try{await api('/monitors',{method:'POST',body:JSON.stringify({name:$('name').value,target:$('target').value,checks,interval_minutes:40,scan_interval_hours:168,response_threshold_ms:3000,confirmed_authorised:$('authorised').checked})});note('Website monitoring added. The first check is starting.');$('name').value='';$('target').value='';$('authorised').checked=false;setTimeout(refresh,1500);await refresh()}catch(err){note(err.message,true)}};
@@ -223,7 +237,26 @@ $('deviceApprove').onclick=async()=>{
   try{const d=await api('/auth/device/approve',{method:'POST',body:JSON.stringify({user_code:code})});note('Approved. The desktop app is now signed in as '+d.email+'. You can return to the app.','deviceNotice')}catch(err){note(err.message,true,'deviceNotice')}
 };
 
-async function init(){try{const params=new URLSearchParams(location.search);const magic=params.get('magic');const reset=params.get('reset');if(reset){resetToken=reset;history.replaceState({},'',location.pathname+location.hash);$('loginPanel').hidden=true;$('resetPanel').hidden=false;return}const google=params.get('google');if(google&&google!=='success'){note(google==='cancelled'?'Google sign-in cancelled.':'Google sign-in failed. Try again or use the email link.',true,'loginNotice')}if(magic){history.replaceState({},'',location.pathname+location.hash);const d=await api('/auth/verify',{method:'POST',body:JSON.stringify({token:magic})});showDashboard(d.user);await refresh();return}const d=await api('/auth/me');showDashboard(d.user);await refresh();if(params.has('google'))history.replaceState({},'',location.pathname+location.hash)}catch{currentUser=null}}
+async function init(){
+  try{
+    const params=new URLSearchParams(location.search);
+    const magic=params.get('magic');
+    const reset=params.get('reset');
+    if(reset){resetToken=reset;history.replaceState({},'',location.pathname+location.hash);$('loginPanel').hidden=true;$('resetPanel').hidden=false;return}
+    const google=params.get('google');
+    if(google&&google!=='success'){note(google==='cancelled'?'Google sign-in cancelled.':'Google sign-in failed. Try again or use the email link.',true,'loginNotice')}
+    if(params.get('twofactor')){showChallenge({two_factor_required:true,challenge:params.get('twofactor')});history.replaceState({},'',location.pathname+location.hash);return}
+    if(magic){
+      history.replaceState({},'',location.pathname+location.hash);
+      const d=await api('/auth/verify',{method:'POST',body:JSON.stringify({token:magic})});
+      if(showChallenge(d))return;
+      showDashboard(d.user);await refresh();return
+    }
+    const d=await api('/auth/me');
+    showDashboard(d.user);await refresh();
+    if(params.has('google'))history.replaceState({},'',location.pathname+location.hash)
+  }catch{currentUser=null}
+}
 fetch('/api/user-monitoring/status').then(r=>r.json()).then(s=>{if(s.google_login_configured)$('googleLogin').hidden=false}).catch(()=>{});
 init();setInterval(()=>{if(currentUser)refresh().catch(()=>{})},30000);
 })();

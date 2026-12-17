@@ -39,6 +39,15 @@ class PasswordResetIn(BaseModel):
     password: str = Field(min_length=1, max_length=200)
 
 
+class TwoFactorIn(BaseModel):
+    code: str = Field(min_length=6, max_length=32)
+
+
+class TwoFactorChallengeIn(BaseModel):
+    challenge: str = Field(min_length=10, max_length=500)
+    code: str = Field(min_length=6, max_length=32)
+
+
 class PreferencesIn(BaseModel):
     notification_channel: str = Field(pattern="^(telegram|email|both|off)$")
 
@@ -117,6 +126,16 @@ def _bad_value(exc: ValueError) -> HTTPException:
     return HTTPException(400, str(exc))
 
 
+def _challenge_answer(exc: service.SecondFactorRequired) -> dict:
+    """The first factor was right: ask for the code without setting a cookie."""
+    return {
+        "ok": False,
+        "two_factor_required": True,
+        "challenge": exc.challenge,
+        "user": exc.user,
+    }
+
+
 @router.get("/status")
 def status(user: dict | None = None):
     return {
@@ -149,6 +168,8 @@ def verify_link(payload: MagicVerifyIn, response: Response, request: Request):
     enforce_rate_limit(client_ip(request))
     try:
         user, session_token = service.verify_magic_link(payload.token)
+    except service.SecondFactorRequired as exc:
+        return _challenge_answer(exc)
     except ValueError as exc:
         raise _bad_value(exc) from exc
     _set_session_cookie(response, session_token)
@@ -161,6 +182,8 @@ def password_sign_in(payload: PasswordIn, response: Response, request: Request):
     enforce_rate_limit(client_ip(request))
     try:
         user, session_token = service.password_login(payload.email, payload.password)
+    except service.SecondFactorRequired as exc:
+        return _challenge_answer(exc)
     except ValueError as exc:
         raise _bad_value(exc) from exc
     _set_session_cookie(response, session_token)
@@ -187,10 +210,53 @@ def reset_password(payload: PasswordResetIn, response: Response, request: Reques
     enforce_rate_limit(client_ip(request))
     try:
         user, session_token = service.reset_password(payload.token, payload.password)
+    except service.SecondFactorRequired as exc:
+        return _challenge_answer(exc)
     except ValueError as exc:
         raise _bad_value(exc) from exc
     _set_session_cookie(response, session_token)
     return {"ok": True, "user": user}
+
+
+@router.post("/auth/2fa")
+def two_factor_sign_in(payload: TwoFactorChallengeIn, response: Response, request: Request):
+    """Finish sign-in with an authenticator code or a recovery code."""
+    enforce_rate_limit(client_ip(request))
+    try:
+        user, session_token = service.complete_two_factor(payload.challenge, payload.code)
+    except ValueError as exc:
+        raise _bad_value(exc) from exc
+    _set_session_cookie(response, session_token)
+    return {"ok": True, "user": user}
+
+
+@router.get("/auth/2fa/status")
+def two_factor_status(user: dict = Depends(current_user)):
+    return service.two_factor_status(user["id"])
+
+
+@router.post("/auth/2fa/setup")
+def two_factor_setup(user: dict = Depends(current_user)):
+    try:
+        return service.start_two_factor_setup(user["id"])
+    except ValueError as exc:
+        raise _bad_value(exc) from exc
+
+
+@router.post("/auth/2fa/enable")
+def two_factor_enable(payload: TwoFactorIn, user: dict = Depends(current_user)):
+    try:
+        return service.enable_two_factor(user["id"], payload.code)
+    except ValueError as exc:
+        raise _bad_value(exc) from exc
+
+
+@router.post("/auth/2fa/disable")
+def two_factor_disable(payload: TwoFactorIn, user: dict = Depends(current_user)):
+    try:
+        return service.disable_two_factor(user["id"], payload.code)
+    except ValueError as exc:
+        raise _bad_value(exc) from exc
 
 
 @router.post("/auth/guest/device")
@@ -253,6 +319,12 @@ def google_callback(request: Request, code: str = "", state: str = "", error: st
     if code and not error:
         try:
             _, session_token = service.sign_in_with_google(code, state, expected)
+        except service.SecondFactorRequired as exc:
+            response = RedirectResponse(
+                f"{origin}{return_path}{separator}twofactor={exc.challenge}", status_code=303
+            )
+            _clear_oauth_cookies(response)
+            return response
         except ValueError:
             pass
         else:

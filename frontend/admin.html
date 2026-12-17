@@ -49,6 +49,17 @@
     <div class="notice" id="loginNotice" role="status"></div>
   </section>
 
+  <section class="monitor-card" id="twoFactorPanel" hidden>
+    <h2>Two-factor code</h2>
+    <p class="muted small">Enter the 6-digit code from your authenticator app, or one of your recovery codes.</p>
+    <form class="monitor-form" id="twoFactorForm">
+      <label for="twoFactorCode">Code</label>
+      <input id="twoFactorCode" required maxlength="32" inputmode="numeric" autocomplete="one-time-code" placeholder="123456">
+      <button class="monitor-btn" type="submit">Verify and sign in</button>
+    </form>
+    <div class="notice" id="twoFactorNotice" role="status"></div>
+  </section>
+
   <section class="monitor-card" id="resetPanel" hidden>
     <h2>Choose a new password</h2>
     <p class="muted small">This page was opened from your reset email. The link works once and expires.</p>
@@ -82,6 +93,29 @@
         <button class="monitor-btn secondary" id="clearLinks" type="button">Clear pending login links</button>
       </div>
       <div class="notice" id="notice" role="status"></div>
+    </section>
+
+    <section class="monitor-card">
+      <h2>Two-factor authentication</h2>
+      <p class="muted small" id="twoFactorStatus">Checking...</p>
+      <div id="twoFactorSetup" hidden>
+        <p class="muted small">Scan this code with an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password, Authy), then enter the 6-digit code it shows.</p>
+        <img id="twoFactorQr" alt="Two-factor setup QR code" style="max-width:220px;display:block;background:#fff;padding:8px;border-radius:8px;margin:10px 0">
+        <p class="muted small">Cannot scan? Add this key by hand: <code id="twoFactorSecret"></code></p>
+        <form class="monitor-form" id="twoFactorEnableForm">
+          <input id="twoFactorEnableCode" required maxlength="6" inputmode="numeric" autocomplete="one-time-code" placeholder="6-digit code">
+          <button class="monitor-btn" type="submit">Turn on two-factor</button>
+        </form>
+      </div>
+      <div id="twoFactorRecovery" hidden>
+        <p><b>Save these recovery codes now.</b> Each works once if you lose your phone. They are shown only this one time.</p>
+        <pre id="twoFactorCodes" style="white-space:pre-wrap;font-size:13px"></pre>
+      </div>
+      <div class="monitor-row">
+        <button class="monitor-btn" id="twoFactorStart" type="button">Set up two-factor</button>
+        <button class="monitor-btn danger" id="twoFactorDisable" type="button" hidden>Turn off two-factor</button>
+      </div>
+      <div class="notice" id="twoFactorCardNotice" role="status"></div>
     </section>
 
     <section class="monitor-card">
@@ -125,6 +159,7 @@
 const $=id=>document.getElementById(id);
 let signedIn=false;
 let resetToken='';
+let twoFactorChallenge='';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=v=>{if(v===null||v===undefined||v==='')return 'n/a';const n=Number(v);const d=Number.isFinite(n)&&String(v).length<12?new Date(n*1000):new Date(v);return isNaN(d.getTime())?'n/a':d.toLocaleString()};
 const note=(message,bad=false,which='notice')=>{const n=$(which);n.textContent=message;n.classList.add('show');n.classList.toggle('bad',bad)};
@@ -145,6 +180,7 @@ const stats=[
  ['Monitored sites',d=>d.totals.monitors],['Open incidents',d=>d.totals.incidents_open],['Access requests',d=>d.totals.access_requests],
  ['Scans used',d=>d.totals.scans_used],['Pending login links',d=>d.totals.pending_login_links],['Admin actions',d=>d.totals.admin_actions??0],
  ['Disabled accounts',d=>d.totals.disabled_accounts??0],['Red-team runs',d=>d.totals.redteam_runs??0],
+ ['Two-factor accounts',d=>d.totals.two_factor_accounts??0],
  ['Desktop downloads',d=>d.totals.downloads??0],['Unique downloaders',d=>d.totals.downloads_unique??0]
 ];
 const action=(label,act,id,extra='')=>'<button class="monitor-btn secondary" style="padding:5px 8px;font-size:12px;margin:2px 4px 2px 0" data-act="'+esc(act)+'" data-id="'+esc(id)+'" '+extra+'>'+esc(label)+'</button>';
@@ -169,11 +205,12 @@ function render(d){
     ['Email',r=>esc(r.email)],['Created',r=>esc(fmt(r.created_at))],['Plan',r=>esc(r.plan+(r.plan_status?' / '+r.plan_status:''))],
     ['Type',r=>r.is_guest?'Guest (ends '+esc(fmt(r.guest_expires_at))+')':'Account'],
     ['Role',r=>r.role==='admin'?'Admin':'User'],
+    ['2FA',r=>r.two_factor?'<span class="pill ok">On</span>':'<span class="pill">Off</span>'],
     ['Status',r=>r.disabled?'<span class="pill bad">Disabled</span>':'Active'],
     ['Password',r=>r.has_password?'Set':'None'],
     ['Sites',r=>esc(r.monitors)],['Open incidents',r=>esc(r.open_incidents)],['Scans',r=>esc(r.scans)],['Red-team runs',r=>esc(r.redteam_runs??0)],
     ['Sessions',r=>esc(r.active_sessions)],['Last seen',r=>esc(fmt(r.last_seen))],
-    ['Manage',r=>action('Scans → 0','user-scans',r.id,'data-email="'+esc(r.email)+'"')+action('Sign out','user-signout',r.id,'data-email="'+esc(r.email)+'"')+action(r.disabled?'Enable':'Disable',r.disabled?'user-enable':'user-disable',r.id,'data-email="'+esc(r.email)+'"')+action(r.role==='admin'?'Make user':'Make admin','user-role',r.id,'data-email="'+esc(r.email)+'" data-role="'+(r.role==='admin'?'user':'admin')+'"')+action('Password','user-password',r.id,'data-email="'+esc(r.email)+'"')+(r.has_password?action('Remove password','user-password-clear',r.id,'data-email="'+esc(r.email)+'"'):'')+action('Delete','user-delete',r.id,'data-email="'+esc(r.email)+'"')]
+    ['Manage',r=>action('Scans → 0','user-scans',r.id,'data-email="'+esc(r.email)+'"')+action('Sign out','user-signout',r.id,'data-email="'+esc(r.email)+'"')+action(r.disabled?'Enable':'Disable',r.disabled?'user-enable':'user-disable',r.id,'data-email="'+esc(r.email)+'"')+action(r.role==='admin'?'Make user':'Make admin','user-role',r.id,'data-email="'+esc(r.email)+'" data-role="'+(r.role==='admin'?'user':'admin')+'"')+action('Password','user-password',r.id,'data-email="'+esc(r.email)+'"')+(r.has_password?action('Remove password','user-password-clear',r.id,'data-email="'+esc(r.email)+'"'):'')+(r.two_factor?action('Reset 2FA','user-2fa-reset',r.id,'data-email="'+esc(r.email)+'"'):'')+action('Delete','user-delete',r.id,'data-email="'+esc(r.email)+'"')]
   ],d.users,'No accounts yet.');
   table($('monitorsTable'),[
     ['Site',r=>esc(r.hostname)],['Name',r=>esc(r.name)],['Owner',r=>esc(r.owner)],['Status',r=>esc(r.status)],
@@ -218,13 +255,14 @@ async function load(){
   catch(err){if(err.status===401||err.status===403){await signOutView()}else note(err.message,true);return}
   try{renderDesktop(await api('/desktop'))}
   catch(err){$('desktopStats').innerHTML='';$('desktopTable').innerHTML='<tbody><tr><td class="muted">Could not load desktop data: '+esc(err.message)+'</td></tr></tbody>'}
+  loadTwoFactor().catch(()=>{});
 }
 function showPanel(email){
   signedIn=true;$('loginPanel').hidden=true;$('denied').hidden=true;$('panel').hidden=false;
   if(email)$('adminEmail').textContent='Signed in as '+email;
 }
 async function signOutView(){
-  signedIn=false;$('panel').hidden=true;$('loginPanel').hidden=false;$('denied').hidden=true;
+  signedIn=false;$('panel').hidden=true;$('loginPanel').hidden=false;$('denied').hidden=true;$('twoFactorPanel').hidden=true;
 }
 async function signOut(){try{await login('/auth/logout',{method:'POST'})}catch{}await signOutView()}
 $('logout').onclick=signOut;$('deniedLogout').onclick=signOut;
@@ -255,6 +293,9 @@ async function runAction(btn){
       const d=await post('/users/role',{user_id:id,role});note(d.email+' is now '+d.role+'.');
     }else if(act==='user-password'){
       openPassword(id,email);return;
+    }else if(act==='user-2fa-reset'){
+      if(!confirm('Turn off two-factor for '+email+'? They could then sign in with only a password or email link.'))return;
+      const d=await post('/users/2fa/reset',{user_id:id});note('Two-factor reset for '+d.email+'.');
     }else if(act==='user-password-clear'){
       if(!confirm('Remove the password for '+email+'?'))return;
       const d=await post('/users/password/clear',{user_id:id});note('Password removed for '+d.email+'.');
@@ -297,12 +338,29 @@ $('pwForm').onsubmit=async e=>{
     closePassword();note('Password set for '+d.email+(d.revoked?'; '+d.revoked+' session(s) signed out':'')+'.');await load();
   }catch(err){note(err.message,true,'pwNotice')}
 };
+function showChallenge(d){
+  if(!d||!d.two_factor_required)return false;
+  twoFactorChallenge=d.challenge;
+  $('loginPanel').hidden=true;$('resetPanel').hidden=true;$('twoFactorPanel').hidden=false;
+  $('twoFactorCode').value='';$('twoFactorNotice').classList.remove('show');
+  setTimeout(()=>$('twoFactorCode').focus(),0);
+  return true;
+}
 $('passwordForm').onsubmit=async e=>{
   e.preventDefault();
   try{
     const d=await login('/auth/password',{method:'POST',body:JSON.stringify({email:$('pwLoginEmail').value,password:$('pwLoginPassword').value})});
+    if(showChallenge(d))return;
     note('Signed in as '+d.user.email);showPanel(d.user.email);await load();
   }catch(err){note(err.message,true,'loginNotice')}
+};
+$('twoFactorForm').onsubmit=async e=>{
+  e.preventDefault();
+  try{
+    const d=await login('/auth/2fa',{method:'POST',body:JSON.stringify({challenge:twoFactorChallenge,code:$('twoFactorCode').value})});
+    twoFactorChallenge='';$('twoFactorPanel').hidden=true;
+    note('Signed in as '+d.user.email);showPanel(d.user.email);await load();
+  }catch(err){note(err.message,true,'twoFactorNotice')}
 };
 $('forgotPassword').onclick=async()=>{
   const email=($('pwLoginEmail').value||'').trim();
@@ -318,9 +376,10 @@ $('resetForm').onsubmit=async e=>{
   try{
     const d=await login('/auth/reset-password',{method:'POST',body:JSON.stringify({token:resetToken,password:$('resetPassword').value})});
     resetToken='';$('resetPanel').hidden=true;
+    history.replaceState({},'',location.pathname);
+    if(showChallenge(d))return;
     note('Password saved. You are signed in.');
     showPanel(d.user.email);await load();
-    history.replaceState({},'',location.pathname);
   }catch(err){note(err.message,true,'resetNotice')}
 };
 $('createForm').onsubmit=async e=>{
@@ -331,13 +390,63 @@ $('createForm').onsubmit=async e=>{
     $('createForm').reset();$('newGuest').value='0';await load();
   }catch(err){note(err.message,true,'createNotice')}
 };
+async function loadTwoFactor(){
+  const s=await login('/auth/2fa/status');
+  $('twoFactorStatus').textContent=s.enabled
+    ? 'On. A code is asked at every sign-in. Recovery codes left: '+s.recovery_codes_remaining+'.'
+    : 'Off. Turn it on so a stolen password or email link is not enough to sign in.';
+  $('twoFactorStart').hidden=s.enabled;
+  $('twoFactorDisable').hidden=!s.enabled;
+  if(s.enabled)$('twoFactorSetup').hidden=true;
+}
+$('twoFactorStart').onclick=async()=>{
+  try{
+    const d=await login('/auth/2fa/setup',{method:'POST'});
+    $('twoFactorSecret').textContent=d.secret;
+    const qr=$('twoFactorQr');
+    if(d.qr){qr.src=d.qr;qr.hidden=false}else{qr.hidden=true}
+    $('twoFactorSetup').hidden=false;$('twoFactorRecovery').hidden=true;
+    $('twoFactorCardNotice').classList.remove('show');
+    $('twoFactorEnableCode').value='';$('twoFactorEnableCode').focus();
+  }catch(err){note(err.message,true,'twoFactorCardNotice')}
+};
+$('twoFactorEnableForm').onsubmit=async e=>{
+  e.preventDefault();
+  try{
+    const d=await login('/auth/2fa/enable',{method:'POST',body:JSON.stringify({code:$('twoFactorEnableCode').value})});
+    $('twoFactorSetup').hidden=true;
+    $('twoFactorCodes').textContent=d.recovery_codes.join('\n');
+    $('twoFactorRecovery').hidden=false;
+    note('Two-factor is on. Store the recovery codes somewhere safe.');
+    await loadTwoFactor();
+  }catch(err){note(err.message,true,'twoFactorCardNotice')}
+};
+$('twoFactorDisable').onclick=async()=>{
+  const code=prompt('Enter your 6-digit code or a recovery code to turn off two-factor:');
+  if(!code)return;
+  try{
+    await login('/auth/2fa/disable',{method:'POST',body:JSON.stringify({code})});
+    note('Two-factor is off.');
+    $('twoFactorRecovery').hidden=true;
+    await loadTwoFactor();
+  }catch(err){note(err.message,true,'twoFactorCardNotice')}
+};
 async function init(){
   const params=new URLSearchParams(location.search);
   const reset=params.get('reset');
   if(reset){resetToken=reset;$('loginPanel').hidden=true;$('resetPanel').hidden=false;history.replaceState({},'',location.pathname);return}
   const magic=params.get('magic');
   if(magic){
-    try{await login('/auth/verify',{method:'POST',body:JSON.stringify({token:magic})});history.replaceState({},'',location.pathname)}catch(err){note(err.message,true,'loginNotice')}
+    try{
+      const d=await login('/auth/verify',{method:'POST',body:JSON.stringify({token:magic})});
+      history.replaceState({},'',location.pathname);
+      if(showChallenge(d))return;
+    }catch(err){note(err.message,true,'loginNotice')}
+  }
+  if(params.get('twofactor')){
+    showChallenge({two_factor_required:true,challenge:params.get('twofactor')});
+    history.replaceState({},'',location.pathname);
+    return;
   }
   try{
     const me=await api('/me');

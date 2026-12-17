@@ -139,6 +139,12 @@ def clear_password(body: UserIn, user: dict = Depends(require_admin)):
     return _run(service.admin_clear_password, user["email"], body.user_id)
 
 
+@router.post("/users/2fa/reset")
+def reset_two_factor(body: UserIn, user: dict = Depends(require_admin)):
+    """Turn off two-factor for an account that lost its authenticator."""
+    return _run(service.admin_reset_two_factor, user["email"], body.user_id)
+
+
 @router.post("/monitors/enabled")
 def set_monitor_enabled(body: MonitorEnabledIn, user: dict = Depends(require_admin)):
     return _run(service.admin_set_monitor_enabled, user["email"], body.monitor_id, body.enabled)

@@ -20,6 +20,10 @@ Static patterns and entropy are indicators, not proof of malware. ClamAV is opti
 
 The current desktop updater compares the downloaded artifact's SHA-256 digest with a digest served by the same origin. This detects accidental corruption but does not provide independent publisher authenticity if the update origin or deployment account is compromised. Do not treat this as code signing. Signed release artifacts with an embedded public-key verification step remain a release-hardening requirement before broad enterprise distribution.
 
+## Two-factor authentication
+
+Accounts can add a TOTP second factor (any authenticator app) with ten one-time recovery codes. When it is on, a password, email sign-in link, Google sign-in or password reset is not enough: a session is created only after a valid code. Codes are single-use, and an admin can reset the factor for an account that lost its device. The TOTP secret is stored server-side, so protect database access as you would a password.
+
 ## Data handling
 
 The application does not create user accounts or persist scan results. Uploaded files are not intentionally retained by application code. Multipart parsing and hosting infrastructure may temporarily buffer uploads; deployers must review their platform's temporary-storage, logging, and retention behavior.

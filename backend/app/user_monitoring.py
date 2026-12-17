@@ -23,6 +23,7 @@ from urllib.parse import urlparse, urlencode
 import httpx
 
 from app import db
+from app import two_factor
 from app.config import settings
 from app.scanner import UnsafeTarget, normalize_hostname, resolve_public, run_safe_assessment, _probe, _probe_get, detect_cms
 from app.asset_snapshot import SNAPSHOT_PORTS, build_snapshot, diff_snapshots
@@ -41,6 +42,9 @@ PASSWORD_MIN_LENGTH = 12
 PASSWORD_ITERATIONS = 600_000
 DEVICE_CODE_MINUTES = 10
 DEVICE_POLL_SECONDS = 3
+TWO_FACTOR_MINUTES = 10
+TWO_FACTOR_MAX_ATTEMPTS = 5
+RECOVERY_CODE_COUNT = 10
 TELEGRAM_LINK_MINUTES = 10
 MAX_MONITORS_PER_USER = 25
 CHECKS = {"up_down", "ssl_expiry", "content_changed", "dns_change", "scheduled_scan", "response_slow", "asset_change"}
@@ -108,6 +112,28 @@ def init_db():
         );
         CREATE INDEX IF NOT EXISTS idx_user_monitoring_reset_expiry
           ON user_monitoring_password_resets(expires_at);
+        CREATE TABLE IF NOT EXISTS user_monitoring_recovery_codes (
+          id TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL,
+          code_hash TEXT NOT NULL,
+          created_at TEXT NOT NULL,
+          used_at TEXT,
+          FOREIGN KEY(user_id) REFERENCES user_monitoring_users(id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_user_monitoring_recovery_user
+          ON user_monitoring_recovery_codes(user_id);
+        CREATE TABLE IF NOT EXISTS user_monitoring_2fa_challenges (
+          id TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL,
+          token_hash TEXT NOT NULL UNIQUE,
+          created_at TEXT NOT NULL,
+          expires_at REAL NOT NULL,
+          attempts INTEGER NOT NULL DEFAULT 0,
+          used_at TEXT,
+          FOREIGN KEY(user_id) REFERENCES user_monitoring_users(id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_user_monitoring_2fa_expiry
+          ON user_monitoring_2fa_challenges(expires_at);
         CREATE TABLE IF NOT EXISTS user_monitoring_auth_attempts (
           id TEXT PRIMARY KEY,
           key TEXT NOT NULL,
@@ -278,6 +304,9 @@ def _migrate_columns(con):
         "password_hash": "TEXT",
         "role": "TEXT NOT NULL DEFAULT 'user'",
         "disabled_at": "TEXT",
+        "totp_secret": "TEXT",
+        "totp_enabled_at": "TEXT",
+        "totp_last_step": "INTEGER NOT NULL DEFAULT 0",
     })
 
 
@@ -294,6 +323,7 @@ def _public_user(row: sqlite3.Row | dict) -> dict:
         "guest_expires_at": data.get("guest_expires_at"),
         "role": data.get("role") or "user",
         "disabled": bool(data.get("disabled_at")),
+        "two_factor": bool(data.get("totp_enabled_at")),
         "is_admin": (
             not data.get("guest_expires_at")
             and not data.get("disabled_at")
@@ -522,23 +552,51 @@ def verify_magic_link(token: str) -> tuple[dict, str]:
     return _create_session(link["user_id"])
 
 
-def _create_session(user_id: str, ttl_seconds: int | None = None) -> tuple[dict, str]:
+class SecondFactorRequired(Exception):
+    """The first factor was correct, but a two-factor code is still needed."""
+
+    def __init__(self, user: dict, challenge: str):
+        super().__init__("Two-factor code required.")
+        self.user = user
+        self.challenge = challenge
+
+
+def _new_2fa_challenge(con, user_id: str) -> str:
+    token = secrets.token_urlsafe(32)
+    now = time.time()
+    con.execute("DELETE FROM user_monitoring_2fa_challenges WHERE expires_at<?", (now - 86400,))
+    con.execute(
+        """INSERT INTO user_monitoring_2fa_challenges
+           (id,user_id,token_hash,created_at,expires_at) VALUES(?,?,?,?,?)""",
+        (uuid.uuid4().hex, user_id, _sha(token), _now_iso(), now + TWO_FACTOR_MINUTES * 60),
+    )
+    return token
+
+
+def _create_session(user_id: str, ttl_seconds: int | None = None, second_factor_checked: bool = False) -> tuple[dict, str]:
     session_token = secrets.token_urlsafe(32)
+    challenge = ""
     with _connect() as con:
         existing = con.execute(
-            "SELECT disabled_at FROM user_monitoring_users WHERE id=?", (user_id,)
+            "SELECT disabled_at, totp_enabled_at FROM user_monitoring_users WHERE id=?", (user_id,)
         ).fetchone()
         if existing and existing["disabled_at"]:
             raise ValueError("This account is disabled. Contact the administrator.")
-        con.execute(
-            """INSERT INTO user_monitoring_sessions
-               (id,user_id,token_hash,created_at,expires_at) VALUES(?,?,?,?,?)""",
-            (uuid.uuid4().hex, user_id, _sha(session_token), _now_iso(), time.time() + (ttl_seconds or SESSION_DAYS * 86400)),
-        )
-        con.execute("UPDATE user_monitoring_users SET verified_at=? WHERE id=?", (_now_iso(), user_id))
-        user = con.execute("SELECT * FROM user_monitoring_users WHERE id=?", (user_id,)).fetchone()
+        if existing and existing["totp_enabled_at"] and not second_factor_checked:
+            challenge = _new_2fa_challenge(con, user_id)
+            user = con.execute("SELECT * FROM user_monitoring_users WHERE id=?", (user_id,)).fetchone()
+        else:
+            con.execute(
+                """INSERT INTO user_monitoring_sessions
+                   (id,user_id,token_hash,created_at,expires_at) VALUES(?,?,?,?,?)""",
+                (uuid.uuid4().hex, user_id, _sha(session_token), _now_iso(), time.time() + (ttl_seconds or SESSION_DAYS * 86400)),
+            )
+            con.execute("UPDATE user_monitoring_users SET verified_at=? WHERE id=?", (_now_iso(), user_id))
+            user = con.execute("SELECT * FROM user_monitoring_users WHERE id=?", (user_id,)).fetchone()
     if not user:
         raise ValueError("User not found.")
+    if challenge:
+        raise SecondFactorRequired(_public_user(user), challenge)
     return _public_user(user), session_token
 
 
@@ -679,6 +737,149 @@ def reset_password(token: str, new_password: str) -> tuple[dict, str]:
         # A reset also signs out every other device that used the old password.
         con.execute("DELETE FROM user_monitoring_sessions WHERE user_id=?", (user["id"],))
     return _create_session(user["id"])
+
+
+def _verify_second_factor(con, user_id: str, code: str) -> bool:
+    """Check a TOTP code or a one-time recovery code and burn what was used."""
+    row = con.execute(
+        "SELECT totp_secret, totp_enabled_at, totp_last_step FROM user_monitoring_users WHERE id=?",
+        (user_id,),
+    ).fetchone()
+    if not row or not row["totp_enabled_at"]:
+        return False
+    code = (code or "").strip()
+    step = two_factor.verify(row["totp_secret"], code, last_step=row["totp_last_step"] or 0)
+    if step is not None:
+        updated = con.execute(
+            "UPDATE user_monitoring_users SET totp_last_step=? WHERE id=? AND totp_last_step<?",
+            (step, user_id, step),
+        )
+        if updated.rowcount:
+            return True
+    normalized = two_factor.normalize_recovery_code(code)
+    if len(normalized) < 8:
+        return False
+    recovery = con.execute(
+        "SELECT id FROM user_monitoring_recovery_codes WHERE user_id=? AND code_hash=? AND used_at IS NULL",
+        (user_id, _sha(normalized)),
+    ).fetchone()
+    if not recovery:
+        return False
+    con.execute("UPDATE user_monitoring_recovery_codes SET used_at=? WHERE id=?", (_now_iso(), recovery["id"]))
+    return True
+
+
+def complete_two_factor(challenge: str, code: str) -> tuple[dict, str]:
+    """Exchange a first-factor challenge plus a second factor for a session."""
+    init_db()
+    token = (challenge or "").strip()
+    if not token:
+        raise ValueError("Missing sign-in request. Sign in again.")
+    now = time.time()
+    failure = ""
+    with _connect() as con:
+        row = con.execute(
+            """SELECT * FROM user_monitoring_2fa_challenges
+               WHERE token_hash=? AND used_at IS NULL AND expires_at>?""",
+            (_sha(token), now),
+        ).fetchone()
+        if not row:
+            raise ValueError("This sign-in request expired. Sign in again.")
+        if int(row["attempts"] or 0) >= TWO_FACTOR_MAX_ATTEMPTS:
+            raise ValueError("Too many incorrect codes. Sign in again.")
+        user_id = ""
+        if _verify_second_factor(con, row["user_id"], code):
+            con.execute("UPDATE user_monitoring_2fa_challenges SET used_at=? WHERE id=?", (_now_iso(), row["id"]))
+            user_id = row["user_id"]
+        else:
+            con.execute("UPDATE user_monitoring_2fa_challenges SET attempts=attempts+1 WHERE id=?", (row["id"],))
+            failure = "That code is not correct."
+    if failure:
+        raise ValueError(failure)
+    return _create_session(user_id, second_factor_checked=True)
+
+
+def two_factor_status(user_id: str) -> dict:
+    init_db()
+    with _connect() as con:
+        row = con.execute("SELECT totp_enabled_at FROM user_monitoring_users WHERE id=?", (user_id,)).fetchone()
+        if not row:
+            raise ValueError("Account not found.")
+        remaining = con.execute(
+            "SELECT COUNT(*) AS n FROM user_monitoring_recovery_codes WHERE user_id=? AND used_at IS NULL",
+            (user_id,),
+        ).fetchone()["n"]
+    return {"enabled": bool(row["totp_enabled_at"]), "recovery_codes_remaining": int(remaining or 0)}
+
+
+def start_two_factor_setup(user_id: str) -> dict:
+    """Create a pending secret and the QR/otpauth data. Nothing is enforced yet."""
+    init_db()
+    with _connect() as con:
+        row = con.execute("SELECT email, totp_enabled_at FROM user_monitoring_users WHERE id=?", (user_id,)).fetchone()
+        if not row:
+            raise ValueError("Account not found.")
+        if row["totp_enabled_at"]:
+            raise ValueError("Two-factor authentication is already on. Turn it off first to set it up again.")
+        secret = two_factor.generate_secret()
+        con.execute(
+            "UPDATE user_monitoring_users SET totp_secret=?, totp_last_step=0 WHERE id=?", (secret, user_id)
+        )
+    uri = two_factor.provisioning_uri(secret, row["email"])
+    return {"secret": secret, "otpauth_uri": uri, "qr": two_factor.qr_data_uri(uri)}
+
+
+def enable_two_factor(user_id: str, code: str) -> dict:
+    """Confirm the setup with a code, then return one-time recovery codes."""
+    init_db()
+    codes = two_factor.new_recovery_codes(RECOVERY_CODE_COUNT)
+    with _connect() as con:
+        row = con.execute(
+            "SELECT totp_secret, totp_enabled_at FROM user_monitoring_users WHERE id=?", (user_id,)
+        ).fetchone()
+        if not row:
+            raise ValueError("Account not found.")
+        if row["totp_enabled_at"]:
+            raise ValueError("Two-factor authentication is already on.")
+        if not row["totp_secret"]:
+            raise ValueError("Start the two-factor setup first.")
+        step = two_factor.verify(row["totp_secret"], code, last_step=0)
+        if step is None:
+            raise ValueError("That code is not correct. Check the app and try again.")
+        con.execute(
+            "UPDATE user_monitoring_users SET totp_enabled_at=?, totp_last_step=? WHERE id=?",
+            (_now_iso(), step, user_id),
+        )
+        con.execute("DELETE FROM user_monitoring_recovery_codes WHERE user_id=?", (user_id,))
+        for recovery in codes:
+            con.execute(
+                "INSERT INTO user_monitoring_recovery_codes(id,user_id,code_hash,created_at) VALUES(?,?,?,?)",
+                (uuid.uuid4().hex, user_id, _sha(two_factor.normalize_recovery_code(recovery)), _now_iso()),
+            )
+    return {"enabled": True, "recovery_codes": codes}
+
+
+def disable_two_factor(user_id: str, code: str) -> dict:
+    """Turn two-factor off, but only with a valid code or recovery code."""
+    init_db()
+    failure = ""
+    with _connect() as con:
+        row = con.execute("SELECT totp_enabled_at FROM user_monitoring_users WHERE id=?", (user_id,)).fetchone()
+        if not row:
+            raise ValueError("Account not found.")
+        if not row["totp_enabled_at"]:
+            raise ValueError("Two-factor authentication is not on.")
+        if _verify_second_factor(con, user_id, code):
+            con.execute(
+                "UPDATE user_monitoring_users SET totp_secret=NULL, totp_enabled_at=NULL, totp_last_step=0 WHERE id=?",
+                (user_id,),
+            )
+            con.execute("DELETE FROM user_monitoring_recovery_codes WHERE user_id=?", (user_id,))
+        else:
+            failure = "That code is not correct."
+    if failure:
+        raise ValueError(failure)
+    return {"enabled": False}
 
 
 def google_configured() -> bool:
@@ -920,7 +1121,9 @@ def poll_device_code(device_code: str) -> dict:
             return {"status": "pending", "interval": DEVICE_POLL_SECONDS}
         con.execute("UPDATE user_monitoring_device_codes SET consumed_at=? WHERE id=?", (_now_iso(), row["id"]))
         user_id = row["user_id"]
-    user, session_token = _create_session(user_id)
+    # The desktop code was approved from an already authenticated (and, if
+    # required, two-factor verified) session, so no second code is asked here.
+    user, session_token = _create_session(user_id, second_factor_checked=True)
     return {"status": "approved", "session_token": session_token, "user": user}
 
 
@@ -998,6 +1201,8 @@ def delete_account(user_id: str):
         con.execute("DELETE FROM user_monitoring_monitors WHERE user_id=?", (user_id,))
         con.execute("DELETE FROM user_monitoring_magic_links WHERE user_id=?", (user_id,))
         con.execute("DELETE FROM user_monitoring_password_resets WHERE user_id=?", (user_id,))
+        con.execute("DELETE FROM user_monitoring_recovery_codes WHERE user_id=?", (user_id,))
+        con.execute("DELETE FROM user_monitoring_2fa_challenges WHERE user_id=?", (user_id,))
         con.execute("DELETE FROM user_monitoring_sessions WHERE user_id=?", (user_id,))
         con.execute("DELETE FROM user_monitoring_scan_usage WHERE user_id=?", (user_id,))
         if db.table_exists(con, "redteam_runs"):
@@ -1911,6 +2116,20 @@ def _admins_remaining(con, exclude_user_id: str) -> int:
     return len(emails)
 
 
+def admin_reset_two_factor(admin_email: str, user_id: str) -> dict:
+    """Turn off two-factor for an account that lost its phone or codes."""
+    row = _admin_user(user_id)
+    with _connect() as con:
+        con.execute(
+            "UPDATE user_monitoring_users SET totp_secret=NULL, totp_enabled_at=NULL, totp_last_step=0 WHERE id=?",
+            (user_id,),
+        )
+        con.execute("DELETE FROM user_monitoring_recovery_codes WHERE user_id=?", (user_id,))
+        con.execute("DELETE FROM user_monitoring_2fa_challenges WHERE user_id=?", (user_id,))
+    _audit_admin(admin_email, "reset_two_factor", row["email"])
+    return {"email": row["email"], "two_factor": False}
+
+
 def admin_set_user_disabled(admin_email: str, user_id: str, disabled: bool = True) -> dict:
     """Suspend or restore an account. Suspending revokes every session at once."""
     row = _admin_user(user_id)
@@ -2158,6 +2377,7 @@ def admin_snapshot(limit: int = 100) -> dict:
             "scans_used": count("SELECT COALESCE(SUM(scans),0) FROM user_monitoring_scan_usage"),
             "admin_actions": count("SELECT COUNT(*) FROM user_monitoring_admin_audit"),
             "disabled_accounts": count("SELECT COUNT(*) FROM user_monitoring_users WHERE disabled_at IS NOT NULL"),
+            "two_factor_accounts": count("SELECT COUNT(*) FROM user_monitoring_users WHERE totp_enabled_at IS NOT NULL"),
             "redteam_runs": count("SELECT COUNT(*) FROM redteam_runs") if redteam_table else 0,
             "downloads": count("SELECT COUNT(*) FROM user_monitoring_downloads"),
             "downloads_unique": count("SELECT COUNT(DISTINCT email) FROM user_monitoring_downloads"),
@@ -2165,7 +2385,7 @@ def admin_snapshot(limit: int = 100) -> dict:
         user_rows = con.execute(
             """SELECT u.id, u.email, u.created_at, u.verified_at, u.notification_channel, u.plan, u.plan_status,
                       u.plan_period_end, u.guest_expires_at, u.telegram_chat_id, u.telegram_verified_at,
-                      u.role, u.disabled_at,
+                      u.role, u.disabled_at, u.totp_enabled_at,
                       (u.password_hash IS NOT NULL) AS has_password,
                       (SELECT COUNT(*) FROM user_monitoring_monitors m WHERE m.user_id=u.id) AS monitors,
                       (SELECT COUNT(*) FROM user_monitoring_incidents i WHERE i.user_id=u.id AND i.resolved_at IS NULL) AS open_incidents,
@@ -2256,6 +2476,7 @@ def admin_snapshot(limit: int = 100) -> dict:
                 "role": row["role"] or "user",
                 "disabled": bool(row["disabled_at"]),
                 "disabled_at": row["disabled_at"],
+                "two_factor": bool(row["totp_enabled_at"]),
                 "redteam_runs": redteam_counts.get(row["id"], 0),
                 "last_seen": row["last_seen"],
             }
