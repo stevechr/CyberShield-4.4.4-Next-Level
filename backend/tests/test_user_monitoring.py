@@ -422,3 +422,22 @@ def test_telegram_is_used_for_new_incidents(tmp_path, monkeypatch):
     assert incident["notification_status"] == "sent"
     details = incident["notification_detail"]
     assert details[0]["channel"] == "telegram" and details[0]["sent"] is True
+
+
+def test_admin_links_open_the_admin_dashboard(tmp_path, monkeypatch):
+    setup_db(tmp_path, monkeypatch)
+    monkeypatch.setattr(service.settings, "admin_emails", "boss@company.example")
+    sent = []
+    monkeypatch.setattr(service, "_send_email", lambda recipient, subject, body: sent.append((recipient, subject, body)) or True)
+
+    service.request_magic_link("boss@company.example")
+    assert "/admin.html?magic=" in sent[0][2]
+    user, _ = service.verify_magic_link(re.search(r"magic=([A-Za-z0-9_-]+)", sent[0][2]).group(1))
+    assert user["is_admin"] is True
+    service.request_password_reset("boss@company.example")
+    assert "/admin.html?reset=" in sent[1][2]
+
+    service.request_magic_link("person@company.example")
+    assert "/monitor.html?magic=" in sent[2][2]
+    user, _ = service.verify_magic_link(re.search(r"magic=([A-Za-z0-9_-]+)", sent[2][2]).group(1))
+    assert user["is_admin"] is False

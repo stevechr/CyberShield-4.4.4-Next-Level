@@ -49,6 +49,19 @@
     <div class="notice" id="loginNotice" role="status"></div>
   </section>
 
+  <section class="monitor-card" id="resetPanel" hidden>
+    <h2>Choose a new password</h2>
+    <p class="muted small">This page was opened from your reset email. The link works once and expires.</p>
+    <form class="monitor-form" id="resetForm">
+      <label for="resetPassword">New password (12+ characters)</label>
+      <input id="resetPassword" type="password" required minlength="12" maxlength="200" autocomplete="new-password" placeholder="New password">
+      <label for="resetPassword2">Repeat the new password</label>
+      <input id="resetPassword2" type="password" required minlength="12" maxlength="200" autocomplete="new-password" placeholder="Repeat the new password">
+      <button class="monitor-btn" type="submit">Save new password</button>
+    </form>
+    <div class="notice" id="resetNotice" role="status"></div>
+  </section>
+
   <section class="monitor-card" id="denied" hidden>
     <h2>Admin access only</h2>
     <p class="muted small">You are signed in as <b id="deniedEmail">this account</b>, but it is not on the admin list for this deployment.</p>
@@ -59,7 +72,7 @@
     <section class="monitor-card">
       <div class="monitor-row" style="justify-content:space-between">
         <div><h2 style="margin:0">Live overview</h2><p class="muted small" id="adminEmail"></p></div>
-        <div class="monitor-row"><button class="monitor-btn secondary" id="refresh" type="button">Refresh</button><button class="monitor-btn secondary" id="logout" type="button">Sign out</button></div>
+        <div class="monitor-row"><a class="monitor-btn secondary" href="/monitor.html" style="text-decoration:none">Monitoring console</a><button class="monitor-btn secondary" id="refresh" type="button">Refresh</button><button class="monitor-btn secondary" id="logout" type="button">Sign out</button></div>
       </div>
       <p class="muted small" id="updated"></p>
       <div class="monitor-grid" id="stats"></div>
@@ -111,6 +124,7 @@
 (()=>{
 const $=id=>document.getElementById(id);
 let signedIn=false;
+let resetToken='';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=v=>{if(v===null||v===undefined||v==='')return 'n/a';const n=Number(v);const d=Number.isFinite(n)&&String(v).length<12?new Date(n*1000):new Date(v);return isNaN(d.getTime())?'n/a':d.toLocaleString()};
 const note=(message,bad=false,which='notice')=>{const n=$(which);n.textContent=message;n.classList.add('show');n.classList.toggle('bad',bad)};
@@ -298,6 +312,17 @@ $('forgotPassword').onclick=async()=>{
     note(d.development_link?'Open the reset link: '+d.development_link:'If that email has an account, a reset link was sent to '+email+'. Check your email.',false,'loginNotice');
   }catch(err){note(err.message,true,'loginNotice')}
 };
+$('resetForm').onsubmit=async e=>{
+  e.preventDefault();
+  if($('resetPassword').value!==$('resetPassword2').value)return note('The two passwords do not match.',true,'resetNotice');
+  try{
+    const d=await login('/auth/reset-password',{method:'POST',body:JSON.stringify({token:resetToken,password:$('resetPassword').value})});
+    resetToken='';$('resetPanel').hidden=true;
+    note('Password saved. You are signed in.');
+    showPanel(d.user.email);await load();
+    history.replaceState({},'',location.pathname);
+  }catch(err){note(err.message,true,'resetNotice')}
+};
 $('createForm').onsubmit=async e=>{
   e.preventDefault();
   try{
@@ -308,6 +333,8 @@ $('createForm').onsubmit=async e=>{
 };
 async function init(){
   const params=new URLSearchParams(location.search);
+  const reset=params.get('reset');
+  if(reset){resetToken=reset;$('loginPanel').hidden=true;$('resetPanel').hidden=false;history.replaceState({},'',location.pathname);return}
   const magic=params.get('magic');
   if(magic){
     try{await login('/auth/verify',{method:'POST',body:JSON.stringify({token:magic})});history.replaceState({},'',location.pathname)}catch(err){note(err.message,true,'loginNotice')}

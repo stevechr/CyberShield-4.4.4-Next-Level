@@ -294,6 +294,14 @@ def _public_user(row: sqlite3.Row | dict) -> dict:
         "guest_expires_at": data.get("guest_expires_at"),
         "role": data.get("role") or "user",
         "disabled": bool(data.get("disabled_at")),
+        "is_admin": (
+            not data.get("guest_expires_at")
+            and not data.get("disabled_at")
+            and (
+                (data.get("email") or "").strip().lower() in admin_allowed_emails()
+                or (data.get("role") or "user").strip().lower() == "admin"
+            )
+        ),
     }
 
 
@@ -456,10 +464,12 @@ def request_magic_link(email: str) -> dict:
         raise ValueError("Too many login requests. Wait a few minutes and try again.")
 
     user_id = uuid.uuid4().hex
+    admin_account = email in admin_allowed_emails()
     with _connect() as con:
-        existing = con.execute("SELECT id FROM user_monitoring_users WHERE email=?", (email,)).fetchone()
+        existing = con.execute("SELECT id, role FROM user_monitoring_users WHERE email=?", (email,)).fetchone()
         if existing:
             user_id = existing["id"]
+            admin_account = admin_account or (existing["role"] or "user").strip().lower() == "admin"
         else:
             con.execute(
                 "INSERT INTO user_monitoring_users(id,email,created_at,notification_channel) VALUES(?,?,?,?)",
@@ -473,9 +483,11 @@ def request_magic_link(email: str) -> dict:
         )
 
     base = (settings.frontend_origin or "http://localhost:3000").rstrip("/")
-    link = f"{base}/monitor.html?magic={token}"
+    page = "admin" if admin_account else "monitor"
+    link = f"{base}/{page}.html?magic={token}"
+    where = "your admin dashboard" if admin_account else "website monitoring"
     body = (
-        "Sign in to website monitoring\n\n"
+        f"Sign in to {where}\n\n"
         f"Use this one-time link: {link}\n\n"
         f"It expires in {MAGIC_MINUTES} minutes. If you did not request it, ignore this email."
     )
@@ -599,7 +611,7 @@ def request_password_reset(email: str) -> dict:
     with _connect() as con:
         con.execute("DELETE FROM user_monitoring_password_resets WHERE expires_at<?", (time.time() - 86400,))
         user = con.execute(
-            "SELECT id, disabled_at FROM user_monitoring_users WHERE email=?", (email,)
+            "SELECT id, disabled_at, role FROM user_monitoring_users WHERE email=?", (email,)
         ).fetchone()
         if user and not user["disabled_at"]:
             con.execute(
@@ -618,7 +630,12 @@ def request_password_reset(email: str) -> dict:
     }
     if user and not user["disabled_at"]:
         base = (settings.frontend_origin or "http://localhost:3000").rstrip("/")
-        link = f"{base}/monitor.html?reset={token}"
+        admin_account = (
+            email in admin_allowed_emails()
+            or (user["role"] or "user").strip().lower() == "admin"
+        )
+        page = "admin" if admin_account else "monitor"
+        link = f"{base}/{page}.html?reset={token}"
         body = (
             "Reset your CyberShield password\n\n"
             f"Open this one-time link to choose a new password: {link}\n\n"

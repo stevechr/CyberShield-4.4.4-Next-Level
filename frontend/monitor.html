@@ -84,7 +84,7 @@
     <section class="monitor-card">
       <div class="monitor-row" style="justify-content:space-between">
         <div><h2 style="margin:0">Your monitoring</h2><p class="muted small" id="userEmail"></p></div>
-        <button class="monitor-btn secondary" id="logout" type="button">Log out</button>
+        <div class="monitor-row"><a class="monitor-btn secondary" id="adminLink" href="/admin.html" hidden style="text-decoration:none">Admin dashboard</a><button class="monitor-btn secondary" id="logout" type="button">Log out</button></div>
       </div>
       <div class="monitor-row" style="margin-top:12px">
         <label for="notificationChannel">Notifications</label>
@@ -168,12 +168,13 @@ const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const fmt=v=>{if(!v)return 'n/a';const n=Number(v);const d=Number.isFinite(n)?new Date(n*1000):new Date(v);return isNaN(d.getTime())?'n/a':d.toLocaleString()};
 const checksOf=j=>Array.isArray(j.checks)?j.checks:[];
 
-function showDashboard(user){currentUser=user;$('loginPanel').hidden=true;$('dashboard').hidden=false;$('userEmail').textContent=user.email;$('notificationChannel').value=user.notification_channel||'email';$('telegramStatus').textContent=user.telegram_connected?'Telegram connected.':'Telegram not connected yet.';}
+function showDashboard(user){currentUser=user;$('loginPanel').hidden=true;$('dashboard').hidden=false;$('userEmail').textContent=user.email;$('adminLink').hidden=!user.is_admin;$('notificationChannel').value=user.notification_channel||'email';$('telegramStatus').textContent=user.telegram_connected?'Telegram connected.':'Telegram not connected yet.';}
 async function refresh(){
   if(!currentUser)return;
   const [me,monitors,incidents,billing]=await Promise.all([api('/auth/me'),api('/monitors'),api('/incidents?limit=100'),api('/billing')]);
   currentUser=me.user;
   $('userEmail').textContent=currentUser.email;
+  $('adminLink').hidden=!currentUser.is_admin;
   $('notificationChannel').value=currentUser.notification_channel||'email';
   $('telegramStatus').textContent=currentUser.telegram_connected?'Telegram connected.':'Telegram not connected yet.';
   const plan=billing.plan;
