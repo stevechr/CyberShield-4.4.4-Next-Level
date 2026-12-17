@@ -35,8 +35,10 @@ SESSION_DAYS = 30
 GUEST_EMAIL_DOMAIN = "guest.cybersoftshield.com"
 MAGIC_MINUTES = 15
 PASSWORD_RESET_MINUTES = 30
-PASSWORD_MIN_LENGTH = 8
-PASSWORD_ITERATIONS = 200_000
+PASSWORD_MIN_LENGTH = 12
+# OWASP's current floor for PBKDF2-HMAC-SHA256. Stored hashes keep their own
+# count, so older passwords still verify.
+PASSWORD_ITERATIONS = 600_000
 DEVICE_CODE_MINUTES = 10
 DEVICE_POLL_SECONDS = 3
 TELEGRAM_LINK_MINUTES = 10
@@ -106,6 +108,13 @@ def init_db():
         );
         CREATE INDEX IF NOT EXISTS idx_user_monitoring_reset_expiry
           ON user_monitoring_password_resets(expires_at);
+        CREATE TABLE IF NOT EXISTS user_monitoring_auth_attempts (
+          id TEXT PRIMARY KEY,
+          key TEXT NOT NULL,
+          created_at REAL NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_user_monitoring_auth_attempts
+          ON user_monitoring_auth_attempts(key, created_at);
         CREATE TABLE IF NOT EXISTS user_monitoring_sessions (
           id TEXT PRIMARY KEY,
           user_id TEXT NOT NULL,
@@ -348,14 +357,38 @@ def _valid_email(value: str) -> bool:
     return len(value) <= 320 and bool(EMAIL_RE.fullmatch(value))
 
 
-def _rate_limited(email: str) -> bool:
+AUTH_ATTEMPT_LIMIT = 3
+AUTH_ATTEMPT_WINDOW_SECONDS = 15 * 60
+
+
+def _rate_limited(key: str) -> bool:
+    """Count recent attempts for a key in memory and in the shared database.
+
+    The database part matters on serverless hosting, where each instance has
+    its own memory and an in-memory counter alone would be easy to bypass.
+    """
     now = time.time()
-    attempts = [x for x in _LOGIN_RATE.get(email, []) if x > now - 15 * 60]
-    if len(attempts) >= 3:
-        _LOGIN_RATE[email] = attempts
+    window_start = now - AUTH_ATTEMPT_WINDOW_SECONDS
+    attempts = [x for x in _LOGIN_RATE.get(key, []) if x > window_start]
+    _LOGIN_RATE[key] = attempts
+    if len(attempts) >= AUTH_ATTEMPT_LIMIT:
         return True
+    try:
+        with _connect() as con:
+            con.execute("DELETE FROM user_monitoring_auth_attempts WHERE created_at<?", (window_start,))
+            row = con.execute(
+                "SELECT COUNT(*) AS n FROM user_monitoring_auth_attempts WHERE key=? AND created_at>?",
+                (key, window_start),
+            ).fetchone()
+            if int(row["n"] if row else 0) >= AUTH_ATTEMPT_LIMIT:
+                return True
+            con.execute(
+                "INSERT INTO user_monitoring_auth_attempts(id,key,created_at) VALUES(?,?,?)",
+                (uuid.uuid4().hex, key, now),
+            )
+    except Exception:  # never let the limiter itself block sign-in
+        pass
     attempts.append(now)
-    _LOGIN_RATE[email] = attempts
     return False
 
 
@@ -564,6 +597,7 @@ def request_password_reset(email: str) -> dict:
         raise ValueError("Too many reset requests. Wait a few minutes and try again.")
     token = secrets.token_urlsafe(32)
     with _connect() as con:
+        con.execute("DELETE FROM user_monitoring_password_resets WHERE expires_at<?", (time.time() - 86400,))
         user = con.execute(
             "SELECT id, disabled_at FROM user_monitoring_users WHERE email=?", (email,)
         ).fetchone()
@@ -946,6 +980,7 @@ def delete_account(user_id: str):
         con.execute("DELETE FROM user_monitoring_incidents WHERE user_id=?", (user_id,))
         con.execute("DELETE FROM user_monitoring_monitors WHERE user_id=?", (user_id,))
         con.execute("DELETE FROM user_monitoring_magic_links WHERE user_id=?", (user_id,))
+        con.execute("DELETE FROM user_monitoring_password_resets WHERE user_id=?", (user_id,))
         con.execute("DELETE FROM user_monitoring_sessions WHERE user_id=?", (user_id,))
         con.execute("DELETE FROM user_monitoring_scan_usage WHERE user_id=?", (user_id,))
         if con.execute(

@@ -78,7 +78,7 @@
       <p class="muted small">Create an account by hand with an optional password and an optional guest expiry. The password is hashed, never stored as text.</p>
       <form class="monitor-form" id="createForm">
         <input id="newEmail" type="email" required maxlength="320" placeholder="person@example.com">
-        <input id="newPassword" type="password" minlength="8" maxlength="200" placeholder="Password (optional, 8+ characters)" autocomplete="new-password">
+        <input id="newPassword" type="password" minlength="12" maxlength="200" placeholder="Password (optional, 12+ characters)" autocomplete="new-password">
         <input id="newGuest" type="number" min="0" max="43200" value="0" placeholder="Guest minutes (0 = permanent)">
         <button class="monitor-btn" type="submit">Create account</button>
       </form>
@@ -100,7 +100,7 @@
     <h3 id="pwTitle" style="margin-top:0">Set password</h3>
     <p class="muted small" id="pwWho"></p>
     <form class="monitor-form" id="pwForm">
-      <input id="pwValue" type="password" minlength="8" maxlength="200" required placeholder="New password (8+ characters)" autocomplete="new-password">
+      <input id="pwValue" type="password" minlength="12" maxlength="200" required placeholder="New password (12+ characters)" autocomplete="new-password">
       <div class="monitor-row">
         <button class="monitor-btn" type="submit">Save password</button>
         <button class="monitor-btn secondary" type="button" id="pwCancel">Cancel</button>
@@ -297,7 +297,7 @@ $('forgotPassword').onclick=async()=>{
   if(!email)return note('Enter your email address first.',true,'loginNotice');
   try{
     const d=await login('/auth/forgot-password',{method:'POST',body:JSON.stringify({email})});
-    note(d.email_sent?'Reset link sent. Check '+email+' (it expires in 30 minutes).':'Reset link created, but email could not be sent. Check server email settings.',!d.email_sent,'loginNotice');
+    note(d.development_link?'Open the reset link: '+d.development_link:'If that email has an account, a reset link was sent to '+email+'. Check your email.',false,'loginNotice');
   }catch(err){note(err.message,true,'loginNotice')}
 };
 $('createForm').onsubmit=async e=>{

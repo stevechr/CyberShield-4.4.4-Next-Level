@@ -186,6 +186,69 @@ def test_password_reset_api_sets_password_and_session(tmp_path, monkeypatch):
     assert reset.json()["user"]["email"] == "person@company.co.uk"
 
 
+def test_forgot_password_api_answer_is_the_same_for_known_and_unknown(tmp_path, monkeypatch):
+    setup_db(tmp_path, monkeypatch)
+    from fastapi.testclient import TestClient
+    from app.main import app
+
+    sent = []
+    monkeypatch.setattr(service, "_send_email", lambda recipient, subject, body: sent.append(recipient) or True)
+    service.admin_create_account("bootstrap@local", "person@company.co.uk", "old-password-123")
+    client = TestClient(app)
+    known = client.post("/api/user-monitoring/auth/forgot-password", json={"email": "person@company.co.uk"})
+    unknown = client.post("/api/user-monitoring/auth/forgot-password", json={"email": "nobody@company.co.uk"})
+    assert known.status_code == unknown.status_code == 200
+    assert known.json() == unknown.json()
+    assert "email_sent" not in known.json()
+    assert sent == ["person@company.co.uk"]
+
+
+def test_login_limit_survives_a_fresh_instance(tmp_path, monkeypatch):
+    setup_db(tmp_path, monkeypatch)
+    service.admin_create_account("bootstrap@local", "person@company.co.uk", "correct-password-1")
+    for _ in range(3):
+        try:
+            service.password_login("person@company.co.uk", "wrong-password-1")
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("A wrong password must fail")
+    # A new server instance has empty memory, but the shared database still counts.
+    monkeypatch.setattr(service, "_LOGIN_RATE", {})
+    try:
+        service.password_login("person@company.co.uk", "correct-password-1")
+    except ValueError as exc:
+        assert "Too many" in str(exc)
+    else:
+        raise AssertionError("The shared attempt counter should block the fourth try")
+
+
+def test_reset_rejects_a_short_password(tmp_path, monkeypatch):
+    setup_db(tmp_path, monkeypatch)
+    sent = []
+    monkeypatch.setattr(service, "_send_email", lambda recipient, subject, body: sent.append(body) or True)
+    service.admin_create_account("bootstrap@local", "person@company.co.uk", "old-password-123")
+    service.request_password_reset("person@company.co.uk")
+    token = re.search(r"reset=([A-Za-z0-9_-]+)", sent[0]).group(1)
+    try:
+        service.reset_password(token, "short1")
+    except ValueError as exc:
+        assert "12 characters" in str(exc)
+    else:
+        raise AssertionError("Short passwords must be rejected")
+
+
+def test_delete_account_cleans_password_resets(tmp_path, monkeypatch):
+    setup_db(tmp_path, monkeypatch)
+    monkeypatch.setattr(service, "_send_email", lambda recipient, subject, body: True)
+    user_id = service.admin_create_account("bootstrap@local", "person@company.co.uk", "old-password-123")["id"]
+    service.request_password_reset("person@company.co.uk")
+    service.delete_account(user_id)
+    with service._connect() as con:
+        left = con.execute("SELECT COUNT(*) AS n FROM user_monitoring_password_resets").fetchone()["n"]
+    assert left == 0
+
+
 def test_ssl_three_month_and_staged_expiry_reminders_are_not_duplicated(tmp_path, monkeypatch):
     setup_db(tmp_path, monkeypatch)
     monkeypatch.setattr(service, "_notify", lambda *a, **k: None)

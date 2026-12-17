@@ -136,7 +136,8 @@ def status(user: dict | None = None):
 
 
 @router.post("/auth/request-link")
-def request_link(payload: EmailIn):
+def request_link(payload: EmailIn, request: Request):
+    enforce_rate_limit(client_ip(request))
     try:
         return service.request_magic_link(payload.email)
     except ValueError as exc:
@@ -144,7 +145,8 @@ def request_link(payload: EmailIn):
 
 
 @router.post("/auth/verify")
-def verify_link(payload: MagicVerifyIn, response: Response):
+def verify_link(payload: MagicVerifyIn, response: Response, request: Request):
+    enforce_rate_limit(client_ip(request))
     try:
         user, session_token = service.verify_magic_link(payload.token)
     except ValueError as exc:
@@ -154,8 +156,9 @@ def verify_link(payload: MagicVerifyIn, response: Response):
 
 
 @router.post("/auth/password")
-def password_sign_in(payload: PasswordIn, response: Response):
+def password_sign_in(payload: PasswordIn, response: Response, request: Request):
     """Sign in with an email and a password that an admin set for the account."""
+    enforce_rate_limit(client_ip(request))
     try:
         user, session_token = service.password_login(payload.email, payload.password)
     except ValueError as exc:
@@ -165,17 +168,23 @@ def password_sign_in(payload: PasswordIn, response: Response):
 
 
 @router.post("/auth/forgot-password")
-def forgot_password(payload: EmailIn):
+def forgot_password(payload: EmailIn, request: Request):
     """Email a one-time reset link. The answer is the same for unknown emails."""
+    enforce_rate_limit(client_ip(request))
     try:
-        return service.request_password_reset(payload.email)
+        result = service.request_password_reset(payload.email)
     except ValueError as exc:
         raise _bad_value(exc) from exc
+    answer = {"ok": True, "message": "If that email has an account, a reset link was sent."}
+    if result.get("development_link"):
+        answer["development_link"] = result["development_link"]
+    return answer
 
 
 @router.post("/auth/reset-password")
-def reset_password(payload: PasswordResetIn, response: Response):
+def reset_password(payload: PasswordResetIn, response: Response, request: Request):
     """Set a new password with a reset token and sign the user in."""
+    enforce_rate_limit(client_ip(request))
     try:
         user, session_token = service.reset_password(payload.token, payload.password)
     except ValueError as exc:

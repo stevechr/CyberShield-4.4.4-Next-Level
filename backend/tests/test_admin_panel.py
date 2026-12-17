@@ -246,7 +246,7 @@ def test_admin_creates_account_with_password(tmp_path, monkeypatch):
 
     response = client.post(
         "/api/admin/users/create",
-        json={"email": "guest@example.com", "password": "strongpass1", "guest_minutes": 60},
+        json={"email": "guest@example.com", "password": "strong-password-1", "guest_minutes": 60},
     )
     assert response.status_code == 200
     body = response.json()
@@ -263,7 +263,7 @@ def test_password_sign_in(tmp_path, monkeypatch):
     setup_db(tmp_path, monkeypatch)
     _, admin_token = make_session(ADMIN)
     client_for(admin_token).post(
-        "/api/admin/users/create", json={"email": "guest@example.com", "password": "strongpass1"}
+        "/api/admin/users/create", json={"email": "guest@example.com", "password": "strong-password-1"}
     )
     from app.main import app
     from fastapi.testclient import TestClient
@@ -276,7 +276,7 @@ def test_password_sign_in(tmp_path, monkeypatch):
     assert wrong.status_code == 400
     ok = anon.post(
         "/api/user-monitoring/auth/password",
-        json={"email": "guest@example.com", "password": "strongpass1"},
+        json={"email": "guest@example.com", "password": "strong-password-1"},
     )
     assert ok.status_code == 200
     assert ok.json()["user"]["email"] == "guest@example.com"
@@ -299,13 +299,13 @@ def test_set_and_clear_password_revokes_other_sessions(tmp_path, monkeypatch):
     admin_row = next(r for r in snapshot["users"] if r["email"] == ADMIN)
 
     response = client.post(
-        "/api/admin/users/password", json={"user_id": user_row["id"], "password": "strongpass1"}
+        "/api/admin/users/password", json={"user_id": user_row["id"], "password": "strong-password-1"}
     )
     assert response.status_code == 200 and response.json()["revoked"] >= 1
     assert service.user_from_session(other_token) is None
 
     response = client.post(
-        "/api/admin/users/password", json={"user_id": admin_row["id"], "password": "adminpass1"}
+        "/api/admin/users/password", json={"user_id": admin_row["id"], "password": "admin-password-1"}
     )
     assert response.status_code == 200 and response.json()["revoked"] == 0
     assert service.user_from_session(admin_token) is not None
