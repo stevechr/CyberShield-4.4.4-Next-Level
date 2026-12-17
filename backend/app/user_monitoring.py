@@ -847,8 +847,8 @@ def enable_two_factor(user_id: str, code: str) -> dict:
         if step is None:
             raise ValueError("That code is not correct. Check the app and try again.")
         con.execute(
-            "UPDATE user_monitoring_users SET totp_enabled_at=?, totp_last_step=? WHERE id=?",
-            (_now_iso(), step, user_id),
+            "UPDATE user_monitoring_users SET totp_enabled_at=?, totp_last_step=0 WHERE id=?",
+            (_now_iso(), user_id),
         )
         con.execute("DELETE FROM user_monitoring_recovery_codes WHERE user_id=?", (user_id,))
         for recovery in codes:
