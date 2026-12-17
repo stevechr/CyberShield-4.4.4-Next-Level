@@ -34,6 +34,7 @@ OAUTH_STATE_MINUTES = 10
 SESSION_DAYS = 30
 GUEST_EMAIL_DOMAIN = "guest.cybersoftshield.com"
 MAGIC_MINUTES = 15
+PASSWORD_RESET_MINUTES = 30
 PASSWORD_MIN_LENGTH = 8
 PASSWORD_ITERATIONS = 200_000
 DEVICE_CODE_MINUTES = 10
@@ -94,6 +95,17 @@ def init_db():
         );
         CREATE INDEX IF NOT EXISTS idx_user_monitoring_magic_expiry
           ON user_monitoring_magic_links(expires_at);
+        CREATE TABLE IF NOT EXISTS user_monitoring_password_resets (
+          id TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL,
+          token_hash TEXT NOT NULL UNIQUE,
+          created_at TEXT NOT NULL,
+          expires_at REAL NOT NULL,
+          used_at TEXT,
+          FOREIGN KEY(user_id) REFERENCES user_monitoring_users(id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_user_monitoring_reset_expiry
+          ON user_monitoring_password_resets(expires_at);
         CREATE TABLE IF NOT EXISTS user_monitoring_sessions (
           id TEXT PRIMARY KEY,
           user_id TEXT NOT NULL,
@@ -536,6 +548,86 @@ def password_login(email: str, password: str) -> tuple[dict, str]:
     if row["disabled_at"]:
         raise ValueError("This account is disabled. Contact the administrator.")
     return _create_session(row["id"])
+
+
+def request_password_reset(email: str) -> dict:
+    """Email a one-time password reset link.
+
+    The answer is the same whether or not the account exists, so the form
+    cannot be used to find out who has an account here.
+    """
+    init_db()
+    email = (email or "").strip().lower()
+    if not _valid_email(email):
+        raise ValueError("Enter a valid email address.")
+    if _rate_limited("reset:" + email):
+        raise ValueError("Too many reset requests. Wait a few minutes and try again.")
+    token = secrets.token_urlsafe(32)
+    with _connect() as con:
+        user = con.execute(
+            "SELECT id, disabled_at FROM user_monitoring_users WHERE email=?", (email,)
+        ).fetchone()
+        if user and not user["disabled_at"]:
+            con.execute(
+                "UPDATE user_monitoring_password_resets SET used_at=? WHERE user_id=? AND used_at IS NULL",
+                (_now_iso(), user["id"]),
+            )
+            con.execute(
+                """INSERT INTO user_monitoring_password_resets
+                   (id,user_id,token_hash,created_at,expires_at) VALUES(?,?,?,?,?)""",
+                (uuid.uuid4().hex, user["id"], _sha(token), _now_iso(),
+                 time.time() + PASSWORD_RESET_MINUTES * 60),
+            )
+    result = {
+        "ok": True,
+        "message": "If that email has an account, a reset link was sent.",
+    }
+    if user and not user["disabled_at"]:
+        base = (settings.frontend_origin or "http://localhost:3000").rstrip("/")
+        link = f"{base}/monitor.html?reset={token}"
+        body = (
+            "Reset your CyberShield password\n\n"
+            f"Open this one-time link to choose a new password: {link}\n\n"
+            f"It expires in {PASSWORD_RESET_MINUTES} minutes. If you did not ask for it, "
+            "ignore this email and your password stays the same."
+        )
+        result["email_sent"] = _send_email(email, "Reset your CyberShield password", body)
+        if not result["email_sent"] and settings.app_env != "production":
+            result["development_link"] = link
+    else:
+        result["email_sent"] = False
+    return result
+
+
+def reset_password(token: str, new_password: str) -> tuple[dict, str]:
+    """Use a one-time reset token to set a new password and sign the user in."""
+    init_db()
+    token = (token or "").strip()
+    if not token:
+        raise ValueError("Missing reset token.")
+    _check_password_strength(new_password)
+    now = time.time()
+    with _connect() as con:
+        link = con.execute(
+            """SELECT * FROM user_monitoring_password_resets
+               WHERE token_hash=? AND used_at IS NULL AND expires_at>?""",
+            (_sha(token), now),
+        ).fetchone()
+        if not link:
+            raise ValueError("This reset link is invalid, expired, or already used.")
+        user = con.execute("SELECT * FROM user_monitoring_users WHERE id=?", (link["user_id"],)).fetchone()
+        if not user:
+            raise ValueError("This reset link is invalid, expired, or already used.")
+        if user["disabled_at"]:
+            raise ValueError("This account is disabled. Contact the administrator.")
+        con.execute("UPDATE user_monitoring_password_resets SET used_at=? WHERE id=?", (_now_iso(), link["id"]))
+        con.execute(
+            "UPDATE user_monitoring_users SET password_hash=? WHERE id=?",
+            (_hash_password(new_password), user["id"]),
+        )
+        # A reset also signs out every other device that used the old password.
+        con.execute("DELETE FROM user_monitoring_sessions WHERE user_id=?", (user["id"],))
+    return _create_session(user["id"])
 
 
 def google_configured() -> bool:

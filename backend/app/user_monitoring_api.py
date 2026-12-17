@@ -34,6 +34,11 @@ class PasswordIn(BaseModel):
     password: str = Field(min_length=1, max_length=200)
 
 
+class PasswordResetIn(BaseModel):
+    token: str = Field(min_length=1, max_length=500)
+    password: str = Field(min_length=1, max_length=200)
+
+
 class PreferencesIn(BaseModel):
     notification_channel: str = Field(pattern="^(telegram|email|both|off)$")
 
@@ -153,6 +158,26 @@ def password_sign_in(payload: PasswordIn, response: Response):
     """Sign in with an email and a password that an admin set for the account."""
     try:
         user, session_token = service.password_login(payload.email, payload.password)
+    except ValueError as exc:
+        raise _bad_value(exc) from exc
+    _set_session_cookie(response, session_token)
+    return {"ok": True, "user": user}
+
+
+@router.post("/auth/forgot-password")
+def forgot_password(payload: EmailIn):
+    """Email a one-time reset link. The answer is the same for unknown emails."""
+    try:
+        return service.request_password_reset(payload.email)
+    except ValueError as exc:
+        raise _bad_value(exc) from exc
+
+
+@router.post("/auth/reset-password")
+def reset_password(payload: PasswordResetIn, response: Response):
+    """Set a new password with a reset token and sign the user in."""
+    try:
+        user, session_token = service.reset_password(payload.token, payload.password)
     except ValueError as exc:
         raise _bad_value(exc) from exc
     _set_session_cookie(response, session_token)

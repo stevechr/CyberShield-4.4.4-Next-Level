@@ -46,6 +46,7 @@
       <label for="pwLoginPassword">Password</label>
       <input id="pwLoginPassword" type="password" required maxlength="200" autocomplete="current-password" placeholder="Your password">
       <button class="monitor-btn" type="submit">Sign in</button>
+      <button class="monitor-btn secondary" type="button" id="forgotPassword" style="margin-top:8px">Forgot password? Email me a reset link</button>
     </form>
     <div class="notice" id="loginNotice" role="status"></div>
   </section>
@@ -289,6 +290,14 @@ $('passwordForm').onsubmit=async e=>{
   try{
     const d=await login('/auth/password',{method:'POST',body:JSON.stringify({email:$('pwLoginEmail').value,password:$('pwLoginPassword').value})});
     note('Signed in as '+d.user.email);showPanel(d.user.email);await load();
+  }catch(err){note(err.message,true,'loginNotice')}
+};
+$('forgotPassword').onclick=async()=>{
+  const email=($('pwLoginEmail').value||'').trim();
+  if(!email)return note('Enter your email address first.',true,'loginNotice');
+  try{
+    const d=await login('/auth/forgot-password',{method:'POST',body:JSON.stringify({email})});
+    note(d.email_sent?'Reset link sent. Check '+email+' (it expires in 30 minutes).':'Reset link created, but email could not be sent. Check server email settings.',!d.email_sent,'loginNotice');
   }catch(err){note(err.message,true,'loginNotice')}
 };
 $('createForm').onsubmit=async e=>{

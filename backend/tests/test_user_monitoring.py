@@ -126,6 +126,66 @@ def test_magic_link_is_one_time_and_expired_links_fail(tmp_path, monkeypatch):
         raise AssertionError("Expired magic link should fail")
 
 
+def test_password_reset_email_is_one_time_and_signs_in(tmp_path, monkeypatch):
+    setup_db(tmp_path, monkeypatch)
+    sent = []
+    monkeypatch.setattr(service, "_send_email", lambda recipient, subject, body: sent.append((recipient, subject, body)) or True)
+    user_id = service.admin_create_account("bootstrap@local", "person@business-domain.example", "old-password-123")["id"]
+    _, old_session = service.password_login("person@business-domain.example", "old-password-123")
+
+    result = service.request_password_reset("person@business-domain.example")
+    assert result["email_sent"] is True
+    token = re.search(r"reset=([A-Za-z0-9_-]+)", sent[0][2]).group(1)
+
+    user, session = service.reset_password(token, "new-password-456")
+    assert user["email"] == "person@business-domain.example"
+    assert service.user_from_session(session)["id"] == user_id
+    assert service.user_from_session(old_session) is None
+
+    service.password_login("person@business-domain.example", "new-password-456")
+    try:
+        service.password_login("person@business-domain.example", "old-password-123")
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("The old password should stop working after a reset")
+
+    try:
+        service.reset_password(token, "another-password-789")
+    except ValueError as exc:
+        assert "already used" in str(exc) or "invalid" in str(exc)
+    else:
+        raise AssertionError("A reset token can only be used once")
+
+
+def test_password_reset_does_not_reveal_unknown_accounts(tmp_path, monkeypatch):
+    setup_db(tmp_path, monkeypatch)
+    sent = []
+    monkeypatch.setattr(service, "_send_email", lambda recipient, subject, body: sent.append(recipient) or True)
+    result = service.request_password_reset("nobody@business-domain.example")
+    assert result["ok"] is True
+    assert result["email_sent"] is False
+    assert sent == []
+
+
+def test_password_reset_api_sets_password_and_session(tmp_path, monkeypatch):
+    setup_db(tmp_path, monkeypatch)
+    from fastapi.testclient import TestClient
+    from app.main import app
+
+    sent = []
+    monkeypatch.setattr(service, "_send_email", lambda recipient, subject, body: sent.append(body) or True)
+    service.admin_create_account("bootstrap@local", "person@company.co.uk", "old-password-123")
+    client = TestClient(app)
+    response = client.post("/api/user-monitoring/auth/forgot-password", json={"email": "person@company.co.uk"})
+    assert response.status_code == 200, response.text
+    token = re.search(r"reset=([A-Za-z0-9_-]+)", sent[0]).group(1)
+    reset = client.post("/api/user-monitoring/auth/reset-password", json={"token": token, "password": "new-password-456"})
+    assert reset.status_code == 200, reset.text
+    assert service.SESSION_COOKIE in client.cookies
+    assert reset.json()["user"]["email"] == "person@company.co.uk"
+
+
 def test_ssl_three_month_and_staged_expiry_reminders_are_not_duplicated(tmp_path, monkeypatch):
     setup_db(tmp_path, monkeypatch)
     monkeypatch.setattr(service, "_notify", lambda *a, **k: None)
