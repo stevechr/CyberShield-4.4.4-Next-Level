@@ -22,6 +22,16 @@ def test_pragma_journal_and_timeout_are_noops():
     assert db.prepare("PRAGMA busy_timeout=15000") is None
 
 
+def test_table_exists_works_on_sqlite(tmp_path, monkeypatch):
+    monkeypatch.delenv("SUPABASE_DATABASE_URL", raising=False)
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    con = db.connect(str(tmp_path / "check.sqlite3"))
+    con.execute("CREATE TABLE present (id TEXT)")
+    assert db.table_exists(con, "present") is True
+    assert db.table_exists(con, "missing") is False
+    con.close()
+
+
 def test_pragma_table_info_becomes_information_schema():
     sql = db.prepare("PRAGMA table_info(jobs)")
     assert "information_schema.columns" in sql

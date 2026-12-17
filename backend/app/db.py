@@ -52,6 +52,25 @@ def connect(db_path: str):
     return con
 
 
+def table_exists(con, name: str) -> bool:
+    """True when a table exists, on SQLite and on Postgres.
+
+    Code that asks sqlite_master directly breaks on Postgres, which has no such
+    catalog, so use this helper instead.
+    """
+    if is_postgres():
+        row = con.execute(
+            """SELECT 1 FROM information_schema.tables
+               WHERE table_name=? AND table_schema NOT IN ('pg_catalog','information_schema')""",
+            (name,),
+        ).fetchone()
+    else:
+        row = con.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)
+        ).fetchone()
+    return row is not None
+
+
 # ---------------------------------------------------------------------------
 # SQLite-to-Postgres translation (pure functions, unit tested)
 # ---------------------------------------------------------------------------

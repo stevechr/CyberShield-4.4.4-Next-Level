@@ -983,9 +983,7 @@ def delete_account(user_id: str):
         con.execute("DELETE FROM user_monitoring_password_resets WHERE user_id=?", (user_id,))
         con.execute("DELETE FROM user_monitoring_sessions WHERE user_id=?", (user_id,))
         con.execute("DELETE FROM user_monitoring_scan_usage WHERE user_id=?", (user_id,))
-        if con.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='redteam_runs'"
-        ).fetchone():
+        if db.table_exists(con, "redteam_runs"):
             con.execute("DELETE FROM redteam_runs WHERE user_id=?", (user_id,))
         con.execute("DELETE FROM user_monitoring_users WHERE id=?", (user_id,))
 
@@ -2126,9 +2124,7 @@ def admin_snapshot(limit: int = 100) -> dict:
             row = con.execute(sql, params).fetchone()
             return int(row[0] or 0) if row else 0
 
-        redteam_table = con.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='redteam_runs'"
-        ).fetchone() is not None
+        redteam_table = db.table_exists(con, "redteam_runs")
 
         totals = {
             "accounts": count("SELECT COUNT(*) FROM user_monitoring_users WHERE guest_expires_at IS NULL"),
