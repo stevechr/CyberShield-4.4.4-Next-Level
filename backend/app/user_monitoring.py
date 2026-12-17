@@ -2215,7 +2215,7 @@ def admin_snapshot(limit: int = 100) -> dict:
             "telegram_configured": telegram_configured(),
             "guest_access_enabled": guest_access_enabled(),
             "scheduler": "disabled_on_vercel" if __import__("os").environ.get("VERCEL") else ("running" if enabled() else "disabled"),
-            "temporary_storage": bool(__import__("os").environ.get("VERCEL")),
+            "temporary_storage": not durable_storage(),
         },
         "users": [
             {
@@ -2322,6 +2322,11 @@ def admin_snapshot(limit: int = 100) -> dict:
 
 def enabled() -> bool:
     return not bool(__import__("os").environ.get("VERCEL"))
+
+
+def durable_storage() -> bool:
+    """True when data survives a restart: shared Postgres, or any non-serverless host."""
+    return db.is_postgres() or not bool(__import__("os").environ.get("VERCEL"))
 
 
 def start_worker():

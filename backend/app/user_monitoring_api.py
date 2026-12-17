@@ -122,7 +122,7 @@ def status(user: dict | None = None):
     return {
         "available": True,
         "scheduler": "disabled_on_vercel" if os.environ.get("VERCEL") else ("running" if service.enabled() else "disabled"),
-        "persistent_storage_required": bool(os.environ.get("VERCEL")),
+        "persistent_storage_required": not service.durable_storage(),
         "email_login_configured": service.email_configured(),
         "google_login_configured": service.google_configured(),
         "guest_login_enabled": service.guest_access_enabled(),
