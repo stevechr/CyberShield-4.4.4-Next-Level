@@ -51,6 +51,7 @@
 
   <section class="monitor-card" id="twoFactorPanel" hidden>
     <h2>Two-factor code</h2>
+    <p class="muted small" id="twoFactorWho"></p>
     <p class="muted small">Enter the 6-digit code from your authenticator app, or one of your recovery codes.</p>
     <form class="monitor-form" id="twoFactorForm">
       <label for="twoFactorCode">Code</label>
@@ -341,6 +342,7 @@ $('pwForm').onsubmit=async e=>{
 function showChallenge(d){
   if(!d||!d.two_factor_required)return false;
   twoFactorChallenge=d.challenge;
+  $('twoFactorWho').textContent=(d.user&&d.user.email)?'Signing in as '+d.user.email+'.':'';
   $('loginPanel').hidden=true;$('resetPanel').hidden=true;$('twoFactorPanel').hidden=false;
   $('twoFactorCode').value='';$('twoFactorNotice').classList.remove('show');
   setTimeout(()=>$('twoFactorCode').focus(),0);

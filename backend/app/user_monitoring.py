@@ -1150,6 +1150,15 @@ def destroy_session(session_token: str):
         con.execute("DELETE FROM user_monitoring_sessions WHERE token_hash=?", (_sha(session_token),))
 
 
+def destroy_other_sessions(user_id: str, keep_token: str):
+    """End every session of an account except the one that keeps working now."""
+    with _connect() as con:
+        con.execute(
+            "DELETE FROM user_monitoring_sessions WHERE user_id=? AND token_hash<>?",
+            (user_id, _sha(keep_token or "")),
+        )
+
+
 def scans_used(user_id: str) -> int:
     init_db()
     with _connect() as con:

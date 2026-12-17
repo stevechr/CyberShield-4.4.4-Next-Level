@@ -244,11 +244,14 @@ def two_factor_setup(user: dict = Depends(current_user)):
 
 
 @router.post("/auth/2fa/enable")
-def two_factor_enable(payload: TwoFactorIn, user: dict = Depends(current_user)):
+def two_factor_enable(payload: TwoFactorIn, request: Request, user: dict = Depends(current_user)):
     try:
-        return service.enable_two_factor(user["id"], payload.code)
+        result = service.enable_two_factor(user["id"], payload.code)
     except ValueError as exc:
         raise _bad_value(exc) from exc
+    # A stolen older session must not outlive the moment 2FA is turned on.
+    service.destroy_other_sessions(user["id"], request.cookies.get(service.SESSION_COOKIE, ""))
+    return result
 
 
 @router.post("/auth/2fa/disable")

@@ -141,3 +141,17 @@ def test_two_factor_api_challenge_then_session(tmp_path, monkeypatch):
     assert done.status_code == 200, done.text
     assert done.json()["user"]["email"] == "person@company.example"
     assert service.SESSION_COOKIE in client.cookies
+
+
+def test_only_the_current_session_survives_enabling(tmp_path, monkeypatch):
+    setup_db(tmp_path, monkeypatch)
+    user_id = service.admin_create_account(
+        "bootstrap@local", "person@company.example", "old-password-123"
+    )["id"]
+    _, older = service.password_login("person@company.example", "old-password-123")
+    _, current = service.password_login("person@company.example", "old-password-123")
+
+    service.destroy_other_sessions(user_id, current)
+
+    assert service.user_from_session(older) is None
+    assert service.user_from_session(current)["id"] == user_id

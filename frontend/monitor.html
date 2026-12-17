@@ -72,6 +72,7 @@
 
   <section class="monitor-card" id="twoFactorPanel" hidden>
     <h2>Two-factor code</h2>
+    <p class="muted small" id="twoFactorWho"></p>
     <p class="muted small">Enter the 6-digit code from your authenticator app, or a recovery code.</p>
     <form class="monitor-form" id="twoFactorForm">
       <label for="twoFactorCode">Code</label>
@@ -199,7 +200,7 @@ async function refresh(){
 }
 
 $('loginForm').onsubmit=async e=>{e.preventDefault();try{const d=await api('/auth/request-link',{method:'POST',body:JSON.stringify({email:$('email').value})});let message=d.email_sent?'Login link sent. Check your email. It expires in 15 minutes.':'Login link created, but email could not be sent. Check server email settings.';if(d.development_link)message+=' Development link: '+d.development_link;note(message,!d.email_sent,'loginNotice')}catch(err){note(err.message,true,'loginNotice')}};
-function showChallenge(d){if(!d||!d.two_factor_required)return false;twoFactorChallenge=d.challenge;$('loginPanel').hidden=true;$('resetPanel').hidden=true;$('devicePanel').hidden=true;$('twoFactorPanel').hidden=false;$('twoFactorCode').value='';$('twoFactorNotice').classList.remove('show');setTimeout(()=>$('twoFactorCode').focus(),0);return true}
+function showChallenge(d){if(!d||!d.two_factor_required)return false;twoFactorChallenge=d.challenge;$('twoFactorWho').textContent=(d.user&&d.user.email)?'Signing in as '+d.user.email+'.':'';$('loginPanel').hidden=true;$('resetPanel').hidden=true;$('devicePanel').hidden=true;$('twoFactorPanel').hidden=false;$('twoFactorCode').value='';$('twoFactorNotice').classList.remove('show');setTimeout(()=>$('twoFactorCode').focus(),0);return true}
 $('twoFactorForm').onsubmit=async e=>{e.preventDefault();try{const d=await api('/auth/2fa',{method:'POST',body:JSON.stringify({challenge:twoFactorChallenge,code:$('twoFactorCode').value})});twoFactorChallenge='';$('twoFactorPanel').hidden=true;showDashboard(d.user);if(deviceCodeRequest)$('devicePanel').hidden=false;history.replaceState({},'',location.pathname+location.hash);await refresh()}catch(err){note(err.message,true,'twoFactorNotice')}};
 $('passwordForm').onsubmit=async e=>{e.preventDefault();try{const d=await api('/auth/password',{method:'POST',body:JSON.stringify({email:$('pwEmail').value,password:$('pwPassword').value})});if(showChallenge(d))return;showDashboard(d.user);history.replaceState({},'',location.pathname+location.hash);await refresh()}catch(err){note(err.message,true,'loginNotice')}};
 $('forgotPassword').onclick=async()=>{const email=($('pwEmail').value||$('email').value||'').trim();if(!email)return note('Enter your email address first.',true,'loginNotice');try{const d=await api('/auth/forgot-password',{method:'POST',body:JSON.stringify({email})});note(d.development_link?'Open the reset link: '+d.development_link:'If that email has an account, a reset link was sent. Check your email.',false,'loginNotice')}catch(err){note(err.message,true,'loginNotice')}};
