@@ -89,5 +89,8 @@
       "src": "/(.*)",
       "dest": "/frontend/$1"
     }
+  ],
+  "crons": [
+    {"path": "/api/user-monitoring/scheduler/run", "schedule": "0 6 * * *"}
   ]
 }
