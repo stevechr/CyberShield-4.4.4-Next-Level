@@ -95,14 +95,21 @@
   </div>
 
   <div class="box" id="psRequest" style="display:none;margin-top:14px">
-    <span class="eyebrow">REQUEST ACCESS</span>
-    <h3 style="margin:8px 0 6px">Standard and Advanced scans are request-only.</h3>
-    <p class="muted small" style="margin:0 0 12px">Leave your email and we will contact you to arrange the scan. Your address is only used to reply to you.</p>
+    <span class="eyebrow">REQUEST A SCAN OR ENGAGEMENT</span>
+    <h3 style="margin:8px 0 6px">Standard and Deep scans are request-only.</h3>
+    <p class="muted small" style="margin:0 0 12px">Need a VA or VAPT? Anyone can request one here. Leave your email and we will reply with scope and turnaround time (TAT). Your address is only used to reply to you.</p>
     <label for="psReqEmail">Email address</label>
     <input id="psReqEmail" type="email" placeholder="you@example.com" autocomplete="email">
-    <label for="psReqNote" style="margin-top:8px">What do you want to scan? (optional)</label>
+    <label for="psReqFeature" style="margin-top:8px">What do you need?</label>
+    <select id="psReqFeature">
+      <option value="standard-scan">Standard web scan</option>
+      <option value="advanced-scan">Advanced web scan</option>
+      <option value="va-engagement">VA engagement (vulnerability assessment)</option>
+      <option value="vapt-engagement">VAPT engagement (assessment + penetration test)</option>
+    </select>
+    <label for="psReqNote" style="margin-top:8px">Target and scope (optional)</label>
     <input id="psReqNote" placeholder="Target and scope">
-    <button class="btn primary" id="psReqBtn" style="width:100%;margin-top:12px">Request access</button>
+    <button class="btn primary" id="psReqBtn" style="width:100%;margin-top:12px">Send request</button>
     <div id="psReqMsg"></div>
   </div>
 
@@ -216,8 +223,9 @@ function renderResults(data, host){
 }
 function showRequest(slug){
   const box=document.getElementById("psRequest"), p=plans.find(x=>x.slug===slug);
-  box.dataset.feature=slug;
+  const select=document.getElementById("psReqFeature");
   box.dataset.label=p?p.name:"Standard";
+  if(slug && [...select.options].some(o=>o.value===slug)) select.value=slug;
   box.style.display="block";
   document.getElementById("psReqMsg").innerHTML="";
   box.scrollIntoView({behavior:"smooth",block:"center"});
@@ -226,14 +234,17 @@ function showRequest(slug){
 document.getElementById("psReqBtn").onclick=async()=>{
   const box=document.getElementById("psRequest"), msg=document.getElementById("psReqMsg");
   const email=document.getElementById("psReqEmail").value.trim();
+  const select=document.getElementById("psReqFeature");
+  const feature=select.value||"standard-scan";
+  const label=(select.options[select.selectedIndex]||{}).text||box.dataset.label||"Standard";
   if(!email){msg.innerHTML='<div class="err">Enter your email address.</div>';return;}
   const btn=document.getElementById("psReqBtn"), old=btn.textContent;
   btn.disabled=true; btn.textContent="Sending...";
   try{
-    const r=await fetch(API+"/access-requests",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({email,feature:box.dataset.feature||"standard-scan",note:document.getElementById("psReqNote").value.trim()})});
+    const r=await fetch(API+"/access-requests",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({email,feature,note:document.getElementById("psReqNote").value.trim()})});
     const d=await r.json().catch(()=>({}));
     if(!r.ok) throw new Error(d.detail||"Request failed ("+r.status+").");
-    msg.innerHTML='<div class="notice">Request sent for the '+esc(box.dataset.label)+' scan. We will contact you at '+esc(email)+'.</div>';
+    msg.innerHTML='<div class="notice">Request sent for '+esc(label)+'. We will reply to '+esc(email)+' with scope and turnaround time (TAT).</div>';
     document.getElementById("psReqEmail").value=""; document.getElementById("psReqNote").value="";
   }catch(e){ msg.innerHTML='<div class="err">'+esc(e.message)+'</div>'; }
   finally{ btn.disabled=false; btn.textContent=old; }

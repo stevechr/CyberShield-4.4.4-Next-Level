@@ -1013,6 +1013,8 @@ ACCESS_REQUEST_FEATURES = {
     "standard-scan": "Standard web scan",
     "advanced-scan": "Advanced web scan",
     "deep-scan": "Deep scan",
+    "va-engagement": "VA engagement (vulnerability assessment)",
+    "vapt-engagement": "VAPT engagement (assessment + penetration test)",
     "source-audit": "Source code audit",
     "zip-audit": "ZIP / source archive audit",
 }

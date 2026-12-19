@@ -127,3 +127,62 @@ def test_ordinary_cname_is_ignored():
         cname_lookup=lambda host: "example.com", probe=lambda *a, **k: {})
     assert rows == []
     assert findings == []
+
+
+# --- CORS reflection ------------------------------------------------------- #
+
+def test_cors_reflection_with_credentials_is_high():
+    findings = []
+    probe = lambda *a, **k: {"status_code": 200, "body_snippet": "",
+                            "headers": {"access-control-allow-origin": va_deep._CORS_PROBE_ORIGIN,
+                                        "access-control-allow-credentials": "true"}}
+    info = va_deep._audit_cors_reflection("example.com", "93.184.216.34", 443, findings, probe=probe)
+    assert info["tested"] is True
+    assert info["allow_origin"] == va_deep._CORS_PROBE_ORIGIN
+    assert len(findings) == 1
+    assert findings[0]["severity"] == "high"
+
+
+def test_cors_wildcard_is_not_reported_as_reflection():
+    findings = []
+    probe = lambda *a, **k: {"status_code": 200, "body_snippet": "",
+                            "headers": {"access-control-allow-origin": "*"}}
+    va_deep._audit_cors_reflection("example.com", "93.184.216.34", 443, findings, probe=probe)
+    assert findings == []
+
+
+def test_cors_probe_failure_is_summarised():
+    findings = []
+
+    def boom(*a, **k):
+        raise OSError("refused")
+
+    info = va_deep._audit_cors_reflection("example.com", "93.184.216.34", 443, findings, probe=boom)
+    assert info == {"tested": False, "error": "OSError"}
+    assert findings == []
+
+
+# --- Open redirect --------------------------------------------------------- #
+
+def test_open_redirect_is_reported():
+    findings = []
+
+    def probe(host, ip, port, method, path, **kwargs):
+        return {"status_code": 302, "body_snippet": "",
+                "headers": {"location": "https://cybershield-probe.example/landing"}}
+
+    info = va_deep._audit_open_redirect("example.com", "93.184.216.34", 443, findings, probe=probe)
+    assert len(findings) == 1
+    assert findings[0]["severity"] == "medium"
+    assert "next=" in findings[0]["evidence"]["request"]
+    assert len(info["tested"]) == 1
+
+
+def test_relative_redirect_is_not_reported():
+    findings = []
+
+    def probe(host, ip, port, method, path, **kwargs):
+        return {"status_code": 302, "body_snippet": "", "headers": {"location": "/login"}}
+
+    va_deep._audit_open_redirect("example.com", "93.184.216.34", 443, findings, probe=probe)
+    assert findings == []

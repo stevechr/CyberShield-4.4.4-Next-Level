@@ -89,7 +89,8 @@ _CSS = """
 body{margin:0;background:#f4f6fb;color:#16202f;font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
 .wrap{max-width:900px;margin:0 auto;padding:32px 24px 64px}
 header{background:#0e1b38;color:#fff;border-radius:12px;padding:26px 28px;margin-bottom:22px}
-header .brand{font-size:11px;letter-spacing:.14em;color:#a9bce8;font-weight:700}
+header .brand{display:flex;align-items:center;gap:9px;font-size:11px;letter-spacing:.14em;color:#a9bce8;font-weight:700}
+header .brand svg{width:22px;height:22px;flex:0 0 auto;color:#7ea2ff}
 header h1{margin:8px 0 6px;font-size:24px}
 header .sub{color:#c2cfea;font-size:13px}
 h2{font-size:17px;margin:26px 0 10px;border-bottom:1px solid #dde3ef;padding-bottom:6px}
@@ -141,7 +142,7 @@ def render_report_html(run: dict) -> str:
 <title>Red-team report · {_esc(m['hostname'])}</title>
 <meta name="robots" content="noindex,nofollow">
 <style>{_CSS}</style></head><body><div class="wrap">
-<header><div class="brand">CYBERSOFT SHIELD · RED TEAM PLAYBOOK REPORT</div>
+<header><div class="brand"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2L4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3z"/><path d="M9 12l2 2 4-4"/></svg><span>CYBERSOFT SHIELD · RED TEAM PLAYBOOK REPORT</span></div>
 <h1>{_esc(m['hostname'])}</h1>
 <div class="sub">{_esc(pb.get('name') or 'Red Team Agent')} · {_esc(_label(pb.get('depth')))} tier · generated {_esc(m['created'])} · run {_esc(str(m['run_id'])[:12])}</div></header>""")
 
@@ -531,6 +532,15 @@ def render_report_pdf(run: dict) -> bytes:
     def rect(x, ypos, w, h, rgb):
         return f"{rgb[0]} {rgb[1]} {rgb[2]} rg {x} {ypos} {w} {h} re f"
 
+    def shield(x, ytop, size=26, rgb=(0.49, 0.64, 1.0)):
+        """Vector shield on a 24-unit grid, matching the site emblem."""
+        s = size / 24.0
+        pts = [(12, 2), (20, 5), (20, 11.09), (12, 22), (4, 11.09), (4, 5)]
+        coords = [(x + px * s, ytop - py * s) for px, py in pts]
+        path = f"{coords[0][0]:.2f} {coords[0][1]:.2f} m " + " ".join(
+            f"{cx:.2f} {cy:.2f} l" for cx, cy in coords[1:])
+        return f"{rgb[0]} {rgb[1]} {rgb[2]} rg {path} h f"
+
     pages_ops = []
     for page_no, chunk in enumerate(pages, 1):
         ops = [
@@ -540,6 +550,7 @@ def render_report_pdf(run: dict) -> bytes:
             text_op("CYBERSOFT SHIELD", _MARGIN_X, 770, 9, True, (0.75, 0.84, 1.0)),
             text_op("RED TEAM PLAYBOOK REPORT", _MARGIN_X, 750, 13, True, (1, 1, 1)),
             text_op(playbook, _MARGIN_X, 736, 8, True, (0.72, 0.82, 1.0)),
+            shield(542, 774, 26),
         ]
         for kind, text, ypos in chunk:
             size, bold, rgb = _PDF_STYLES.get(kind, _PDF_STYLES["txt"])

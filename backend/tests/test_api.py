@@ -96,21 +96,21 @@ def test_free_scan_requires_confirmation_and_sorts_findings(monkeypatch):
         assert r.json()["scope"] == "basic"
 
 
-def test_free_scan_scopes_map_to_deep_tiers(monkeypatch):
+def test_free_scan_standard_and_deep_are_request_only(monkeypatch):
     import app.free_scan_api as fsa
     seen = []
     monkeypatch.setattr(fsa, "run_safe_assessment", lambda host: _fake_result())
     monkeypatch.setattr(fsa, "run_deep_va", lambda host, tier, res: (seen.append(tier), res)[1])
     with client() as c:
-        for scope in ("basic", "standard", "advanced"):
+        r = c.post("/api/free-scan", json={"hostname": "example.com", "scope": "basic", "confirmed_authorised": True})
+        assert r.status_code == 200, r.text
+        # Standard and Deep scopes are engagements: request them, do not run them.
+        for scope in ("standard", "advanced", "deep", "full"):
             r = c.post("/api/free-scan", json={"hostname": "example.com", "scope": scope, "confirmed_authorised": True})
-            assert r.status_code == 200, r.text
-        # The old scope names stay accepted as aliases.
-        for scope in ("baseline", "deep", "full"):
-            r = c.post("/api/free-scan", json={"hostname": "example.com", "scope": scope, "confirmed_authorised": True})
-            assert r.status_code == 200, r.text
+            assert r.status_code == 403, r.text
+            assert "turnaround time" in r.json()["detail"]
         assert c.post("/api/free-scan", json={"hostname": "example.com", "scope": "bogus", "confirmed_authorised": True}).status_code == 422
-    assert seen == ["standard-scan", "advanced-scan", "standard-scan", "advanced-scan"]
+    assert seen == []
 
 
 def test_free_scan_requires_sign_in_once_login_is_configured(monkeypatch):
@@ -219,18 +219,15 @@ def test_private_targets_are_rejected():
             assert r.status_code == 422
 
 
-def test_heavy_scans_are_rate_limited(monkeypatch):
+def test_request_only_scopes_do_not_acquire_scan_slots(monkeypatch):
     import app.free_scan_api as fsa
-    from app.config import settings
-    from app import ratelimit
-    ratelimit._BUCKETS.clear()
-    monkeypatch.setattr(settings, "heavy_scan_per_hour", 2)
+    acquired = []
     monkeypatch.setattr(fsa, "run_safe_assessment", lambda host: _fake_result())
-    monkeypatch.setattr(fsa, "run_deep_va", lambda host, tier, res: res)
+    monkeypatch.setattr(fsa, "acquire_scan_slot", lambda: (acquired.append(1), True)[1])
     with client() as c:
-        codes = [c.post("/api/free-scan", json={"hostname": "example.com", "scope": "full", "confirmed_authorised": True}).status_code for _ in range(3)]
-    assert codes == [200, 200, 429]
-    ratelimit._BUCKETS.clear()
+        code = c.post("/api/free-scan", json={"hostname": "example.com", "scope": "full", "confirmed_authorised": True}).status_code
+    assert code == 403
+    assert acquired == []
 
 
 def test_spoofed_forwarded_for_cannot_dodge_rate_limit(monkeypatch):

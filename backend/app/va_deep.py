@@ -12,7 +12,7 @@ import ssl
 import urllib.request
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 import dns.resolver
 from app.config import settings
 from app import scan_depth
@@ -437,6 +437,66 @@ def _audit_html_security(host: str, ip: str, port: int, findings: list) -> dict:
     return {"mixed_content_count": len(mixed), "external_scripts_without_sri": len(no_sri)}
 
 
+_CORS_PROBE_ORIGIN = "https://cybershield-probe.example"
+_REDIRECT_PARAMS = ("next", "url", "redirect", "return", "continue")
+_REDIRECT_PROBE = "https://cybershield-probe.example/"
+
+
+def _audit_cors_reflection(host: str, ip: str, port: int, findings: list, probe=None) -> dict:
+    """Actively test whether an arbitrary Origin is reflected, with credentials."""
+    probe = probe or _http_probe_path
+    try:
+        res = probe(host, ip, port, "GET", "/", extra_headers={"Origin": _CORS_PROBE_ORIGIN})
+    except OSError as exc:
+        return {"tested": False, "error": type(exc).__name__}
+    headers = res.get("headers") or {}
+    acao = (headers.get("access-control-allow-origin") or "").strip()
+    acac = (headers.get("access-control-allow-credentials") or "").strip().lower()
+    info = {"tested": True, "origin": _CORS_PROBE_ORIGIN, "allow_origin": acao, "allow_credentials": acac}
+    if acao == _CORS_PROBE_ORIGIN and acac == "true":
+        findings.append(_make_finding(
+            host, "CORS reflects any Origin with credentials", "high",
+            "The server echoed an arbitrary Origin and allowed credentials, so a malicious page can read responses of signed-in users.",
+            {"origin": _CORS_PROBE_ORIGIN, "access_control_allow_origin": acao, "access_control_allow_credentials": acac},
+            "Allow only explicit trusted origins and never combine a reflected Origin with credentials."))
+    elif acao == _CORS_PROBE_ORIGIN:
+        findings.append(_make_finding(
+            host, "CORS reflects an arbitrary Origin", "medium",
+            "The server echoed an arbitrary Origin. Without credentials the impact is limited, but it becomes serious if credentials are ever enabled.",
+            {"origin": _CORS_PROBE_ORIGIN, "access_control_allow_origin": acao, "access_control_allow_credentials": acac},
+            "Use an explicit origin allowlist instead of reflecting the request Origin."))
+    elif acao.lower() == "null":
+        findings.append(_make_finding(
+            host, "CORS accepts the null Origin", "medium",
+            "The server allows the null Origin, which sandboxed iframes and some local files can send.",
+            {"access_control_allow_origin": acao},
+            "Do not allow the null Origin; use an explicit allowlist."))
+    return info
+
+
+def _audit_open_redirect(host: str, ip: str, port: int, findings: list, probe=None) -> dict:
+    """Probe common redirect parameters for a redirect to an external host."""
+    probe = probe or _http_probe_path
+    tested = []
+    for param in _REDIRECT_PARAMS:
+        path = f"/?{param}={quote(_REDIRECT_PROBE, safe='')}"
+        try:
+            res = probe(host, ip, port, "GET", path)
+        except OSError as exc:
+            tested.append({"parameter": param, "error": type(exc).__name__})
+            continue
+        location = ((res.get("headers") or {}).get("location") or "").strip()
+        tested.append({"parameter": param, "status": res.get("status_code"), "location": location[:200]})
+        if location.startswith(_REDIRECT_PROBE) or location.startswith(_REDIRECT_PROBE.rstrip("/")):
+            findings.append(_make_finding(
+                host, f"Open redirect via '{param}' parameter", "medium",
+                "A request parameter controls the redirect target and the server sends browsers to an external host, which phishing and sign-in flows can abuse.",
+                {"parameter": param, "request": path, "location": location[:200]},
+                "Ignore user input for redirect targets, or allow only relative paths and an explicit host allowlist."))
+            break
+    return {"tested": tested}
+
+
 def _detect_waf(headers: dict) -> dict:
     """Identify WAF/CDN presence from passive response headers."""
     hdr = {k.lower(): v for k, v in (headers or {}).items()}
@@ -792,6 +852,14 @@ def run_deep_va(host: str, tier: str, base_result: dict, thorough: bool = False,
     base_result["server_hardening"] = audit_server_hardening(headers)
     findings.extend(base_result["server_hardening"])
     base_result["waf"] = _detect_waf(headers)
+
+    # Every tier: active CORS reflection and open-redirect probes (bounded, read-only).
+    if ip and probe_port:
+        base_result["cors_audit"] = _audit_cors_reflection(host, ip, probe_port, findings)
+        base_result["open_redirect_audit"] = _audit_open_redirect(host, ip, probe_port, findings)
+        checks.append({"type": "cors_and_redirect_audit", "status": "passed",
+                       "evidence": {"cors_origin_tested": base_result["cors_audit"].get("origin"),
+                                    "redirect_params_tested": len(base_result["open_redirect_audit"].get("tested", []))}})
 
     # Standard + Advanced: HTTP methods, DNS security (SPF/DMARC/CAA), sensitive paths, HTML mixed-content/SRI
     if tier in ("standard-scan", "advanced-scan"):

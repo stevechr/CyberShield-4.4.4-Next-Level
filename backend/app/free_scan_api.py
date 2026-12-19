@@ -3,13 +3,16 @@ Free scan API: public, no account, no payment, nothing stored.
 
 Scopes
   basic     web + TLS baseline (HTTP/HTTPS reachability, TLS certificate, security headers, redirect)
-  standard  basic + cookie/CORS audit, SPF/DMARC/CAA, HTTP methods, sensitive paths, HTML checks
-  advanced  standard + TLS protocol/cipher audit and a bounded TCP port/banner inventory
+  standard  request-only: arranged by the team as a VA engagement (email request)
+  advanced  request-only: arranged by the team as a VA/VAPT engagement (email request)
+
+Only Basic runs self-service here. Standard and Deep scopes are requested through
+/api/access-requests so scope and turnaround time (TAT) can be agreed first; the
+desktop app runs every engine locally for free.
 
 The old names (baseline, deep, full) are still accepted as aliases for compatibility.
 
-The caller must confirm they are authorised to test the target. Standard and advanced scopes send many more
-requests to the target, so they have a stricter per-IP limit and a global concurrency cap.
+The caller must confirm they are authorised to test the target.
 """
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field, SecretStr
@@ -28,11 +31,18 @@ router = APIRouter(prefix="/api/free-scan", tags=["free-scan"])
 SCOPES = {
     "basic": {"name": "Basic", "deep_tier": None,
               "summary": "IP/CMS detection, TLS certificate, HTTP security headers, HTTPS redirect."},
-    "standard": {"name": "Standard", "deep_tier": "standard-scan",
+    "standard": {"name": "Standard", "deep_tier": "standard-scan", "request_only": True,
                  "summary": "Basic plus cookie/CORS audit, SPF/DMARC/CAA, HTTP methods, sensitive path exposure."},
-    "advanced": {"name": "Advanced", "deep_tier": "advanced-scan",
+    "advanced": {"name": "Advanced", "deep_tier": "advanced-scan", "request_only": True,
                  "summary": "Standard plus TLS protocol/cipher audit and a bounded TCP port/banner inventory."},
 }
+
+REQUEST_ONLY_MESSAGE = (
+    "Standard and Deep scans are arranged by our team. Request a VA or VAPT engagement at "
+    "https://cybersoftshield.com/scan-scopes.html and we will confirm scope and turnaround time (TAT). "
+    "The Basic scan runs instantly, and the desktop app runs every engine locally for free."
+)
+TURNAROUND_NOTE = "We reply with scope and an estimated turnaround time (TAT) after you request an engagement."
 
 SCOPE_ALIASES = {"baseline": "basic", "deep": "standard", "full": "advanced"}
 
@@ -106,7 +116,9 @@ def free_scan_status(request: Request):
         "email_login_configured": accounts.email_configured(),
         "free_scans_per_account": settings.scan_free_allowance,
         "scans_remaining": _scans_remaining(user),
-        "scopes": {k: {"name": v["name"], "summary": v["summary"]} for k, v in SCOPES.items()},
+        "scopes": {k: {"name": v["name"], "summary": v["summary"],
+                       "request_only": bool(v.get("request_only"))} for k, v in SCOPES.items()},
+        "request_only_note": TURNAROUND_NOTE,
         "scope": (
             "All scopes are free. Sign in with Google, then scan only systems you own or are authorised to test."
             if required else
@@ -132,6 +144,10 @@ def run_free_scan(payload: FreeScanIn, request: Request):
     ip = client_ip(request)
     enforce_rate_limit(ip)
     scope = SCOPE_ALIASES.get(payload.scope, payload.scope)
+    # Standard and Deep scopes are engagements, not self-service scans: they are
+    # requested by email so our team can agree scope and a turnaround time.
+    if SCOPES[scope].get("request_only"):
+        raise HTTPException(403, REQUEST_ONLY_MESSAGE)
     if payload.login:
         enforce(f"authenticated:{ip}", 3, 60,
                 "Login-aware scans are limited to three per minute to protect the target and its credentials.")
