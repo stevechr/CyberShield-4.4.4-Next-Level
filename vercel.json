@@ -79,18 +79,27 @@
       "dest": "/api/index.py"
     },
     {
+      "handle": "filesystem"
+    },
+    {
       "src": "^/$",
       "dest": "/frontend/index.html"
     },
     {
-      "src": "^/([a-zA-Z0-9_-]+)$",
-      "dest": "/frontend/$1.html",
-      "check": true
+      "src": "^/((?:assets|downloads)/.*)$",
+      "dest": "/frontend/$1"
     },
     {
-      "src": "/(.*)",
-      "dest": "/frontend/$1",
-      "check": true
+      "src": "^/[^/]+\\.[A-Za-z0-9]+$",
+      "dest": "/frontend$0"
+    },
+    {
+      "src": "^/([A-Za-z0-9_-]+)/$",
+      "dest": "/frontend/$1/index.html"
+    },
+    {
+      "src": "^/([A-Za-z0-9_-]+)$",
+      "dest": "/frontend/$1.html"
     },
     {
       "src": "/(.*)",
