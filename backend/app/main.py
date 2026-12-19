@@ -42,7 +42,7 @@ app = FastAPI(
 )
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(settings.allowed_host_set))
 
-_CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline'; script-src-attr 'none'; "
+_CSP = ("default-src 'self'; script-src 'self'; script-src-attr 'none'; "
         "style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; "
         "object-src 'none'; frame-src 'none'; worker-src 'self'; manifest-src 'self'; "
         "frame-ancestors 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests")

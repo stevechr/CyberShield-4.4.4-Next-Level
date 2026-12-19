@@ -31,7 +31,7 @@
 <link rel="alternate" hreflang="x-default" href="https://cybersoftshield.com/">
 <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"Organization","@id":"https://cybersoftshield.com/#organization","name":"Cybersoft Shield","url":"https://cybersoftshield.com/","logo":{"@type":"ImageObject","url":"https://cybersoftshield.com/assets/icon-512.png","width":512,"height":512},"description":"Evidence-driven website security assessment, vulnerability scanning and monitoring."},{"@type":"WebSite","@id":"https://cybersoftshield.com/#website","url":"https://cybersoftshield.com/","name":"Cybersoft Shield","publisher":{"@id":"https://cybersoftshield.com/#organization"},"inLanguage":"en"},{"@type":"WebPage","@id":"https://cybersoftshield.com/#webpage","url":"https://cybersoftshield.com/","name":"Free Website Security Scan | Cybersoft Shield","description":"Run a free website security scan in seconds: TLS, security headers, DNS and exposed files. Download the free desktop vulnerability scanner for Windows and Linux.","isPartOf":{"@id":"https://cybersoftshield.com/#website"},"inLanguage":"en"},{"@type":"WebApplication","name":"Cybersoft Shield Free Website Security Scan","applicationCategory":"SecurityApplication","operatingSystem":"Web","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"url":"https://cybersoftshield.com/free-scan.html","description":"Free public website security assessment for TLS, HTTP redirects, security headers and DNS.","publisher":{"@id":"https://cybersoftshield.com/#organization"}},{"@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Is the website security scan really free?","acceptedAnswer":{"@type":"Answer","text":"Yes. The Basic, Standard and Advanced web scans and the desktop apps are free, with Google sign-in and no payment."}},{"@type":"Question","name":"What does the free scan check?","acceptedAnswer":{"@type":"Answer","text":"TLS certificate validity and expiry, HTTP-to-HTTPS redirects, security headers such as HSTS and CSP, DNS records, and common exposed files or services."}},{"@type":"Question","name":"Do I need to install anything?","acceptedAnswer":{"@type":"Answer","text":"No. The web scan runs in your browser. For LAN, source-code and fully offline scans, download the desktop app for Windows or Linux."}},{"@type":"Question","name":"Is scanning my own website legal?","acceptedAnswer":{"@type":"Answer","text":"Scanning your own site, or one you have written permission to test, is fine. Always define scope and authorization before testing."}},{"@type":"Question","name":"What is the difference between Basic, Standard and Advanced?","acceptedAnswer":{"@type":"Answer","text":"Each scope runs more checks than the last. Basic covers the core TLS, header and redirect checks; Advanced adds deeper service and exposure checks."}},{"@type":"Question","name":"Can I get a full VA report?","acceptedAnswer":{"@type":"Answer","text":"Yes. The desktop app exports HTML, PDF, CSV and JSON reports with severity, evidence and recommendations."}}]}]}</script>
 <link rel="stylesheet" href="/site.css?v=6">
-  <script>try{document.documentElement.setAttribute("data-theme",localStorage.getItem("cs_theme")==="dark"?"dark":"light");}catch(_){}</script>
+  <script src="/assets/theme-init.js"></script>
   <script defer src="/site.js?v=6"></script>
   <style>
     .hero-check{display:flex;gap:10px;margin-top:22px;max-width:560px;flex-wrap:wrap}
@@ -269,16 +269,6 @@
   </main>
 
   <footer class="footer"><div class="container footer-grid"><div><a class="brand" href="/"><span class="brand-mark"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3z"/></svg></span> CYBERSOFT SHIELD</a><p class="small">Free, evidence-driven security assessment.</p><p class="small">© 2026 Cybersoft Shield Solutions. All rights reserved.</p></div><div><h4>Tools</h4><a href="/free-scan.html">Free Scan</a><a href="/scan-scopes.html">Scan Scopes</a><a href="/redteam.html">Red Team</a><a href="/tools.html">Free Tools</a></div><div><h4>Platform</h4><a href="/download.html">Download App</a><a href="/about.html">About</a></div><div><h4>Legal</h4><a href="/privacy-policy.html">Privacy</a><a href="/terms-of-service.html">Terms</a><a href="/responsible-disclosure.html">Disclosure</a></div></div></footer>
-  <script>
-    (function () {
-      var form = document.querySelector(".hero-check");
-      if (!form) return;
-      form.addEventListener("submit", function (event) {
-        event.preventDefault();
-        var host = (document.getElementById("heroHost").value || "").trim();
-        location.href = "/free-scan.html" + (host ? "?host=" + encodeURIComponent(host) : "");
-      });
-    })();
-  </script>
+  <script src="/assets/inline/index-1.js"></script>
 </body>
 </html>

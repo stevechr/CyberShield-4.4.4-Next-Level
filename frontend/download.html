@@ -26,7 +26,7 @@
 <link rel="alternate" hreflang="x-default" href="https://cybersoftshield.com/download.html">
 <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebPage","@id":"https://cybersoftshield.com/download.html#webpage","url":"https://cybersoftshield.com/download.html","name":"Download Free Desktop VA Scanner | Cybersoft Shield","description":"Download the free Cybersoft Shield desktop vulnerability scanner for Windows and Linux. Offline web, LAN, source-code and dependency scans with PDF reports.","isPartOf":{"@id":"https://cybersoftshield.com/#website"},"inLanguage":"en"},{"@type":"SoftwareApplication","name":"Cybersoft Shield Desktop VA","applicationCategory":"SecurityApplication","operatingSystem":"Windows, Linux","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"url":"https://cybersoftshield.com/download.html","publisher":{"@id":"https://cybersoftshield.com/#organization"}}]}</script>
 <link rel="stylesheet" href="/site.css?v=6">
-<script>try{document.documentElement.setAttribute("data-theme",localStorage.getItem("cs_theme")==="dark"?"dark":"light");}catch(_){}</script>
+<script src="/assets/theme-init.js"></script>
 <script defer src="/site.js?v=6"></script>
 <style>
 .dl-wrap{max-width:940px;margin:0 auto;padding:24px 24px 80px}
@@ -107,11 +107,5 @@
   <div class="notice"><b>Authorized use only.</b> Scan only systems you own or have written permission to test.</div>
 </div>
 
-<script>
-fetch("/api/desktop/version",{cache:"no-store"}).then(r=>r.ok?r.json():null).then(v=>{
-  if(!v) return;
-  const el=document.getElementById("verLine");
-  el.textContent="Latest version: "+v.version;
-}).catch(()=>{});
-</script>
+<script src="/assets/inline/download-1.js"></script>
 </body></html>
