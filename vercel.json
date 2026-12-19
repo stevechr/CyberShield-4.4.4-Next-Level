@@ -68,16 +68,17 @@
       "dest": "/api/index.py"
     },
     {
-      "src": "^/$",
-      "dest": "/frontend/index.html"
+      "handle": "filesystem"
     },
     {
       "src": "^/([a-zA-Z0-9_-]+)$",
-      "dest": "/frontend/$1.html"
+      "dest": "/frontend/$1.html",
+      "check": true
     },
     {
       "src": "/(.*)",
-      "dest": "/frontend/$1"
+      "dest": "/404.html",
+      "status": 404
     }
   ]
 }
