@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import os
 import re
 import secrets
 import smtplib
@@ -2460,7 +2461,7 @@ def admin_snapshot(limit: int = 100) -> dict:
             "google_login_configured": google_configured(),
             "telegram_configured": telegram_configured(),
             "guest_access_enabled": guest_access_enabled(),
-            "scheduler": "disabled_on_vercel" if __import__("os").environ.get("VERCEL") else ("running" if enabled() else "disabled"),
+            "scheduler": scheduler_state(),
             "temporary_storage": not durable_storage(),
         },
         "users": [
@@ -2568,7 +2569,14 @@ def admin_snapshot(limit: int = 100) -> dict:
 
 
 def enabled() -> bool:
-    return not bool(__import__("os").environ.get("VERCEL"))
+    return not bool(os.environ.get("VERCEL"))
+
+
+def scheduler_state() -> str:
+    """How due checks get triggered in this environment."""
+    if os.environ.get("VERCEL"):
+        return "vercel_cron" if os.environ.get("CRON_SECRET", "").strip() else "disabled_on_vercel"
+    return "running" if enabled() else "disabled"
 
 
 def durable_storage() -> bool:

@@ -140,7 +140,7 @@ def _challenge_answer(exc: service.SecondFactorRequired) -> dict:
 def status(user: dict | None = None):
     return {
         "available": True,
-        "scheduler": "disabled_on_vercel" if os.environ.get("VERCEL") else ("running" if service.enabled() else "disabled"),
+        "scheduler": service.scheduler_state(),
         "persistent_storage_required": not service.durable_storage(),
         "email_login_configured": service.email_configured(),
         "google_login_configured": service.google_configured(),
@@ -579,13 +579,20 @@ def telegram_webhook(
     return {"ok": True, "linked": service.handle_telegram_update(update.model_dump(exclude_none=True))}
 
 
-def scheduler_guard(x_cybershield_token: str = Header(default="")):
+def scheduler_guard(x_cybershield_token: str = Header(default=""),
+                    authorization: str = Header(default="")):
     expected = settings.monitoring_scheduler_token.strip() or settings.automation_token.strip()
-    if not expected or not hmac.compare_digest(x_cybershield_token, expected):
-        raise HTTPException(403, "Scheduler token missing or invalid.")
+    if expected and x_cybershield_token and hmac.compare_digest(x_cybershield_token, expected):
+        return
+    # Vercel Cron sends "Authorization: Bearer $CRON_SECRET" on its scheduled GET.
+    cron_secret = os.environ.get("CRON_SECRET", "").strip()
+    scheme, _, supplied = authorization.partition(" ")
+    if cron_secret and scheme.lower() == "bearer" and hmac.compare_digest(supplied.strip(), cron_secret):
+        return
+    raise HTTPException(403, "Scheduler token missing or invalid.")
 
 
-@router.post("/scheduler/run", dependencies=[Depends(scheduler_guard)])
+@router.api_route("/scheduler/run", methods=["GET", "POST"], dependencies=[Depends(scheduler_guard)])
 def scheduler_run():
     service.run_due_once()
     return {"ok": True}

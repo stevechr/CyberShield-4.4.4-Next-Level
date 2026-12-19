@@ -441,3 +441,27 @@ def test_admin_links_open_the_admin_dashboard(tmp_path, monkeypatch):
     assert "/monitor.html?magic=" in sent[2][2]
     user, _ = service.verify_magic_link(re.search(r"magic=([A-Za-z0-9_-]+)", sent[2][2]).group(1))
     assert user["is_admin"] is False
+
+
+def test_scheduler_guard_accepts_vercel_cron_secret(monkeypatch):
+    from fastapi import HTTPException
+    from app.user_monitoring_api import scheduler_guard
+
+    monkeypatch.setenv("CRON_SECRET", "cron-secret-for-tests")
+    assert scheduler_guard(x_cybershield_token="",
+                           authorization="Bearer cron-secret-for-tests") is None
+    for header in ("", "Bearer wrong", "Basic cron-secret-for-tests"):
+        try:
+            scheduler_guard(x_cybershield_token="", authorization=header)
+        except HTTPException as exc:
+            assert exc.status_code == 403
+        else:
+            raise AssertionError(f"accepted {header!r}")
+
+
+def test_scheduler_state_reports_vercel_cron(monkeypatch):
+    monkeypatch.setenv("VERCEL", "1")
+    monkeypatch.delenv("CRON_SECRET", raising=False)
+    assert service.scheduler_state() == "disabled_on_vercel"
+    monkeypatch.setenv("CRON_SECRET", "x")
+    assert service.scheduler_state() == "vercel_cron"
