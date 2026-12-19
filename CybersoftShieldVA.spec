@@ -5,7 +5,7 @@ a = Analysis(
     ['desktop/shield_va_desktop.py'],
     pathex=['backend'],
     binaries=[],
-    datas=[('backend/app/wordlists', 'app/wordlists'), ('desktop/assets/cyber-soft-shield-logo.png', 'assets'), ('desktop/assets/cybersoft-shield-emblem.png', 'assets'), ('desktop/assets/cybersoft-shield.ico', 'assets')],
+    datas=[('backend/app/wordlists', 'app/wordlists'), ('desktop/assets/cyber-soft-shield-logo.png', 'assets'), ('desktop/assets/cybersoft-shield-emblem.png', 'assets')],
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},
@@ -35,4 +35,5 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
+    icon=['desktop/assets/cybersoft-shield.ico'],
 )

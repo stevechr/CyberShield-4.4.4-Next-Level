@@ -1,4 +1,4 @@
-# CyberSoft Shield Desktop Application - 4.14.0
+# CyberSoft Shield Desktop Application - 4.14.3
 
 This release contains one desktop security tool with improved policy checks, more precise exposure validation, higher-confidence local secret detection, and memory-aware scan concurrency.
 
@@ -10,7 +10,7 @@ The desktop app runs on your own PC, so it scans a much wider surface than the s
 
 ### Desktop VA (`shield_va_desktop.py`)
 - Authorized web, LAN and subnet vulnerability assessment.
-- Basic, Standard and Deep source/ZIP security audit workflows.
+- Basic scans run right away. Standard, Advanced and Deep scans (web and source/ZIP) are locked and handed out on request: the app asks for your email and sends the request to the CyberSoft Shield team.
 - TLS, HTTP security, host/service and exposed-path checks.
 - HSTS and Content Security Policy quality checks, with stronger verification for exposed files.
 - Local scheduled scans and report export to PDF, HTML, CSV and JSON.

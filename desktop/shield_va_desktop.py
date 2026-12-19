@@ -99,11 +99,35 @@ def apply_app_icon(root: tk.Tk) -> None:
         except Exception:
             pass
 
-APP_VERSION = "4.14.2"
+APP_VERSION = "4.14.3"
 LICENSE_REQUIRED = os.environ.get("CS_REQUIRE_LICENSE", "").strip() == "1"
 ACCOUNT_REQUIRED = os.environ.get("CS_REQUIRE_ACCOUNT", "1").strip() != "0"
 SCHEDULING_ENABLED = False
+# Tiers that run without asking. Standard, Advanced and Deep are handed out
+# on request, so the engine itself refuses them, not only the buttons.
 ALLOWED_SCAN_PROFILES = ("basic",)
+SCAN_ACCESS_MESSAGE = (
+    "Standard, Advanced and Deep scans are available on request. "
+    "Use 'Request Advanced / Deep' in the app, or ask at "
+    "cybersoftshield.com/scan-scopes.html, and we will email you access."
+)
+
+
+class ScanAccessRequired(PermissionError):
+    """A scan tier is locked and has to be requested by email first."""
+
+
+# Tiers that exist but are handed out on request. Anything outside this list is
+# an invalid profile and is rejected by the engine's own validation.
+REQUESTABLE_SCAN_PROFILES = ("standard", "advanced", "deep", "exhaustive")
+
+
+def require_scan_access(profile: str) -> str:
+    """Refuse a locked tier before any network or file work starts."""
+    selected = (profile or "basic").strip().lower()
+    if selected in REQUESTABLE_SCAN_PROFILES and selected not in ALLOWED_SCAN_PROFILES:
+        raise ScanAccessRequired(SCAN_ACCESS_MESSAGE)
+    return selected
 DEFAULT_SERVER_URL = os.environ.get("CS_SHIELD_URL", "https://cybersoftshield.com")  # used only for "Check for Updates"
 CONFIG_DIR = pathlib.Path.home() / ".cybersoft-shield"
 SCHEDULES_FILE = CONFIG_DIR / "schedules.json"
@@ -424,11 +448,12 @@ def compute_next_run(run_dt: datetime, repeat: str, now: datetime | None = None)
 
 
 def execute_scheduled_scan(item: dict, save_report: bool = True) -> dict:
-    scan_type = item.get("scan_type", "basic")
+    scan_type = normalize_scan_profile(item.get("scan_type", "basic"))
     target = item.get("target", "")
     if scan_type == "zip":
         rep = scan_zip_or_folder(target)
     else:
+        require_scan_access(scan_type)
         rep = scan_host(target, profile=scan_type)
     if save_report:
         REPORTS_DIR.mkdir(parents=True, exist_ok=True)
@@ -792,6 +817,7 @@ def scan_host(target: str, advanced: bool = False, profile: str | None = None, p
     started_at = time.monotonic()
     raw_t = (target or "").strip()
     prof = normalize_scan_profile(profile, advanced)
+    require_scan_access(prof)
     exhaustive = prof == "exhaustive"
     is_adv = prof in ("standard", "deep", "exhaustive")
     is_deep = prof in ("deep", "exhaustive")
@@ -1582,18 +1608,19 @@ def save_report_bundle(report: dict, output_path: str | pathlib.Path,
     return path
 
 
-def scan_zip_or_folder(target_path: str, profile: str = "deep") -> dict:
+def scan_zip_or_folder(target_path: str, profile: str = "basic") -> dict:
     """Run the shared bounded offline source audit against a ZIP or source folder."""
     cleaned = (target_path or "").strip()
     if not cleaned:
         raise ValueError("Select a .zip file or a source folder first.")
+    selected = require_scan_access(profile)
     path = pathlib.Path(cleaned).expanduser()
     if not path.exists():
         raise FileNotFoundError(f"Path not found: {target_path}")
     if path.is_file() and path.suffix.lower() == ".zip":
-        return scan_source_zip(path, profile=profile)
+        return scan_source_zip(path, profile=selected)
     if path.is_dir():
-        return scan_source_folder(path, profile=profile)
+        return scan_source_folder(path, profile=selected)
     raise ValueError("Select a .zip file or a source directory.")
 
 def render_html_report(report: dict, variant: str = "with_recommendations") -> str:
@@ -2606,8 +2633,18 @@ def launch_gui() -> None:
 
     r1_mode = reg("card_inner", tk.Frame(ctrl1))
     r1_mode.pack(fill="x")
-    for val, label in (("basic", "Basic (web baseline)"),):
+
+    def choose_scan_profile(value: str) -> None:
+        mode_var.set(value)
+        if value not in ALLOWED_SCAN_PROFILES:
+            mode_var.set("basic")
+            request_scan_access("standard-scan" if value == "standard" else "deep-scan")
+
+    for val, label in (("basic", "Basic (web baseline)"),
+                       ("standard", "Standard (request)"),
+                       ("deep", "Deep (request)")):
         reg("radio", tk.Radiobutton(r1_mode, text=label, variable=mode_var, value=val,
+                                   command=lambda v=val: choose_scan_profile(v),
                                    font=("Segoe UI", 9))).pack(side="left", padx=(0, 8))
     reg("btn_sec", tk.Button(r1_mode, text="Request Standard / Deep", relief="flat", bd=1,
                              font=("Segoe UI", 9), padx=10, pady=4, cursor="hand2",
@@ -2945,8 +2982,17 @@ def launch_gui() -> None:
     sr3 = reg("card_inner", tk.Frame(scard))
     sr3.pack(fill="x")
     reg("label", tk.Label(sr3, text="Scan Mode:", font=("Segoe UI", 9, "bold"))).pack(side="left", padx=(0, 8))
-    for stval, stlbl in [("basic", "Basic")]:
-        reg("radio", tk.Radiobutton(sr3, text=stlbl, variable=sched_type_var, value=stval, font=("Segoe UI", 9))).pack(side="left", padx=6)
+
+    def choose_sched_profile(value: str) -> None:
+        sched_type_var.set(value)
+        if value not in ALLOWED_SCAN_PROFILES:
+            sched_type_var.set("basic")
+            request_scan_access("standard-scan" if value == "standard" else "deep-scan")
+
+    for stval, stlbl in [("basic", "Basic"), ("standard", "Standard (request)"), ("deep", "Deep (request)")]:
+        reg("radio", tk.Radiobutton(sr3, text=stlbl, variable=sched_type_var, value=stval,
+                                   command=lambda v=stval: choose_sched_profile(v),
+                                   font=("Segoe UI", 9))).pack(side="left", padx=6)
 
     sched_tcard = reg("card", tk.Frame(p_sched, bd=1, relief="solid", padx=2, pady=2))
     sched_tcard.pack(fill="both", expand=True, pady=(0, 10))

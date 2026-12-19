@@ -1,6 +1,6 @@
 #define AppName "Cybersoft Shield"
 #ifndef AppVersion
-  #define AppVersion "4.14.0"
+  #define AppVersion "4.14.3"
 #endif
 #define Publisher "Cybersoft Shield"
 

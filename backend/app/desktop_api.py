@@ -139,7 +139,7 @@ def desktop_version():
             "windows_setup": "/api/desktop/setup",
             "linux": "/api/desktop/download/linux",
         },
-        "notes": f"v{DESKTOP_VERSION}: free for everyone, all scan modes unlocked, no license or account needed.",
+        "notes": f"v{DESKTOP_VERSION}: Basic scans are free. Standard, Advanced and Deep scans are available on request.",
         "free": True,
         "platforms": ["windows", "linux"],
     }

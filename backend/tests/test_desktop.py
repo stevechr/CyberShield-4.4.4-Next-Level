@@ -13,6 +13,33 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "desktop"))
 import shield_va_desktop as desk  # noqa: E402
 
 
+@pytest.fixture()
+def deeper_scans_allowed(monkeypatch):
+    """Unlock the requested tiers for engine tests; the shipped app allows Basic only."""
+    monkeypatch.setattr(desk, "ALLOWED_SCAN_PROFILES", ("basic", "standard", "advanced", "deep"))
+
+
+def test_locked_tiers_are_refused_by_the_engine(local_server, tmp_path):
+    # The lock lives in the engine, so hand-edited schedules or CLI calls cannot skip it.
+    with pytest.raises(desk.ScanAccessRequired):
+        desk.scan_host(f"http://127.0.0.1:{local_server}", profile="deep")
+    with pytest.raises(desk.ScanAccessRequired):
+        desk.scan_host(f"http://127.0.0.1:{local_server}", advanced=True)
+    with pytest.raises(desk.ScanAccessRequired):
+        desk.scan_host(f"http://127.0.0.1:{local_server}", profile="standard")
+    zpath = tmp_path / "locked.zip"
+    with zipfile.ZipFile(zpath, "w") as zf:
+        zf.writestr("a.py", "print(1)\n")
+    for profile in ("advanced", "deep"):
+        with pytest.raises(desk.ScanAccessRequired):
+            desk.scan_zip_or_folder(str(zpath), profile=profile)
+    with pytest.raises(desk.ScanAccessRequired):
+        desk.execute_scheduled_scan({"id": "T3", "target": "http://127.0.0.1:9",
+                                     "scan_type": "deep"}, save_report=False)
+    # Basic still runs, and the ZIP audit defaults to Basic.
+    assert desk.scan_zip_or_folder(str(zpath))["profile"] == "basic"
+
+
 def test_advanced_header_policy_checks():
     findings = desk.audit_header_policy("example.test", {
         "permissions-policy": "camera=*, geolocation=*",
@@ -143,12 +170,12 @@ def test_preferences_ignore_unknown_or_invalid_values(tmp_path):
     assert "evil" not in stored
 
 
-def test_zip_audit_and_reports(tmp_path):
+def test_zip_audit_and_reports(tmp_path, deeper_scans_allowed):
     zpath = tmp_path / "src.zip"
     with zipfile.ZipFile(zpath, "w") as zf:
         zf.writestr("app.py", 'API_KEY = "supersecretvalue123"\nos.system("ls")\n')
         zf.writestr(".env", "DB_PASS=1234\n")
-    rep = desk.scan_zip_or_folder(str(zpath))
+    rep = desk.scan_zip_or_folder(str(zpath), profile="deep")
     assert rep["files_scanned"] == 2 and len(rep["findings"]) >= 3
     assert "Vulnerability Assessment Report" in desk.render_html_report(rep)
     pdf = desk.render_pdf_report(rep)
@@ -184,7 +211,7 @@ def local_server():
     srv.server_close()
 
 
-def test_basic_and_advanced_scans_work_without_any_key(local_server):
+def test_basic_and_advanced_scans_work_without_any_key(local_server, deeper_scans_allowed):
     port = local_server
     basic = desk.scan_host(f"http://127.0.0.1:{port}", advanced=False)
     assert "Content Security Policy missing" in [f["title"] for f in basic["findings"]]
@@ -194,7 +221,7 @@ def test_basic_and_advanced_scans_work_without_any_key(local_server):
     assert {basic["mode"], adv["mode"]} == {"basic", "deep"}
 
 
-def test_deep_scan_detects_remote_webshell_marker(local_server):
+def test_deep_scan_detects_remote_webshell_marker(local_server, deeper_scans_allowed):
     report = desk.scan_host(f"http://127.0.0.1:{local_server}", profile="deep")
     titles = [finding["title"] for finding in report["findings"]]
     assert "Possible webshell exposed at /shell.php" in titles
@@ -236,7 +263,7 @@ def reflecting_server():
     srv.server_close()
 
 
-def test_advanced_scan_runs_active_engine(reflecting_server):
+def test_advanced_scan_runs_active_engine(reflecting_server, deeper_scans_allowed):
     report = desk.scan_host(f"http://127.0.0.1:{reflecting_server}", advanced=True)
     titles = [finding["title"] for finding in report["findings"]]
     assert "Reflected input (possible XSS)" in titles
@@ -264,7 +291,7 @@ def test_basic_scan_crawls_with_given_budget(reflecting_server):
     assert isinstance(report["crawl_map"]["limitations"], list)
 
 
-def test_scheduled_advanced_and_zip_scans_no_longer_need_a_license(local_server, tmp_path):
+def test_scheduled_advanced_and_zip_scans_no_longer_need_a_license(local_server, tmp_path, deeper_scans_allowed):
     rep = desk.execute_scheduled_scan({"id": "T1", "target": f"http://127.0.0.1:{local_server}", "scan_type": "advanced"}, save_report=False)
     assert rep["findings"]
     zpath = tmp_path / "a.zip"
@@ -314,7 +341,7 @@ def test_folder_scan_does_not_follow_symlinks_outside_root(tmp_path):
     assert not any("outside-secret" in str(f) for f in report["findings"])
 
 
-def test_zip_source_scan_profiles_have_increasing_coverage(tmp_path):
+def test_zip_source_scan_profiles_have_increasing_coverage(tmp_path, deeper_scans_allowed):
     zpath = tmp_path / "profiles.zip"
     with zipfile.ZipFile(zpath, "w") as zf:
         zf.writestr("app.py", 'password = "secret-password-value"\nsubprocess.run(["echo", "ok"], shell=True)\nDEBUG = True\nimport random\ntoken = random.random()\n')
@@ -343,7 +370,7 @@ def test_branded_report_variants_and_current_desktop_version():
     assert "recommendation" not in scan_only.lower()
     assert "Configure a restrictive policy" in full
     assert "Configure a restrictive policy" not in no_recommendation
-    assert desk.APP_VERSION == "4.14.2"
+    assert desk.APP_VERSION == "4.14.3"
     assert b"CRITICAL" in desk.render_pdf_report(report, "scan_only")
 
 
