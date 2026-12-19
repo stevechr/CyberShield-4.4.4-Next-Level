@@ -125,7 +125,9 @@ def test_preferences_round_trip_and_corrupt_file(tmp_path):
     desk.save_preferences({"theme": "dark", "server_url": "https://shield.example",
                            "confirm_exit": False}, path)
     stored = desk.load_preferences(path)
-    assert stored == {"theme": "dark", "server_url": "https://shield.example", "confirm_exit": False}
+    assert {key: stored[key] for key in ("theme", "server_url", "confirm_exit")} == {
+        "theme": "dark", "server_url": "https://shield.example", "confirm_exit": False}
+    assert stored["crawl_options"] == desk.DEFAULT_CRAWL_OPTIONS
     path.write_text("{not json", encoding="utf-8")
     assert desk.load_preferences(path)["theme"] in ("light", "dark")
 
@@ -240,6 +242,26 @@ def test_advanced_scan_runs_active_engine(reflecting_server):
     assert "Reflected input (possible XSS)" in titles
     assert report["active_scan"]["pages_crawled"] >= 2
     assert report["active_scan"]["parameters_tested"] >= 1
+
+
+def test_crawl_options_are_normalized_and_clamped():
+    opts = desk.normalize_crawl_options({"max_pages": "999", "max_depth": 0, "max_requests": "bad",
+                                         "max_discovery_paths": -5, "wordlist": "  "})
+    assert opts["max_pages"] == 200
+    assert opts["max_depth"] == 1
+    assert opts["max_requests"] == desk.DEFAULT_CRAWL_OPTIONS["max_requests"]
+    assert opts["max_discovery_paths"] == 0
+    assert opts["wordlist"] == "common"
+
+
+def test_basic_scan_crawls_with_given_budget(reflecting_server):
+    report = desk.scan_host(f"http://127.0.0.1:{reflecting_server}", profile="basic",
+                            crawl_options={"max_pages": 3, "max_depth": 1, "max_requests": 120,
+                                           "max_discovery_paths": 0})
+    assert report["active_scan"]["request_budget"] == 120
+    assert report["crawl_map"]["settings"]["max_pages"] == 3
+    assert report["crawl_map"]["pages"]
+    assert isinstance(report["crawl_map"]["limitations"], list)
 
 
 def test_scheduled_advanced_and_zip_scans_no_longer_need_a_license(local_server, tmp_path):

@@ -60,6 +60,16 @@
       "headers": {"Location": "/"}
     },
     {
+      "src": "^/favicon\\.ico$",
+      "status": 301,
+      "headers": {"Location": "/assets/favicon.ico"}
+    },
+    {
+      "src": "^/manifest\\.json$",
+      "status": 301,
+      "headers": {"Location": "/manifest.webmanifest"}
+    },
+    {
       "src": "/api/(.*)",
       "dest": "/api/index.py"
     },

@@ -47,6 +47,7 @@ if _BACKEND_PATH not in sys.path:
 from app.source_audit import scan_source_folder, scan_source_zip
 from app.resource_budget import scan_workers
 from app.active_engine import run_active_assessment
+from app.wordlists import available_wordlists, load_wordlist
 from app.coverage import STATUS_LABELS, build_coverage_ledger, render_coverage_markdown
 from app.retest import build_retest, render_retest_markdown
 from app.surface import discover_surface
@@ -128,7 +129,35 @@ def normalize_scan_profile(profile: str | None = None, advanced: bool = False) -
     return _PROFILE_ALIASES.get(prof, prof)
 
 
-DEFAULT_PREFERENCES = {"theme": "light", "server_url": DEFAULT_SERVER_URL, "confirm_exit": True}
+# Bounds for the crawl & audit controls on the scan page. Every value is clamped
+# so a hand-edited preferences file can never start an unbounded crawl.
+DEFAULT_CRAWL_OPTIONS = {"max_pages": 20, "max_depth": 2, "max_requests": 500,
+                         "max_discovery_paths": 250, "wordlist": "common"}
+CRAWL_OPTION_BOUNDS = {"max_pages": (1, 200), "max_depth": (1, 5),
+                      "max_requests": (50, 5000), "max_discovery_paths": (0, 2000)}
+
+
+def normalize_crawl_options(options: dict | None = None) -> dict:
+    """Merge saved crawl settings with defaults and clamp them to safe bounds."""
+    opts = dict(DEFAULT_CRAWL_OPTIONS)
+    if isinstance(options, dict):
+        for key in DEFAULT_CRAWL_OPTIONS:
+            if key not in options:
+                continue
+            try:
+                if key == "wordlist":
+                    opts[key] = str(options[key]).strip() or DEFAULT_CRAWL_OPTIONS[key]
+                else:
+                    opts[key] = int(options[key])
+            except (TypeError, ValueError):
+                continue
+    for key, (low, high) in CRAWL_OPTION_BOUNDS.items():
+        opts[key] = min(max(low, opts[key]), high)
+    return opts
+
+
+DEFAULT_PREFERENCES = {"theme": "light", "server_url": DEFAULT_SERVER_URL, "confirm_exit": True,
+                       "crawl_options": {}}
 
 
 def load_preferences(path: pathlib.Path | None = None) -> dict:
@@ -145,6 +174,8 @@ def load_preferences(path: pathlib.Path | None = None) -> dict:
             prefs["server_url"] = stored["server_url"].strip()
         if isinstance(stored.get("confirm_exit"), bool):
             prefs["confirm_exit"] = stored["confirm_exit"]
+        if isinstance(stored.get("crawl_options"), dict):
+            prefs["crawl_options"] = normalize_crawl_options(stored["crawl_options"])
     return prefs
 
 
@@ -752,7 +783,7 @@ def resolve_auth_headers(credentials: dict | None, host: str, ip: str, port: int
 
 
 def scan_host(target: str, advanced: bool = False, profile: str | None = None, progress=None,
-              credentials: dict | None = None) -> dict:
+              credentials: dict | None = None, crawl_options: dict | None = None) -> dict:
     """Scan a web host, LAN IP, or CIDR subnet with a Basic, Standard or Deep tier.
 
     ``progress(done, total, open_ports)`` is called from the worker thread after
@@ -792,6 +823,8 @@ def scan_host(target: str, advanced: bool = False, profile: str | None = None, p
     email_audit = None
     cms_audit = None
     cms_products: list[dict] = []
+    active_scan = None
+    crawl_map = None
 
     # External attack surface: DNS inventory, resolving subdomains and ASN.
     # Passive DNS only; discovered hosts are never connected to.
@@ -983,6 +1016,60 @@ def scan_host(target: str, advanced: bool = False, profile: str | None = None, p
                     "recommendation": "Disable legacy cipher suites and prefer AEAD suites such as AES-GCM or ChaCha20-Poly1305.",
                 })
 
+    def run_active_web_checks() -> None:
+        """Bounded crawl and audit of the responding web service (all tiers)."""
+        nonlocal active_scan, crawl_map
+        if not web_res:
+            return
+        probe_port = web_res["port"]
+        probe_tls = bool(web_res.get("use_tls"))
+        try:
+            crawl_opts = normalize_crawl_options(crawl_options)
+            try:
+                active_words = load_wordlist(crawl_opts["wordlist"])
+            except Exception:
+                active_words = None
+            active_scheme = "https" if probe_tls else "http"
+            active_netloc = host if probe_port in (80, 443) else f"{host}:{probe_port}"
+            active_base = f"{active_scheme}://{active_netloc}{base_path or '/'}"
+
+            def _active_fetch(url: str, method: str = "GET", headers: dict | None = None,
+                              body: bytes | None = None) -> dict:
+                parsed_url = urlparse(url)
+                req_path = parsed_url.path or "/"
+                if parsed_url.query:
+                    req_path += "?" + parsed_url.query
+                probe_res = probe(host, ip, probe_port, path=req_path, method=method,
+                                  use_tls=probe_tls, body=body, extra_headers=headers)
+                return {"status": probe_res.get("status_code"), "headers": probe_res.get("headers", {}),
+                        "body": probe_res.get("body", ""), "error": None}
+
+            active = run_active_assessment(_active_fetch, active_base, max_pages=crawl_opts["max_pages"],
+                                           max_depth=crawl_opts["max_depth"], max_params=8,
+                                           max_requests=crawl_opts["max_requests"],
+                                           wordlist=active_words,
+                                           max_discovery_paths=crawl_opts["max_discovery_paths"])
+            findings.extend(active["findings"])
+            active_scan = active["summary"]
+            raw_crawl = active.get("crawl") or {}
+            crawl_map = {
+                "settings": dict(crawl_opts),
+                "pages": [{key: page.get(key) for key in
+                           ("url", "status", "content_type", "length", "depth", "error")}
+                          for page in (raw_crawl.get("pages") or [])][:100],
+                "discovered_urls": (raw_crawl.get("discovered_urls") or [])[:100],
+                "parameters": (raw_crawl.get("parameters") or [])[:100],
+                "robots": active_scan.get("robots") or {},
+                "limitations": active_scan.get("limitations") or [],
+            }
+            checks.append({"check": "active_web_assessment", "status": "passed",
+                           "detail": f"{active_scan['pages_crawled']} pages, "
+                                     f"{active_scan['parameters_tested']} parameters, "
+                                     f"{((active_scan.get('discovery') or {}).get('paths_found', 0))} hidden paths, "
+                                     f"{active_scan['requests_made']} requests"})
+        except Exception as exc:
+            checks.append({"check": "active_web_assessment", "status": "failed", "detail": type(exc).__name__})
+
     open_ports = []
     active_scan = None
     ports_probed = 0
@@ -1153,35 +1240,10 @@ def scan_host(target: str, advanced: bool = False, profile: str | None = None, p
             except Exception as exc:
                 checks.append({"check": "vulnerability_intelligence", "status": "failed", "detail": type(exc).__name__})
 
-            # Bounded active engine: crawl the scanned origin, match evidence templates,
-            # import API documents, and diff GET parameters with benign markers.
-            try:
-                active_scheme = "https" if probe_tls else "http"
-                active_netloc = host if probe_port in (80, 443) else f"{host}:{probe_port}"
-                active_base = f"{active_scheme}://{active_netloc}{base_path or '/'}"
+            run_active_web_checks()
 
-                def _active_fetch(url: str, method: str = "GET", headers: dict | None = None,
-                                  body: bytes | None = None) -> dict:
-                    parsed_url = urlparse(url)
-                    req_path = parsed_url.path or "/"
-                    if parsed_url.query:
-                        req_path += "?" + parsed_url.query
-                    probe_res = probe(host, ip, probe_port, path=req_path, method=method,
-                                            use_tls=probe_tls, body=body, extra_headers=headers)
-                    return {"status": probe_res.get("status_code"), "headers": probe_res.get("headers", {}),
-                            "body": probe_res.get("body", ""), "error": None}
-
-                active = run_active_assessment(_active_fetch, active_base, max_pages=20, max_params=8,
-                                               max_requests=500, max_discovery_paths=250)
-                findings.extend(active["findings"])
-                active_scan = active["summary"]
-                checks.append({"check": "active_web_assessment", "status": "passed",
-                               "detail": f"{active_scan['pages_crawled']} pages, "
-                                         f"{active_scan['parameters_tested']} parameters, "
-                                         f"{((active_scan.get('discovery') or {}).get('paths_found', 0))} hidden paths, "
-                                         f"{active_scan['requests_made']} requests"})
-            except Exception as exc:
-                checks.append({"check": "active_web_assessment", "status": "failed", "detail": type(exc).__name__})
+    if not is_adv:
+        run_active_web_checks()
 
     if not web_res and not open_ports:
         findings.append({
@@ -1203,6 +1265,7 @@ def scan_host(target: str, advanced: bool = False, profile: str | None = None, p
         "tls_protocol": (https_res or {}).get("tls_protocol"),
         "open_ports": open_ports,
         "active_scan": active_scan,
+        "crawl_map": crawl_map,
         "surface": surface,
         "vuln_intel": vuln_intel,
         "email": ({key: value for key, value in email_audit.items() if key != "findings"}
@@ -2558,6 +2621,34 @@ def launch_gui() -> None:
     export_menu_button.pack(side="right")
     export_menu = build_export_menu(r1_mode, export_menu_button)
 
+    # Crawl & audit controls: they bound the active web engine (crawl, hidden-path
+    # discovery, parameter checks) and are saved between runs.
+    r1_crawl = reg("card_inner", tk.Frame(ctrl1))
+    r1_crawl.pack(fill="x", pady=(6, 0))
+    saved_crawl = normalize_crawl_options(prefs.get("crawl_options"))
+    crawl_pages_var = tk.StringVar(value=str(saved_crawl["max_pages"]))
+    crawl_depth_var = tk.StringVar(value=str(saved_crawl["max_depth"]))
+    crawl_requests_var = tk.StringVar(value=str(saved_crawl["max_requests"]))
+    crawl_paths_var = tk.StringVar(value=str(saved_crawl["max_discovery_paths"]))
+    try:
+        wordlist_choices = tuple(name for name in available_wordlists() if name != "subdomains") or ("common",)
+    except Exception:
+        wordlist_choices = ("common",)
+    crawl_wordlist_var = tk.StringVar(
+        value=saved_crawl["wordlist"] if saved_crawl["wordlist"] in wordlist_choices else wordlist_choices[0])
+    reg("label", tk.Label(r1_crawl, text="Crawl & audit", font=("Segoe UI", 9, "bold"))).pack(side="left", padx=(0, 4))
+    for label, var, low, high, width in (
+            ("Pages", crawl_pages_var, 1, 200, 5),
+            ("Depth", crawl_depth_var, 1, 5, 4),
+            ("Requests", crawl_requests_var, 50, 5000, 6),
+            ("Hidden paths", crawl_paths_var, 0, 2000, 6)):
+        reg("muted", tk.Label(r1_crawl, text=label, font=("Segoe UI", 8))).pack(side="left", padx=(6, 2))
+        tk.Spinbox(r1_crawl, from_=low, to=high, width=width, textvariable=var,
+                   font=("Segoe UI", 9)).pack(side="left")
+    reg("muted", tk.Label(r1_crawl, text="Wordlist", font=("Segoe UI", 8))).pack(side="left", padx=(10, 2))
+    ttk.Combobox(r1_crawl, textvariable=crawl_wordlist_var, values=wordlist_choices,
+                 state="readonly", width=10).pack(side="left")
+
     r1_cred = reg("card_inner", tk.Frame(ctrl1))
     r1_cred.pack(fill="x", pady=(6, 0))
     cred_btn = reg("btn_sec", tk.Button(r1_cred, text="Credentials…", relief="flat", bd=1,
@@ -2677,6 +2768,18 @@ def launch_gui() -> None:
         if not target_str:
             messagebox.showwarning("Target Required", "Enter a URL, hostname, LAN IP, or CIDR subnet (e.g. 192.168.1.0/24).")
             return
+        crawl_settings = normalize_crawl_options({
+            "max_pages": crawl_pages_var.get(),
+            "max_depth": crawl_depth_var.get(),
+            "max_requests": crawl_requests_var.get(),
+            "max_discovery_paths": crawl_paths_var.get(),
+            "wordlist": crawl_wordlist_var.get(),
+        })
+        prefs["crawl_options"] = crawl_settings
+        try:
+            save_preferences(prefs)
+        except Exception:
+            pass
         run_btn1.configure(state="disabled", text="Scanning...")
         summary_var.set(f"Scanning {target_str} ({prof.upper()})...")
         pbar1.pack(fill="x", pady=(0, 8))
@@ -2688,7 +2791,8 @@ def launch_gui() -> None:
                 def on_progress(done: int, total: int, opened: int) -> None:
                     root.after(0, lambda: summary_var.set(f"Exhaustive sweep: {done:,} / {total:,} ports probed, {opened} open..."))
                 res = scan_host(target_str, advanced=adv, profile=prof, progress=on_progress,
-                                credentials=dict(credentials_state) or None)
+                                credentials=dict(credentials_state) or None,
+                                crawl_options=crawl_settings)
                 last_report = res
                 record_scan(res)
                 root.after(0, lambda: (pbar1.stop(), pbar1.pack_forget(), run_btn1.configure(state="normal", text="Run Scan"), _populate_results(tree1, detail1, fref1, res)))
