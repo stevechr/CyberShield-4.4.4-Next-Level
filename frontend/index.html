@@ -99,7 +99,7 @@
         <h1>Check your website security.</h1>
         <p class="eyebrow" style="margin:8px 0 0;font-size:12px">Stay Aware. Defend with Care.</p>
         <p class="lead">Enter your domain and we'll look at your TLS certificate, security headers and redirect setup. It takes a few seconds, and you don't need an account.</p>
-        <form class="hero-check" onsubmit="event.preventDefault();const h=document.getElementById('heroHost').value.trim();location.href='/free-scan.html'+(h?'?host='+encodeURIComponent(h):'');">
+        <form class="hero-check">
           <input id="heroHost" type="text" placeholder="Enter your domain (e.g. yoursite.com)" aria-label="Target domain">
           <button class="btn primary" type="submit">Check Now (Free)</button>
         </form>
@@ -269,5 +269,16 @@
   </main>
 
   <footer class="footer"><div class="container footer-grid"><div><a class="brand" href="/"><span class="brand-mark"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3z"/></svg></span> CYBERSOFT SHIELD</a><p class="small">Free, evidence-driven security assessment.</p><p class="small">© 2026 Cybersoft Shield Solutions. All rights reserved.</p></div><div><h4>Tools</h4><a href="/free-scan.html">Free Scan</a><a href="/scan-scopes.html">Scan Scopes</a><a href="/redteam.html">Red Team</a><a href="/tools.html">Free Tools</a></div><div><h4>Platform</h4><a href="/download.html">Download App</a><a href="/about.html">About</a></div><div><h4>Legal</h4><a href="/privacy-policy.html">Privacy</a><a href="/terms-of-service.html">Terms</a><a href="/responsible-disclosure.html">Disclosure</a></div></div></footer>
+  <script>
+    (function () {
+      var form = document.querySelector(".hero-check");
+      if (!form) return;
+      form.addEventListener("submit", function (event) {
+        event.preventDefault();
+        var host = (document.getElementById("heroHost").value || "").trim();
+        location.href = "/free-scan.html" + (host ? "?host=" + encodeURIComponent(host) : "");
+      });
+    })();
+  </script>
 </body>
 </html>
