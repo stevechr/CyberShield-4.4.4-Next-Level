@@ -15,6 +15,6 @@ if ($iscc) {
 } else {
   Write-Warning 'Inno Setup is not installed; the standalone .exe files were built, but the guided setup installer was skipped.'
 }
-Get-FileHash desktop/dist/CybersoftShieldVA-windows.exe -Algorithm SHA256
+Get-FileHash dist/CybersoftShieldVA.exe -Algorithm SHA256
 if (Test-Path desktop/dist/CybersoftShield-Setup.exe) { Get-FileHash desktop/dist/CybersoftShield-Setup.exe -Algorithm SHA256 }
 Write-Host 'Windows desktop app created in desktop/dist'
