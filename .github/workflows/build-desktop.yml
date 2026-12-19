@@ -38,7 +38,7 @@ jobs:
         if: matrix.platform == 'windows'
         shell: pwsh
         run: |
-          pyinstaller --noconfirm --clean --onefile --windowed --name CybersoftShieldVA --paths backend --icon desktop/assets/cybersoft-shield.ico --add-data "desktop/assets/cyber-soft-shield-logo.png;assets" --add-data "desktop/assets/cybersoft-shield.ico;assets" desktop/shield_va_desktop.py
+          pyinstaller --noconfirm --clean --onefile --windowed --name CybersoftShieldVA --paths backend --icon desktop/assets/cybersoft-shield.ico --add-data "backend/app/wordlists;app/wordlists" --add-data "desktop/assets/cyber-soft-shield-logo.png;assets" --add-data "desktop/assets/cybersoft-shield-emblem.png;assets" desktop/shield_va_desktop.py
           New-Item -ItemType Directory -Force release | Out-Null
           $version = (Get-Content VERSION -Raw).Trim()
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$version" desktop/installer.iss
@@ -46,7 +46,7 @@ jobs:
       - name: Build Linux applications
         if: matrix.platform == 'linux'
         run: |
-          pyinstaller --noconfirm --clean --onefile --windowed --name CybersoftShieldVA --paths backend --add-data "desktop/assets/cyber-soft-shield-logo.png:assets" desktop/shield_va_desktop.py
+          pyinstaller --noconfirm --clean --onefile --windowed --name CybersoftShieldVA --paths backend --add-data "backend/app/wordlists:app/wordlists" --add-data "desktop/assets/cyber-soft-shield-logo.png:assets" --add-data "desktop/assets/cybersoft-shield-emblem.png:assets" desktop/shield_va_desktop.py
           mkdir -p release
           cp dist/CybersoftShieldVA release/CybersoftShieldVA-linux
           tar -czf release/CybersoftShield-Linux.tar.gz -C dist CybersoftShieldVA
